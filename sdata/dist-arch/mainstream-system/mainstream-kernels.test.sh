@@ -1349,6 +1349,14 @@ t_reset
 check "the reason names the kernel and says to stay on the current one" \
     grep -q "^mainstream-kernels: $PLAIN is installed, but the graphics driver could not be built for it; keep using the kernel you are on" \
         <<<"$(reason_of install "$PLAIN")"
+# Another kernel left without a module does not fail the install of one that has its own.
+t_reset
+mkdir -p "$T_MODULES/7.3.5-1-mainstream-performance/updates/dkms"
+: >"$T_MODULES/7.3.5-1-mainstream-performance/updates/dkms/nvidia.ko.zst"
+: >"$T_LOG"
+check "install succeeds when only another kernel is left without a module" run_helper install "$PERF"
+check "the kernel left without one is logged" grep -q "install: linux has no NVIDIA module" "$T_LOG"
+refute "the new kernel is not logged as without one" grep -q "install: $PERF has no NVIDIA module" "$T_LOG"
 echo 0 >"$T_STATE/ensure_rc"
 echo false >"$T_STATE/has_nvidia"
 

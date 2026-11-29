@@ -504,7 +504,12 @@ nvidia_modules_for_all_kernels() {
         echo "NVIDIA card found; checking the driver for every installed kernel."
         gpu_classify_nvidia_driver
         gpu_nvidia_ensure_modules
-    ) </dev/null >>"$LOG" 2>&1
+    ) </dev/null >>"$LOG" 2>&1 && return 0
+    local k
+    while IFS= read -r k; do
+        [[ -n $k ]] && ! kernel_has_nvidia_module "$k" && log "install: $k has no NVIDIA module"
+    done < <(installed_kernels)
+    return 1
 }
 
 # ── Renamed kernel packages ──────────────────────────────────────────────────
@@ -884,7 +889,9 @@ cmd_install() {
     [[ -z $modules ]] || pkg_installed "$modules" || \
         die 4 "$modules is not installed after the transaction; see $LOG"
 
-    if ! nvidia_modules_for_all_kernels; then
+    # Only the new kernel decides: another kernel left without a module is no reason
+    # to call this install failed, and next refuses that kernel on its own.
+    if ! nvidia_modules_for_all_kernels && ! kernel_has_nvidia_module "$pkg"; then
         die 7 "$kernel is installed, but the graphics driver could not be built for it; keep using the kernel you are on (see $LOG)"
     fi
     log "install: $pkg installed"
