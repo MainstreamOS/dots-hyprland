@@ -1229,6 +1229,40 @@ check "and restarts" test "$(calls '^systemctl reboot$')" = 1
 ONESHOT="$T_ROOT/sys/firmware/efi/efivars/LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 assert_eq "$(tail -c +5 "$ONESHOT" | iconv -f UTF-16LE -t UTF-8 | tr -d '\0')" "mainstream-eac.conf" \
     "beside another loader.conf, systemd-boot is told the entry through its one-shot variable"
+
+# efivarfs takes every write() as a whole variable: four bytes of attributes, then the
+# value, with attributes alone deleting it. Replaying the traced writes that way shows
+# what the firmware keeps.
+efivarfs_replay() {  # $1 = strace log, $2 = variable path; prints writes and the value in hex
+    python3 -I - "$1" "$2" <<'PY'
+import re, sys
+unhex = lambda s: bytes.fromhex(s.replace("\\x", ""))
+writes, value = 0, b""
+for line in open(sys.argv[1]):
+    m = re.search(r'write\(\d+<((?:\\x[0-9a-f]{2})*)>, "((?:\\x[0-9a-f]{2})*)"', line)
+    if not m or unhex(m.group(1)) != sys.argv[2].encode():
+        continue
+    writes += 1
+    data = unhex(m.group(2))
+    if len(data) < 4 or int.from_bytes(data[:4], "little") & ~0x7f:
+        continue
+    value = data if len(data) > 4 else b""
+print(writes, value.hex())
+PY
+}
+if command -v strace >/dev/null && command -v python3 >/dev/null; then
+    rm -f "$ONESHOT"
+    TRACE="$TMP_BASE/oneshot.trace"
+    check "ac-start under a write trace restarts into the start" \
+        strace -f -qq -y -xx -s 4096 -e trace=write -o "$TRACE" \
+        env SYSTEM_SECURITY_TEST_ROOT="$T_ROOT" SYSTEM_SECURITY_TEST_BIN="$T_BIN" "$HELPER_SCRIPT" ac-start
+    want="07000000$(printf 'mainstream-eac.conf\0' | iconv -f UTF-8 -t UTF-16LE | od -An -tx1 -v | tr -d ' \n')"
+    assert_eq "$(efivarfs_replay "$TRACE" "$(realpath -m -- "$ONESHOT")")" "1 $want" \
+        "the one-shot variable goes to efivarfs in one write: attributes 7, then the UTF-16 name and its NUL"
+else
+    printf '  [SKIP] the one-shot variable write needs strace and python3\n'
+fi
+
 echo 1 >"$T_STATE/reboot_rc"
 : >"$T_STATE/calls.log"
 expect_rc 1 "a restart that does not happen fails" run_helper ac-start

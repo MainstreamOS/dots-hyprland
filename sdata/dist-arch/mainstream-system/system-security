@@ -803,7 +803,9 @@ cmd_ac_start() {
     if ! grep -qxF -- "$AC_LOADER_MARK" "$ESP/loader/loader.conf" 2>/dev/null; then
         name="$EFIVARS_DIR/LoaderEntryOneShot-$SYSTEMD_EFI_GUID"
         chattr -i -- "$name" 2>/dev/null || true
-        { printf '\x07\x00\x00\x00'; printf '%s\0' "$AC_ENTRY" | iconv -f UTF-8 -t UTF-16LE; } >"$name" 2>>"$LOG" || \
+        # efivarfs takes a variable in one write, attributes first.
+        { printf '\x07\x00\x00\x00'; printf '%s\0' "$AC_ENTRY" | iconv -f UTF-8 -t UTF-16LE; } \
+            | dd of="$name" bs=4096 iflag=fullblock status=none 2>>"$LOG" || \
             log "ac-start: the boot loader's one-shot entry was not set"
     fi
     log "ac-start: restarting into Boot$num"
