@@ -10,11 +10,22 @@
 [ -f "$1" ] && exit 0
 t="$1.part.$$"
 t_oar="$1.oar.$$"
-stop() { kill $(jobs -p) 2>/dev/null; wait; rm -f "$t" "$t_oar"; exit 143; }
+lock="$1.lock"
+held_lock=""
+stop() { kill $(jobs -p) 2>/dev/null; wait; rm -f "$t" "$t_oar" ${held_lock:+"$held_lock"}; exit 143; }
 trap stop TERM
 
 out_dir=$(dirname -- "$1")
 mkdir -p -- "$out_dir" || exit 1
+
+# Every media surface can ask for the same track at once: one downloads, the others wait and then
+# find its file. In the background, so a stop while waiting is not held up.
+if exec 9>>"$lock"; then
+    flock 9 &
+    wait $! && held_lock=$lock
+    # Another run may have finished between the checks; drop the lock file this run recreated.
+    [ -f "$1" ] && { rm -f ${held_lock:+"$held_lock"}; exit 0; }
+fi
 
 art_url="$2"
 proto="$3"
@@ -51,86 +62,42 @@ fetch_url() {
     wait $!
 }
 
-is_valid_yt_thumb() {
-    python3 -c '
-import sys
-from PIL import Image
-try:
-    with Image.open(sys.argv[1]) as im:
-        w, h = im.size
-        sys.exit(0 if (w, h) != (120, 90) and w > 120 and h > 90 else 1)
-except Exception:
-    sys.exit(1)
-' "$1" 2>/dev/null
-}
-
-downloaded=0
-tried_oar=0
-
-if [ -n "$vid" ] && [ "$https_ok" -eq 1 ]; then
-    candidates=()
-    if [[ "$track_url" == *"/shorts/"* ]]; then
-        tried_oar=1
-        candidates=(
-            "https://i.ytimg.com/vi/${vid}/oar2.jpg"
-            "https://i.ytimg.com/vi/${vid}/oar1.jpg"
-            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
-        )
-    else
-        candidates=(
-            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
-        )
-    fi
-
-    for u in "${candidates[@]}"; do
-        if fetch_url "$u" "$t" && is_valid_yt_thumb "$t"; then
-            downloaded=1
-            break
-        fi
-        rm -f "$t"
-    done
-elif [ -n "$upgraded_google" ]; then
-    if fetch_url "$upgraded_google" "$t"; then
-        downloaded=1
-    else
-        rm -f "$t"
-    fi
-fi
-
-if [ "$downloaded" -eq 0 ]; then
-    if fetch_url "$fallback_url" "$t"; then
-        downloaded=1
-    else
-        s=$?
-        rm -f "$t" "$t_oar"
-        exit $s
-    fi
-fi
-
+# process_art <file> <try oar> <YouTube thumbnail>: exits 10 when the oar thumbnail should be tried,
+# and for a YouTube thumbnail 11 when it is the 120x90 placeholder or no image at all.
 process_art() {
-    local try_oar="$1"
-    python3 - "$t" "$track_url" "$try_oar" <<'PYEOF' &
+    python3 - "$1" "$track_url" "$2" "$3" <<'PYEOF' &
 import sys
-import numpy as np
-from PIL import Image, ImageFilter, ImageOps
 
 path = sys.argv[1]
 track_url = sys.argv[2]
 try_oar = sys.argv[3] == "1"
+yt_thumb = sys.argv[4] == "1"
 
 try:
-    with Image.open(path) as src:
+    from PIL import Image, ImageFilter, ImageOps
+except Exception:
+    if yt_thumb:
+        sys.exit(11)
+    raise
+
+try:
+    src = Image.open(path)
+except Exception:
+    sys.exit(11 if yt_thumb else 0)
+with src:
+    w, h = src.size
+    if yt_thumb and not ((w, h) != (120, 90) and w > 120 and h > 90):
+        sys.exit(11)
+    try:
         orig_fmt = src.format
         if getattr(src, "is_animated", False):
             sys.exit(0)
         im = ImageOps.exif_transpose(src)
         im.load()
-except Exception:
-    sys.exit(0)
+    except Exception:
+        sys.exit(0)
+
+import numpy as np
 
 if im.mode == "P":
     im = im.convert("RGBA" if "transparency" in im.info else "RGB")
@@ -238,23 +205,80 @@ PYEOF
     wait $!
 }
 
+downloaded=0
+processed=0
 can_try_oar=0
-if [ -n "$vid" ] && [ "$https_ok" -eq 1 ] && [ "$tried_oar" -eq 0 ]; then
-    can_try_oar=1
+tried_oar=0
+
+if [ -n "$vid" ] && [ "$https_ok" -eq 1 ]; then
+    candidates=()
+    if [[ "$track_url" == *"/shorts/"* ]]; then
+        tried_oar=1
+        candidates=(
+            "https://i.ytimg.com/vi/${vid}/oar2.jpg"
+            "https://i.ytimg.com/vi/${vid}/oar1.jpg"
+            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
+            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
+            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
+        )
+    else
+        candidates=(
+            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
+            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
+            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
+        )
+    fi
+
+    can_try_oar=$(( 1 - tried_oar ))
+    for u in "${candidates[@]}"; do
+        if fetch_url "$u" "$t"; then
+            py_rc=0
+            process_art "$t" "$can_try_oar" 1 || py_rc=$?
+            if [ "$py_rc" -ne 11 ]; then
+                downloaded=1
+                processed=1
+                break
+            fi
+        fi
+        rm -f "$t"
+    done
+elif [ -n "$upgraded_google" ]; then
+    if fetch_url "$upgraded_google" "$t"; then
+        downloaded=1
+    else
+        rm -f "$t"
+    fi
 fi
 
-process_art "$can_try_oar"
-py_rc=$?
+if [ "$downloaded" -eq 0 ]; then
+    if fetch_url "$fallback_url" "$t"; then
+        downloaded=1
+    else
+        s=$?
+        rm -f "$t" "$t_oar" ${held_lock:+"$held_lock"}
+        exit $s
+    fi
+fi
+
+if [ "$processed" -eq 0 ]; then
+    py_rc=0
+    process_art "$t" "$can_try_oar" 0 || py_rc=$?
+fi
 if [ "$py_rc" -eq 10 ] && [ "$can_try_oar" -eq 1 ]; then
-    if fetch_url "https://i.ytimg.com/vi/${vid}/oar2.jpg" "$t_oar" && is_valid_yt_thumb "$t_oar"; then
+    oar_rc=11
+    if fetch_url "https://i.ytimg.com/vi/${vid}/oar2.jpg" "$t_oar"; then
+        oar_rc=0
+        process_art "$t_oar" 0 1 || oar_rc=$?
+    fi
+    if [ "$oar_rc" -ne 11 ]; then
         mv -f "$t_oar" "$t"
     else
         rm -f "$t_oar"
+        process_art "$t" 0 0
     fi
-    process_art 0
 fi
 
 mv -f "$t" "$1"
 s=$?
-rm -f "$t" "$t_oar"
+rm -f "$t" "$t_oar" ${held_lock:+"$held_lock"}
 exit $s
