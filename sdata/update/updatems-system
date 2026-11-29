@@ -731,8 +731,10 @@ fi
 # loaders that name the old packages stay behind; the Kernel page's helper moves those.
 # The clone's copy is this release's, which the installed package may not carry yet.
 # The boot images are rebuilt once further down, so the menu follows BOOT_ORDER.
+# It sources the shared code beside it, which has to pass the same check.
 _kr_helper="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
-_src_ok "$_kr_helper" || _kr_helper="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
+_src_ok "$_kr_helper" && _src_ok "${_kr_helper%/*}/helper-common.sh" \
+    || _kr_helper="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
 if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper"; then
     # shellcheck source=/dev/null
     _kr_out="$( ( source "$_kr_helper" && migrate_renamed_kernels ) )"
@@ -781,28 +783,26 @@ _nv_start_kernel_ready() {
     warn "$(t "The kernel the computer starts may have no NVIDIA driver; choose another one in the boot menu")"
     return 1
 }
-if [[ ! -e "$NV_PENDING" && ! -e "$NV_OFFERED" ]] && _src_ok "$GPU_LIB_SRC" && _src_ok "$GPU_INSTALL_LIB_SRC"; then
+# The card is classified once for both steps: noting the branch changes nothing either
+# step reads.
+_nv_libs=false
+if [[ -e "$NV_PENDING" || ! -e "$NV_OFFERED" ]] && _src_ok "$GPU_LIB_SRC" && _src_ok "$GPU_INSTALL_LIB_SRC"; then
+    _nv_libs=true
     # shellcheck source=/dev/null
     source "$GPU_LIB_SRC"
     # shellcheck source=/dev/null
     source "$GPU_INSTALL_LIB_SRC"
-    GPU_SUDO='' NVIDIA_LOCAL_PKGS=() NVIDIA_DRIVER_FAMILY=none
+    GPU_SUDO='' GPU_FAILURES=() NVIDIA_LOCAL_PKGS=() NVIDIA_DRIVER_FAMILY=none
     if gpu_detect >/dev/null 2>&1 && [[ $HAS_NVIDIA == true ]]; then
         gpu_classify_nvidia_driver
     fi
+fi
+if [[ $_nv_libs == true && ! -e "$NV_PENDING" && ! -e "$NV_OFFERED" ]]; then
     if gpu_nvidia_legacy_due && gpu_nvidia_mark_pending; then
         mkdir -p "${NV_OFFERED%/*}" && : > "$NV_OFFERED"
     fi
 fi
-if [[ -e "$NV_PENDING" ]] && _src_ok "$GPU_LIB_SRC" && _src_ok "$GPU_INSTALL_LIB_SRC"; then
-    # shellcheck source=/dev/null
-    source "$GPU_LIB_SRC"
-    # shellcheck source=/dev/null
-    source "$GPU_INSTALL_LIB_SRC"
-    GPU_SUDO='' GPU_FAILURES=() NVIDIA_LOCAL_PKGS=()
-    if gpu_detect >/dev/null 2>&1 && [[ $HAS_NVIDIA == true ]]; then
-        gpu_classify_nvidia_driver
-    fi
+if [[ $_nv_libs == true && -e "$NV_PENDING" ]]; then
     # Nothing is left to install once the card is another or the branch is here.
     if (( ${#NVIDIA_LOCAL_PKGS[@]} == 0 )) || _gpu_pkg_installed "${NVIDIA_LOCAL_PKGS[0]}"; then
         rm -f "$NV_PENDING"
@@ -1055,23 +1055,30 @@ if [[ -f /etc/gshadow && ! -L /etc/gshadow ]]; then
     fi
 fi
 
+# A rebuild an earlier step asked for. Returns 0 once rebuilt, 1 when the rebuild
+# failed (warned with $2), and 2 when it was not tried: one failed already this run,
+# there is no limine-mkinitcpio, or the key file step is still rebuilding.
+_rebuild_boot_images_for() {  # $1 = what is said first, $2 = the warning on failure
+    [[ -z "${_BOOT_REBUILD_FAILED-}" ]] \
+        && command -v limine-mkinitcpio >/dev/null 2>&1 \
+        && _luks_keyfile_idle || return 2
+    say "$1"
+    _rebuild_boot_images && return 0
+    warn "$2"
+    RC=1
+    return 1
+}
+
 # ── Apple T2 boot options ──────────────────────────────────────────────────
 # Found by the Mac step above. A rebuild since then, for hibernation or the TPM,
 # already carries them.
 if [[ -n "${_T2_CMDLINE_PENDING-}" ]]; then
     if [[ -n "${_BOOT_REBUILT-}" ]]; then
         mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum > "$T2_STAMP"
-    elif [[ -z "${_BOOT_REBUILD_FAILED-}" ]] \
-       && command -v limine-mkinitcpio >/dev/null 2>&1 \
-       && _luks_keyfile_idle; then
-        say "$(t "Rebuilding the boot images with the Apple T2 boot options...")"
-        if _rebuild_boot_images; then
-            mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum > "$T2_STAMP"
-            ok "$(t "Boot images rebuilt with the Apple T2 boot options.")"
-        else
-            warn "$(t "The boot images were not rebuilt; the next kernel update rebuilds them with the Apple T2 boot options.")"
-            RC=1
-        fi
+    elif _rebuild_boot_images_for "$(t "Rebuilding the boot images with the Apple T2 boot options...")" \
+            "$(t "The boot images were not rebuilt; the next kernel update rebuilds them with the Apple T2 boot options.")"; then
+        mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum > "$T2_STAMP"
+        ok "$(t "Boot images rebuilt with the Apple T2 boot options.")"
     fi
 fi
 
@@ -1079,34 +1086,20 @@ fi
 # Installed by the step above. The images built while the card ran on nouveau
 # load nouveau before NVIDIA's driver can, and lack its boot options.
 if [[ -n "${_NVIDIA_REBUILD_PENDING-}" && -z "${_BOOT_REBUILT-}" ]]; then
-    if [[ -z "${_BOOT_REBUILD_FAILED-}" ]] \
-       && command -v limine-mkinitcpio >/dev/null 2>&1 \
-       && _luks_keyfile_idle; then
-        say "$(t "Rebuilding the boot images for NVIDIA's driver...")"
-        if _rebuild_boot_images; then
-            ok "$(t "Boot images rebuilt for NVIDIA's driver.")"
-        else
-            warn "$(t "The boot images were not rebuilt, so the graphics card stays on nouveau until the next kernel update rebuilds them.")"
-            RC=1
-        fi
-    else
-        warn "$(t "The boot images were not rebuilt, so the graphics card stays on nouveau until the next kernel update rebuilds them.")"
-        RC=1
-    fi
+    _nv_warning="$(t "The boot images were not rebuilt, so the graphics card stays on nouveau until the next kernel update rebuilds them.")"
+    _rebuild_boot_images_for "$(t "Rebuilding the boot images for NVIDIA's driver...")" "$_nv_warning"
+    case $? in
+        0) ok "$(t "Boot images rebuilt for NVIDIA's driver.")" ;;
+        2) warn "$_nv_warning"; RC=1 ;;
+    esac
 fi
 
 # ── Renamed kernel packages: the boot images ───────────────────────────────
 # Found by the rename step above. A rebuild since then already follows BOOT_ORDER.
-if [[ -n "${_KERNEL_RENAME_REBUILD_PENDING-}" && -z "${_BOOT_REBUILT-}" && -z "${_BOOT_REBUILD_FAILED-}" ]] \
-   && command -v limine-mkinitcpio >/dev/null 2>&1 \
-   && _luks_keyfile_idle; then
-    say "$(t "Rebuilding the boot images for the kernels' new package names...")"
-    if _rebuild_boot_images; then
-        ok "$(t "Boot images rebuilt for the kernels' new package names.")"
-    else
-        warn "$(t "The boot images were not rebuilt; the next kernel update rebuilds them.")"
-        RC=1
-    fi
+if [[ -n "${_KERNEL_RENAME_REBUILD_PENDING-}" && -z "${_BOOT_REBUILT-}" ]] \
+   && _rebuild_boot_images_for "$(t "Rebuilding the boot images for the kernels' new package names...")" \
+        "$(t "The boot images were not rebuilt; the next kernel update rebuilds them.")"; then
+    ok "$(t "Boot images rebuilt for the kernels' new package names.")"
 fi
 
 # ── Install leftovers ──────────────────────────────────────────────────────
