@@ -5,7 +5,6 @@ import qs.modules.common
 import qs.services
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 /**
  * SystemKernels: the kernels Settings installs and removes, and which kernel
@@ -27,9 +26,20 @@ Singleton {
     readonly property string standardKernel: "linux"
     readonly property string eacKernel: "mainstream-performance-eac"
 
-    property bool loaded: false
+    HelperStatus {
+        id: core
+        scriptPath: root.scriptPath
+        helperPath: root.helperPath
+        mockEnv: root.mockEnv
+        unsupportedReason: root.unsupportedReason
+        applyFields: s => root.applyFields(s)
+        onHelperFinished: (action, kernel, code, detail) => root.helperFinished(action, kernel, code, detail)
+        onHelperMissing: () => SystemSecurity.fail(root.messageScope, Translation.tr("Update Mainstream to manage kernels."))
+    }
+
+    readonly property alias loaded: core.loaded
     // The last probe gave no usable answer. What was read before stays.
-    property bool probeFailed: false
+    readonly property alias probeFailed: core.probeFailed
     property string unsupportedReason: ""
     property bool helper: false
     // Whether the helper installs and removes the standard kernel too. Older
@@ -40,7 +50,6 @@ Singleton {
     property bool canUseNewNames: false
     // Whether the helper knows the anti-cheat kernel.
     property bool canUseEac: false
-    property bool uefi: false
     // -1 while not known. Only root can read most EFI partitions, so the size
     // of the boot image is often not known here and the helper checks it.
     property real espFreeBytes: -1
@@ -96,141 +105,55 @@ Singleton {
         }
     }
 
-    readonly property string unsupportedText: {
-        switch (root.unsupportedReason) {
-        case "":
-            return "";
-        case "snapshot":
-            return Translation.tr("You started this session from a snapshot. Restart into the installed system to change these settings.");
-        case "boot-tools":
-            return Translation.tr("These settings need Mainstream's Limine boot tools, which this system does not use.");
-        default:
-            return Translation.tr("These settings cannot be changed on this system.");
-        }
-    }
+    readonly property alias unsupportedText: core.unsupportedText
 
     // A kernel takes its boot image twice, since the snapshot tooling keeps a
     // copy, and 32 MiB stays free. The helper refuses below the same line.
     readonly property bool roomShort: root.espFreeBytes >= 0 && root.standardImageBytes > 0
         && root.espFreeBytes < root.standardImageBytes * 2 + 32 * 1048576
 
-    readonly property bool stateKnown: root.loaded && !root.probeFailed
+    readonly property alias stateKnown: core.stateKnown
     readonly property bool canChange: root.stateKnown && root.helper && !root.busy
         && !SystemSecurity.busy && root.unsupportedReason === ""
-    readonly property string pendingPill: root.probeFailed ? Translation.tr("Unknown") : Translation.tr("Checking…")
+    readonly property alias pendingPill: core.pendingPill
 
     // Kept here so it survives the page being rebuilt on a theme change.
     // "install" | "remove" | "next" | ""
-    property string busyAction: ""
+    readonly property alias busyAction: core.busyAction
     property string busyKernel: ""
-    readonly property bool busy: root.busyAction !== ""
-
-    // Closing Settings while the helper runs would cut a change short.
-    property bool closeRefused: false
+    readonly property alias busy: core.busy
     onBusyChanged: {
         if (!root.busy)
-            root.closeRefused = false;
+            root.busyKernel = "";
     }
+
+    // Closing Settings while the helper runs would cut a change short.
+    property alias closeRefused: core.closeRefused
 
     signal actionSucceeded(string action, string kernel)
 
-    property int watchers: 0
-
     function watch() {
-        root.watchers += 1;
-        if (root.watchers === 1)
-            root.refresh(true);
+        core.watch();
     }
 
     function unwatch() {
-        root.watchers = Math.max(0, root.watchers - 1);
+        core.unwatch();
     }
 
     // Set by Settings while its window is not the active one.
-    property bool paused: false
-    onPausedChanged: {
-        if (!root.paused && root.watchers > 0)
-            root.refresh(false);
-    }
-
-    Timer {
-        interval: 30000
-        repeat: true
-        running: root.watchers > 0 && !root.busy && !root.paused && root.mockEnv.length === 0
-        onTriggered: root.refresh(false)
-    }
-
-    property string lastStatus: ""
-    property bool forceApply: false
-    property bool refreshQueued: false
-    property bool statusBusy: false
-    property int generation: 0
+    property alias paused: core.paused
 
     function refresh(force) {
-        if (force)
-            root.forceApply = true;
-        if (root.mockEnv.length > 0 && root.mockEnv.startsWith("{")) {
-            root.applyStatus(root.mockEnv);
-            return;
-        }
-        if (root.statusBusy) {
-            root.refreshQueued = true;
-            return;
-        }
-        root.statusBusy = true;
-        statusProc.startedAt = root.generation;
-        statusProc.command = root.mockEnv.length > 0
-            ? ["cat", "--", root.mockEnv]
-            : ["bash", root.scriptPath];
-        statusProc.running = true;
-    }
-
-    Process {
-        id: statusProc
-        property int startedAt: 0
-        stdout: StdioCollector {
-            id: statusOut
-        }
-        onExited: root.statusFinished()
-    }
-
-    function statusFinished() {
-        root.statusBusy = false;
-        if (statusProc.startedAt === root.generation)
-            root.applyStatus(statusOut.text);
-        else
-            root.refreshQueued = true;
-        if (root.refreshQueued) {
-            root.refreshQueued = false;
-            Qt.callLater(() => root.refresh(false));
-        }
-    }
-
-    function parseJson(text) {
-        try {
-            return JSON.parse(String(text ?? "").trim());
-        } catch (e) {
-            return null;
-        }
+        core.refresh(force);
     }
 
     function bytesOrUnknown(value) {
         return typeof value === "number" && value >= 0 ? value : -1;
     }
 
-    function applyStatus(text) {
-        const force = root.forceApply;
-        root.forceApply = false;
-        if (!force && root.loaded && text === root.lastStatus)
-            return;
-        root.lastStatus = text;
-
-        const s = root.parseJson(text);
-        if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.kernels)) {
-            root.lastStatus = "";
-            root.probeFailed = true;
-            return;
-        }
+    function applyFields(s) {
+        if (!Array.isArray(s.kernels))
+            return false;
 
         const kernels = [];
         for (const k of s.kernels) {
@@ -258,7 +181,6 @@ Singleton {
         root.canChangeStandard = s.canChangeStandard === true;
         root.canUseNewNames = s.canUseNewNames === true;
         root.canUseEac = s.canUseEac === true;
-        root.uefi = s.uefi === true;
         root.espFreeBytes = root.bytesOrUnknown(s.espFreeBytes);
         root.standardImageBytes = root.bytesOrUnknown(s.standardImageBytes);
         root.nextKernel = typeof s.nextKernel === "string" ? s.nextKernel : "";
@@ -267,8 +189,7 @@ Singleton {
         root.installedKernels = Array.isArray(s.installedKernels)
             ? s.installedKernels.filter(base => typeof base === "string" && base.length > 0)
             : [];
-        root.probeFailed = false;
-        root.loaded = true;
+        return true;
     }
 
     function runHelper(action, kernel) {
@@ -276,33 +197,8 @@ Singleton {
             return;
         SystemSecurity.clearError();
         SystemSecurity.clearStatus();
-        root.busyAction = action;
+        core.runHelper(action, kernel, [action, root.info(kernel).package || kernel]);
         root.busyKernel = kernel;
-        helperProc.action = action;
-        helperProc.kernel = kernel;
-        helperProc.command = ["pkexec", root.helperPath, action, root.info(kernel).package || kernel];
-        helperProc.running = true;
-    }
-
-    Process {
-        id: helperProc
-        property string action: ""
-        property string kernel: ""
-        stderr: StdioCollector {
-            id: helperErr
-        }
-        onExited: code => root.helperFinished(code)
-    }
-
-    Process {
-        id: helperCheck
-        command: ["sh", "-c", 'test -x "$0"', root.helperPath]
-        onExited: code => {
-            if (root.busyAction !== "")
-                return;
-            if (code !== 0)
-                SystemSecurity.fail(root.messageScope, Translation.tr("Update Mainstream to manage kernels."));
-        }
     }
 
     // The helper's own message is English and written for the log, so the
@@ -357,31 +253,17 @@ Singleton {
         }
     }
 
-    function helperFinished(code) {
-        const action = helperProc.action;
-        const kernel = helperProc.kernel;
-        root.busyAction = "";
-        root.busyKernel = "";
-
+    function helperFinished(action, kernel, code, detail) {
         if (code === 0) {
             const summary = root.successSummary(action, kernel);
             if (summary.length > 0)
                 SystemSecurity.succeed(root.messageScope, summary);
             root.actionSucceeded(action, kernel);
-        } else if (code === 126 || code === 127) {
-            // pkexec uses 126/127 both when the user dismisses the auth prompt
-            // and when the helper binary is missing. Stay quiet on cancel, and
-            // show an update notice only if the helper does not exist.
-            helperCheck.running = true;
         } else {
-            const detail = helperErr.text.trim();
             if (detail.length > 0)
                 console.warn(`[SystemKernels] ${action} ${kernel} exited with ${code}: ${detail}`);
             SystemSecurity.fail(root.messageScope, root.failureText(action, kernel, code));
         }
-
-        root.generation += 1;
-        root.refresh(true);
     }
 
     function install(kernel) {

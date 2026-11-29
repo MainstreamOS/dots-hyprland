@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import qs.modules.common
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 /**
  * SystemSecurity: Secure Boot, and what Easy Anti-Cheat on Linux checks
@@ -21,10 +20,26 @@ Singleton {
     readonly property string helperPath: "/usr/lib/mainstream/system-security"
     readonly property string mockEnv: String(Quickshell.env("QS_SECURITY_MOCK_JSON") ?? "").trim()
 
-    property bool loaded: false
+    HelperStatus {
+        id: core
+        scriptPath: root.scriptPath
+        helperPath: root.helperPath
+        mockEnv: root.mockEnv
+        unsupportedReason: root.unsupportedReason
+        applyFields: s => root.applyFields(s)
+        onHelperFinished: (action, scope, code, detail) => root.helperFinished(action, scope, code, detail)
+        onHelperMissing: scope => root.fail(scope, Translation.tr("Update Mainstream to manage security settings."))
+        onWatchAdded: leaveTimer.stop()
+        onWatchRemoved: {
+            if (core.watchers === 0)
+                leaveTimer.restart();
+        }
+    }
+
+    readonly property alias loaded: core.loaded
     // The last probe gave no usable answer. What was read before stays, since
     // an empty answer would otherwise read as "Legacy BIOS".
-    property bool probeFailed: false
+    readonly property alias probeFailed: core.probeFailed
     property string unsupportedReason: ""
     property bool helper: false
     property bool uefi: false
@@ -35,8 +50,8 @@ Singleton {
     // The keys are on their own subvolume, which a restored snapshot leaves
     // alone, so a system that lost sight of them can have signing set up again.
     property bool signingKeysKept: false
+    // The probe counts BitLocker as Windows too.
     property bool windowsDetected: false
-    property bool bitlockerDetected: false
 
     // What Easy Anti-Cheat reads, as it stands in this session.
     property bool tpm2: false
@@ -56,38 +71,23 @@ Singleton {
     property bool acStartSkipped: false
     readonly property bool lockedDown: root.lockdown === "integrity" || root.lockdown === "confidentiality"
 
-    readonly property string unsupportedText: {
-        switch (root.unsupportedReason) {
-        case "":
-            return "";
-        case "snapshot":
-            return Translation.tr("You started this session from a snapshot. Restart into the installed system to change these settings.");
-        case "boot-tools":
-            return Translation.tr("These settings need Mainstream's Limine boot tools, which this system does not use.");
-        default:
-            return Translation.tr("These settings cannot be changed on this system.");
-        }
-    }
+    readonly property alias unsupportedText: core.unsupportedText
 
-    readonly property bool stateKnown: root.loaded && !root.probeFailed
+    readonly property alias stateKnown: core.stateKnown
     readonly property bool canChangeBoot: root.stateKnown && root.helper && !root.busy && !SystemKernels.busy
         && root.unsupportedReason === ""
-    readonly property string pendingPill: root.probeFailed ? Translation.tr("Unknown") : Translation.tr("Checking…")
+    readonly property alias pendingPill: core.pendingPill
 
     // Kept here so it survives the page being rebuilt on a theme change.
-    property string busyAction: ""
-    readonly property bool busy: root.busyAction !== ""
+    readonly property alias busyAction: core.busyAction
+    readonly property alias busy: core.busy
     property string errorScope: ""
     property string lastError: ""
     property string statusScope: ""
     property string statusMessage: ""
 
     // Closing Settings while the helper runs would cut a change short.
-    property bool closeRefused: false
-    onBusyChanged: {
-        if (!root.busy)
-            root.closeRefused = false;
-    }
+    property alias closeRefused: core.closeRefused
 
     signal actionSucceeded(string action)
 
@@ -113,26 +113,19 @@ Singleton {
         root.statusMessage = message;
     }
 
-    property int watchers: 0
-
     function watch() {
-        root.watchers += 1;
-        leaveTimer.stop();
-        if (root.watchers === 1)
-            root.refresh(true);
+        core.watch();
     }
 
     function unwatch() {
-        root.watchers = Math.max(0, root.watchers - 1);
-        if (root.watchers === 0)
-            leaveTimer.restart();
+        core.unwatch();
     }
 
     Timer {
         id: leaveTimer
         interval: 1000
         onTriggered: {
-            if (root.watchers > 0)
+            if (core.watchers > 0)
                 return;
             root.clearError();
             root.clearStatus();
@@ -140,86 +133,15 @@ Singleton {
     }
 
     // Set by Settings while its window is not the active one.
-    property bool paused: false
-    onPausedChanged: {
-        if (!root.paused && root.watchers > 0)
-            root.refresh(false);
-    }
-
-    Timer {
-        interval: 30000
-        repeat: true
-        running: root.watchers > 0 && !root.busy && !root.paused && root.mockEnv.length === 0
-        onTriggered: root.refresh(false)
-    }
-
-    property string lastStatus: ""
-    property bool forceApply: false
-    property bool refreshQueued: false
-    property bool statusBusy: false
-    property int generation: 0
+    property alias paused: core.paused
 
     function refresh(force) {
-        if (force)
-            root.forceApply = true;
-        if (root.mockEnv.length > 0 && root.mockEnv.startsWith("{")) {
-            root.applyStatus(root.mockEnv);
-            return;
-        }
-        if (root.statusBusy) {
-            root.refreshQueued = true;
-            return;
-        }
-        root.statusBusy = true;
-        statusProc.startedAt = root.generation;
-        statusProc.command = root.mockEnv.length > 0
-            ? ["cat", "--", root.mockEnv]
-            : ["bash", root.scriptPath];
-        statusProc.running = true;
+        core.refresh(force);
     }
 
-    Process {
-        id: statusProc
-        property int startedAt: 0
-        stdout: StdioCollector {
-            id: statusOut
-        }
-        onExited: root.statusFinished()
-    }
-
-    function statusFinished() {
-        root.statusBusy = false;
-        if (statusProc.startedAt === root.generation)
-            root.applyStatus(statusOut.text);
-        else
-            root.refreshQueued = true;
-        if (root.refreshQueued) {
-            root.refreshQueued = false;
-            Qt.callLater(() => root.refresh(false));
-        }
-    }
-
-    function parseJson(text) {
-        try {
-            return JSON.parse(String(text ?? "").trim());
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function applyStatus(text) {
-        const force = root.forceApply;
-        root.forceApply = false;
-        if (!force && root.loaded && text === root.lastStatus)
-            return;
-        root.lastStatus = text;
-
-        const s = root.parseJson(text);
-        if (!s || typeof s !== "object" || Array.isArray(s) || s.error !== undefined) {
-            root.lastStatus = "";
-            root.probeFailed = true;
-            return;
-        }
+    function applyFields(s) {
+        if (s.error !== undefined)
+            return false;
 
         const ac = (s.antiCheat && typeof s.antiCheat === "object") ? s.antiCheat : {};
 
@@ -232,7 +154,6 @@ Singleton {
         root.sbctlVerified = s.sbctlVerified === true;
         root.signingKeysKept = s.signingKeysKept === true;
         root.windowsDetected = s.windowsDetected === true;
-        root.bitlockerDetected = s.bitlockerDetected === true;
         root.tpm2 = ac.tpm2 === true;
         root.measuredBoot = ac.measuredBoot === true;
         root.iommu = ac.iommu === true;
@@ -245,8 +166,7 @@ Singleton {
         root.acCertificateEnrolled = ac.certificateEnrolled === true;
         root.acStartedThroughIt = ac.startedThroughIt === true;
         root.acStartSkipped = ac.startSkipped === true;
-        root.probeFailed = false;
-        root.loaded = true;
+        return true;
     }
 
     function runHelper(action, scope) {
@@ -254,33 +174,7 @@ Singleton {
             return;
         root.clearError();
         root.clearStatus();
-        root.busyAction = action;
-        helperProc.action = action;
-        helperProc.scope = scope;
-        helperProc.command = ["pkexec", root.helperPath, action];
-        helperProc.running = true;
-    }
-
-    Process {
-        id: helperProc
-        property string action: ""
-        property string scope: ""
-        stderr: StdioCollector {
-            id: helperErr
-        }
-        onExited: code => root.helperFinished(code)
-    }
-
-    Process {
-        id: helperCheck
-        property string scope: ""
-        command: ["sh", "-c", 'test -x "$0"', root.helperPath]
-        onExited: code => {
-            if (root.busyAction !== "")
-                return;
-            if (code !== 0)
-                root.fail(helperCheck.scope, Translation.tr("Update Mainstream to manage security settings."));
-        }
+        core.runHelper(action, scope, [action]);
     }
 
     // The helper's own message is English and written for the log, so the
@@ -332,31 +226,17 @@ Singleton {
         }
     }
 
-    function helperFinished(code) {
-        const action = helperProc.action;
-        const scope = helperProc.scope;
-        root.busyAction = "";
-
+    function helperFinished(action, scope, code, detail) {
         if (code === 0) {
             const summary = root.successSummary(action);
             if (summary.length > 0)
                 root.succeed(scope, summary);
             root.actionSucceeded(action);
-        } else if (code === 126 || code === 127) {
-            // pkexec uses 126/127 both when the user dismisses the auth prompt
-            // and when the helper binary is missing. Stay quiet on cancel, and
-            // show an update notice only if the helper does not exist.
-            helperCheck.scope = scope;
-            helperCheck.running = true;
         } else {
-            const detail = helperErr.text.trim();
             if (detail.length > 0)
                 console.warn(`[SystemSecurity] ${action} exited with ${code}: ${detail}`);
             root.fail(scope, root.failureText(action, code));
         }
-
-        root.generation += 1;
-        root.refresh(true);
     }
 
     function enableSecureBoot() {

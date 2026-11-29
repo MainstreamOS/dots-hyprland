@@ -112,7 +112,7 @@ ContentSection {
     NoticeBox {
         Layout.fillWidth: true
         visible: SystemSecurity.stateKnown
-            && (SystemSecurity.windowsDetected || SystemSecurity.bitlockerDetected)
+            && SystemSecurity.windowsDetected
             && !SystemSecurity.secureBoot
         materialIcon: "warning"
         text: Translation.tr("Windows or BitLocker was found on this computer. Enrolling Secure Boot keys changes what BitLocker checks at startup (PCR 7) once: pause BitLocker in Windows or have your 48-digit BitLocker recovery key ready first. Microsoft's certificates stay enrolled, so Windows 11 and anti-cheat games on Windows keep working.")
@@ -339,7 +339,7 @@ ContentSection {
 
                 ConfirmRow {
                     visible: secureBootCard.confirmingEnable
-                    prompt: SystemSecurity.windowsDetected || SystemSecurity.bitlockerDetected
+                    prompt: SystemSecurity.windowsDetected
                         ? Translation.tr("Create signing keys and enroll them in this computer's firmware? Boot files are signed and checked first. BitLocker will ask for its recovery key the next time Windows starts unless it is paused: pause it in Windows or have the 48-digit key ready.")
                         : Translation.tr("Create signing keys and enroll them in this computer's firmware? Boot files are signed and checked first.")
                     actionVariant: "primary"
