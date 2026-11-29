@@ -1531,8 +1531,41 @@ t_install "$PLAIN" "$PLAIN-headers"
 write_conf "Mainstream OS\\\\/$PLAIN"
 check "remove succeeds with the menu's checksum enrolled" run_helper remove "$PLAIN"
 check "the new checksum is enrolled" test "$(calls '^limine-enroll-config')" = 1
+# The other copies of Limine follow the enrollment, which runs no hooks.
+mkdir -p "$T_ROOT/usr/lib/mainstream"
+cat >"$T_ROOT/usr/lib/mainstream/limine-signed-copies" <<STUB_END
+#!/usr/bin/env bash
+echo "limine-signed-copies \$*" >>"$T_STATE/calls.log"
+exit "\$(cat "$T_STATE/copies_rc" 2>/dev/null || echo 0)"
+STUB_END
+chmod +x "$T_ROOT/usr/lib/mainstream/limine-signed-copies"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+check "remove succeeds with the other copies of Limine to update" run_helper remove "$PLAIN"
+check "the other copies of Limine are updated once" test "$(calls '^limine-signed-copies')" = 1
+check "after the new checksum is enrolled" \
+    test "$(call_line '^limine-enroll-config')" -lt "$(call_line '^limine-signed-copies')"
+echo 1 >"$T_STATE/copies_rc"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+: >"$TMP_BASE/stderr"
+copies_rc=0
+run_helper remove "$PLAIN" 2>"$TMP_BASE/stderr" >/dev/null || copies_rc=$?
+assert_eq "$copies_rc" "0" "remove still succeeds when the other copies cannot be updated"
+check "that is logged" grep -q "The other copies of Limine could not be updated." "$T_LOG"
+check "and the default entry is still moved" grep -qxF 'default_entry: Mainstream OS\\/linux' "$T_CONF"
+refute "and nothing says it could not be moved" grep -q "default entry could not be pointed" "$TMP_BASE/stderr"
+rm -f "$T_STATE/copies_rc"
 grep -v '^ENABLE_ENROLL_LIMINE_CONFIG=' "$T_ROOT/etc/default/limine" >"$TMP_BASE/limine.new"
 mv "$TMP_BASE/limine.new" "$T_ROOT/etc/default/limine"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+check "remove succeeds with no checksum enrolled and the copies tool present" run_helper remove "$PLAIN"
+check "the other copies are left to their hooks when nothing is enrolled" test "$(calls '^limine-signed-copies')" = 0
+rm -f "$T_ROOT/usr/lib/mainstream/limine-signed-copies"
 for value in 2 "Mainstream OS\\\\/linux" "Mainstream OS\\\\/$PERF"; do
     t_reset
     t_install "$PLAIN" "$PLAIN-headers" "$PERF" "$PERF-headers"

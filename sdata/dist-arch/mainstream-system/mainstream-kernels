@@ -425,6 +425,12 @@ repoint_default_entry() {  # $1 = the kernel whose entry goes, $2 = the kernel t
     # An enrolled checksum of the old file would stop Limine at the next start.
     if [[ $(limine_setting ENABLE_ENROLL_LIMINE_CONFIG) == yes ]]; then
         limine-enroll-config </dev/null >>"$LOG" 2>&1 || return 1
+        # Hooks do not run for this enrollment, and the other copies of Limine carry
+        # the same checksum.
+        if [[ -x $ROOT/usr/lib/mainstream/limine-signed-copies ]]; then
+            "$ROOT/usr/lib/mainstream/limine-signed-copies" </dev/null >>"$LOG" 2>&1 \
+                || log "The other copies of Limine could not be updated."
+        fi
     fi
 }
 
