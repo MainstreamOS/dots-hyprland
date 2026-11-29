@@ -352,7 +352,7 @@ Scope {
         readonly property var launcherReserved: {
             const reserved = workspaceReserved.slice();
             const edge = Appearance.sizes.barEdge === "top" ? 1 : 3;
-            reserved[edge] = Math.max(reserved[edge], fullscreenBarClearance);
+            reserved[edge] = Math.max(reserved[edge], barClearance);
             return reserved;
         }
         // Keep the panels' size and position in fullscreen while fitting
@@ -363,12 +363,12 @@ Scope {
             rows: Config.options.overview.rows, columns: Config.options.overview.columns,
             size: Config.options.overview.size, unit: launcherUiScale, elevation: Appearance.sizes.elevationMargin
         })
-        // A horizontal bar unmaps in fullscreen. Keep its usual space in
-        // the launcher on screens where it would have reserved an edge.
-        readonly property real fullscreenBarClearance: !Config.options.bar.vertical && GlobalStates.barOpen
+        // A horizontal bar unmaps in fullscreen and maps again a moment after the fullscreen window
+        // leaves, so the launcher keeps the bar's usual space itself on screens where it reserves an edge.
+        readonly property real barClearance: !Config.options.bar.vertical && GlobalStates.barOpen
             && !Config.options.bar.autoHide.enable
             && (!Config.options.bar.screenList.length || Config.options.bar.screenList.includes(screen.name))
-            && HyprlandData.activeWorkspaceHasFullscreen(screen.name) ? Appearance.sizes.horizontalBarExclusiveZone : 0
+            ? Appearance.sizes.horizontalBarExclusiveZone : 0
 
         function edgeClearance(edge) {
             const index = { left: 0, top: 1, right: 2, bottom: 3 }[edge];
