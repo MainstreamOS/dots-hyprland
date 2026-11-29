@@ -3670,5 +3670,9 @@
   "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.": "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.",
   "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.": "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.",
   "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.": "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.",
-  "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.": "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update."
+  "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.": "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.",
+  "Another package change is running, so the anti-cheat kernel's headers are removed at the next update": "Another package change is running, so the anti-cheat kernel's headers are removed at the next update",
+  "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...": "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...",
+  "The anti-cheat kernel's headers are removed": "The anti-cheat kernel's headers are removed",
+  "The anti-cheat kernel's headers stay, since another package needs them": "The anti-cheat kernel's headers stay, since another package needs them"
 }

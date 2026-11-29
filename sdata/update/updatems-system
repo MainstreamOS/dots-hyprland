@@ -750,6 +750,37 @@ if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper";
     fi
 fi
 
+# ── The anti-cheat kernel's headers ────────────────────────────────────────
+# Headers an older install gave the anti-cheat kernel have DKMS build unsigned
+# modules for it, which load before its signed ones and are refused. Removed
+# with pacman's own dependency check, so a package that needs them keeps them.
+_eac_drop_headers() {
+    local name eac=false rc
+    local -a found=()
+    for name in mainstream-performance-eac linux-mainstream-performance-eac; do
+        [[ "$(pacman -Qq -- "$name" 2>/dev/null)" == "$name" ]] && eac=true
+    done
+    [[ $eac == true ]] || return 0
+    for name in mainstream-performance-eac-headers linux-mainstream-performance-eac-headers; do
+        [[ "$(pacman -Qq -- "$name" 2>/dev/null)" == "$name" ]] && found+=("$name")
+    done
+    (( ${#found[@]} )) || return 0
+    if [[ -e "${PACMAN_DB_LOCK:-/var/lib/pacman/db.lck}" ]]; then
+        warn "$(t "Another package change is running, so the anti-cheat kernel's headers are removed at the next update")"
+        return 0
+    fi
+    say "$(t "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...")"
+    pacman -R --noconfirm "${found[@]}" </dev/null 2>&1 | sed 's/^/    /'
+    rc=${PIPESTATUS[0]}
+    if (( rc == 0 )); then
+        ok "$(t "The anti-cheat kernel's headers are removed")"
+    else
+        warn "$(t "The anti-cheat kernel's headers stay, since another package needs them")"
+    fi
+    return 0
+}
+_eac_drop_headers
+
 # ── An older NVIDIA card's driver ──────────────────────────────────────────
 # An install that could not download the frozen NVIDIA branch an older card
 # needs left the card on nouveau and a note for this step, which installs the
