@@ -959,12 +959,24 @@ delete_boot_entries() {
     return 1
 }
 
+# Whether every file in Limine's folder under $1, and the default loader path when $3 is 1 (it holds
+# Limine), has an identical copy at the same path under $2. A folder that cannot be read gives an
+# empty name, which never matches.
+old_esp_loaders_match() {
+    local f
+    while IFS= read -r -d '' f; do
+        cmp -s -- "$f" "$2/${f#"$1/"}" || return 1
+    done < <([[ ! -d "$1/EFI/limine" ]] || find "$1/EFI/limine" -type f -print0 2>/dev/null || printf '\0'
+        (( ! $3 )) || [[ ! -e "$1/EFI/BOOT/BOOTX64.EFI" ]] || printf '%s\0' "$1/EFI/BOOT/BOOTX64.EFI")
+}
+
 # While the old partition waits to be retired the firmware may still start it, and boot updates
 # only reach the one in use. This copies Mainstream's loaders, boot images and menu over to the old
 # one after such an update. Snapshot copies of boot images stay behind, as the old partition is the
 # small one. Runs from a boot hook, under the boot lock its caller holds, and never fails that caller.
 mirror_old_esp() {
-    local mp old guid uuid loader boot_id misses dev old_dev o mid d new_menu rc=0
+    local mp old guid uuid loader boot_id misses dev old_dev o mid d new_menu staged menu replaced
+    local avail bsize sizes need flags len rc=0 boot=0
     local -A had=()
     local -a scan deep stage ours=(--include='/EFI/' --include='/EFI/limine/' --include='/EFI/limine/**'
         --include='/EFI/Linux/' --include='/EFI/Linux/mainstream_*.efi'
@@ -997,6 +1009,7 @@ mirror_old_esp() {
             ours+=(--include='/EFI/BOOT/' --include='/EFI/BOOT/BOOTX64.EFI')
             stage+=("$o/EFI/BOOT/.~tmp~")
             scan+=("$o/EFI/BOOT")
+            boot=1
         fi
         if [[ "${mid,,}" =~ ^[0-9a-f]{32}$ ]]; then
             scan+=("$o/${mid,,}")
@@ -1007,28 +1020,62 @@ mirror_old_esp() {
         rm -rf -- "${stage[@]}"
         find "${deep[@]}" -type d -name '.~tmp~' -prune -exec rm -rf -- {} + 2>/dev/null || true
         while IFS= read -r -d '' d; do had[$d]=1; done < <(find "${scan[@]}" -type d -print0 2>/dev/null)
-        # The new menu is written beside the old one first, so its room is taken before any image
-        # changes, and it replaces the old one only after its images are in place: the old partition
-        # never has a menu that names images it does not hold. Files are written in .~tmp~ and
-        # changed files and deletions wait in .~tmp~ folders, so a copy that runs out of room or is
-        # killed leaves the old set whole.
+        # The staged copy writes files in .~tmp~ and holds changed files and deletions in .~tmp~
+        # folders until the end, so a copy that runs out of room or is killed leaves the old images
+        # whole; on exit 23 or 24 it still puts the rest in place, so the set can be mixed. One at a
+        # time, files are replaced as it goes, so any failure can leave a mix.
         new_menu=0
         cmp -s -- "$mp/limine.conf" "$o/limine.conf" || new_menu=1
-        if { (( ! new_menu )) || cp -f -- "$mp/limine.conf" "$o/limine.conf.new"; } \
-            && mkdir -- "$o/.~tmp~" \
-            && rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delay-updates \
+        # The staged copy holds the old set and every changed file at once. Without that room on the
+        # old partition, files are replaced one at a time.
+        staged=0
+        if read -r avail bsize < <(stat -f -c '%a %S' -- "$o" 2>/dev/null) \
+            && [[ "$avail" =~ ^[0-9]+$ && "$bsize" =~ ^[1-9][0-9]*$ ]] \
+            && sizes="$(rsync --dry-run -rltD --no-perms --no-owner --no-group --modify-window=2 \
+                "${ours[@]}" --exclude='*' --out-format='%i %l' "$mp/" "$o/" 2>/dev/null)"; then
+            need=$(( 1048576 / bsize + 2 ))
+            (( ! new_menu )) || need=$(( need + ($(wc -c < "$mp/limine.conf") + bsize - 1) / bsize + 1 ))
+            while read -r flags len; do
+                [[ "$flags" != '>f'* || ! "$len" =~ ^[0-9]+$ ]] \
+                    || need=$(( need + (len + bsize - 1) / bsize + 1 ))
+            done <<< "$sizes"
+            (( need > avail )) || staged=1
+        fi
+        # In both modes the new menu is written beside the old one before any image changes, so its
+        # room is taken first; when it does not fit, nothing is copied.
+        rc=0 replaced=0
+        (( ! new_menu )) || old_esp_loaders_match "$mp" "$o" "$boot" || replaced=1
+        if (( new_menu )) && ! cp -f -- "$mp/limine.conf" "$o/limine.conf.new"; then
+            rc=1 new_menu=0
+        elif (( ! staged )); then
+            rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delete \
+                "${ours[@]}" --exclude='*' "$mp/" "$o/" >/dev/null 2>&1 || rc=$?
+        elif mkdir -- "$o/.~tmp~"; then
+            rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delay-updates \
                 --delete-delay --temp-dir="$o/.~tmp~" "${ours[@]}" --exclude='*' "$mp/" "$o/" \
-                >/dev/null 2>&1 \
-            && { (( ! new_menu )) || mv -f -- "$o/limine.conf.new" "$o/limine.conf"; } \
-            && sync -f -- "$o"; then
+                >/dev/null 2>&1 || rc=$?
+        else
+            rc=1
+        fi
+        # Limine's loader holds its menu's checksum, so the new menu goes in only when every loader
+        # the copy writes matches its source. A copy that stopped early can leave the old kernels the
+        # old menu names, so then it goes in only when this run replaced a loader.
+        menu=1
+        if (( new_menu )); then
+            old_esp_loaders_match "$mp" "$o" "$boot" && (( rc == 0 || rc == 23 || rc == 24 || replaced )) \
+                && mv -f -- "$o/limine.conf.new" "$o/limine.conf" || menu=0
+        fi
+        if sync -f -- "$o" && (( rc == 0 && menu )); then
             rmdir -- "$o/.~tmp~" 2>/dev/null || true
         else
             rm -f -- "$o/limine.conf.new"
-            rm -rf -- "${stage[@]}"
-            find "${deep[@]}" -type d -name '.~tmp~' -prune -exec rm -rf -- {} + 2>/dev/null || true
-            while IFS= read -r -d '' d; do
-                [[ -n "${had[$d]:-}" ]] || rmdir -- "$d" 2>/dev/null || true
-            done < <(find "${scan[@]}" -depth -type d -print0 2>/dev/null)
+            if (( staged )); then
+                rm -rf -- "${stage[@]}"
+                find "${deep[@]}" -type d -name '.~tmp~' -prune -exec rm -rf -- {} + 2>/dev/null || true
+                while IFS= read -r -d '' d; do
+                    [[ -n "${had[$d]:-}" ]] || rmdir -- "$d" 2>/dev/null || true
+                done < <(find "${scan[@]}" -depth -type d -print0 2>/dev/null)
+            fi
             mirror_note "The boot files on the old EFI partition ${old_dev} could not be updated; it may be full. Until the next restart, start this computer only from the new EFI partition."
         fi
     fi
