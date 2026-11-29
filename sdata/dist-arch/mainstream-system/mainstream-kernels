@@ -355,7 +355,49 @@ entry_is_installed_kernel() {
     [[ $ENTRY == ?*/?* ]] || return 1
     # shellcheck disable=SC2046
     is_one_of "$(kernel_name "${ENTRY##*/}")" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" \
-        || is_one_of "${ENTRY##*/}" $(installed_kernels)
+        || is_one_of "${ENTRY##*/}" $(installed_kernels) || return 1
+    entry_in_own_block
+}
+
+# Whether the recorded entry sits directly in this system's top-level entry, so another
+# system's kernel on a shared EFI partition is never taken for one of ours. Without a
+# menu to read there is nothing to tell them apart by.
+entry_in_own_block() {
+    local parent=${ENTRY%/*} title esc
+    find_esp && [[ -f $ESP/limine.conf ]] || return 0
+    while IFS= read -r title; do
+        # Limine records a name with its backslashes and slashes escaped.
+        esc=${title//\\/\\\\}
+        esc=${esc//\//\\/}
+        [[ $parent == "$title" || $parent == "$esc" ]] && return 0
+    done < <(own_menu_titles "$ESP/limine.conf")
+    return 1
+}
+
+# The titles of this system's top-level entries, by menu_has_entry's rule, except that
+# with no machine ID only the entry named after TARGET_OS_NAME is this system's.
+own_menu_titles() {  # $1 = limine.conf
+    local machine
+    machine=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || machine=""
+    [[ $machine =~ ^[0-9a-f]{32}$ ]] || machine=""
+    MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk '
+        BEGIN { id = ENVIRON["MENU_ID"]; os = ENVIRON["MENU_OS"] }
+        function done() {
+            if (open && (mine || (!other && (os == "" || title == os)))) print title
+            open = 0; mine = 0; other = 0
+        }
+        /^\/[^\/]/ {
+            done()
+            open = 1
+            title = $0
+            sub(/^\/\+?/, "", title)
+            sub(/[ \t\r]*$/, "", title)
+        }
+        tolower($0) ~ /^[ \t]*comment:.*machine-id=[0-9a-f]+/ {
+            if (id != "" && index(tolower($0), "machine-id=" id)) mine = 1
+            else other = 1
+        }
+        END { done() }' "$1"
 }
 
 # The kernel the boot menu goes to once $1 is removed: the first left of the

@@ -1654,6 +1654,46 @@ printf '\x07\x00\x00\x00%s\0' 'Top/Sub Menu/100% /linux' >"$T_VAR"
 check "next succeeds under a deeper parent with a percent sign" run_helper next "$PERF"
 check "only the last part of the path is replaced" entry_var_is "$T_VAR" "Top/Sub Menu/100% /$PERF"
 
+# On an EFI partition shared with another system, only this system's entries count.
+printf '/+Mainstream OS\\\\\n    //linux\n    //%s\n    //Snapshots\n/Arch Linux\n    //linux\n        protocol: linux\n' \
+    "$PLAIN" >"$T_CONF"
+write_entry_var "$T_VAR" "Arch Linux/linux"
+expect_rc 9 "next refuses while the boot menu remembers another system's kernel" run_helper next "$PLAIN"
+check "another system's record is unchanged" entry_var_is "$T_VAR" "Arch Linux/linux"
+write_entry_var "$T_VAR" "Top/Sub Menu/100% /linux"
+expect_rc 9 "next refuses an entry outside this system's top-level entry" run_helper next "$PLAIN"
+write_entry_var "$T_VAR" "$MENU_PARENT/linux"
+check "next succeeds for this system's entry beside another system's" run_helper next "$PLAIN"
+check "and writes this system's entry" entry_var_is "$T_VAR" "$MENU_PARENT/$PLAIN"
+write_entry_var "$T_VAR" 'Mainstream OS\\/linux'
+check "next takes this system's entry as the menu writes its name" run_helper next "$PLAIN"
+# With a machine ID, the entry carrying it is this system's whatever its title.
+printf '%s\n' "$ESP_UUID" >"$T_ROOT/etc/machine-id"
+printf '/+Renamed\n    comment: machine-id=%s\n    //linux\n/+Mainstream OS\\\\\n    comment: machine-id=%s\n    //linux\n' \
+    "$ESP_UUID" ffffffffffffffffffffffffffffffff >"$T_CONF"
+write_entry_var "$T_VAR" "Renamed/linux"
+check "next succeeds in the entry with this machine's ID" run_helper next "$PLAIN"
+check "and keeps that entry" entry_var_is "$T_VAR" "Renamed/$PLAIN"
+write_entry_var "$T_VAR" "$MENU_PARENT/linux"
+expect_rc 9 "next refuses the entry of another machine with the same title" run_helper next "$PLAIN"
+check "that machine's record is unchanged" entry_var_is "$T_VAR" "$MENU_PARENT/linux"
+printf '/+A/B\n    comment: machine-id=%s\n    //linux\n' "$ESP_UUID" >"$T_CONF"
+write_entry_var "$T_VAR" 'A\/B/linux'
+check "next takes this system's entry with a slash in its title as the menu writes it" run_helper next "$PLAIN"
+check "and keeps that escaped parent" entry_var_is "$T_VAR" "A\\/B/$PLAIN"
+rm -f "$T_ROOT/etc/machine-id"
+# remove leaves another system's record alone too.
+printf '/+Mainstream OS\\\\\n    //linux\n    //%s\n/Arch Linux\n    //%s\n' "$PLAIN" "$PLAIN" >"$T_CONF"
+write_entry_var "$T_VAR" "Arch Linux/$PLAIN"
+check "remove succeeds while another system's entry of that name is remembered" run_helper remove "$PLAIN"
+check "and leaves that record alone" entry_var_is "$T_VAR" "Arch Linux/$PLAIN"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers" "$PERF" "$PERF-headers"
+write_entry_var "$T_VAR" "$MENU_PARENT/$PLAIN"
+check "remove succeeds while this system's entry is remembered beside another system's" run_helper remove "$PLAIN"
+check "and points this system's record at the kernel left" entry_var_is "$T_VAR" "$MENU_PARENT/$PERF"
+rm -f "$T_CONF"
+
 t_reset
 t_install "$PLAIN" "$PLAIN-headers"
 expect_rc 9 "next refuses a kernel that is not installed" run_helper next "$PERF"
