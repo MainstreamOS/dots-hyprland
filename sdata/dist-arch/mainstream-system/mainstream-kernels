@@ -458,7 +458,9 @@ repoint_default_entry() {  # $1 = the kernel whose entry goes, $2 = the kernel t
     tmp="$conf.mainstream-kernels"
     lock="$LOCK_DIR/boot-partition.lock"
     refuse_symlinks "$tmp" "$lock"
-    # The lock limine-entry-tool and limine-snapper-sync take for this file.
+    # The lock limine-entry-tool and limine-snapper-sync take for this file. What
+    # follows the change runs under it too, as limine-entry-tool's own hooks do.
+    # Exits 2 when the menu changed and its checksum could not be enrolled.
     (
         flock -w 60 9 || exit 1
         local entries=0
@@ -468,22 +470,29 @@ repoint_default_entry() {  # $1 = the kernel whose entry goes, $2 = the kernel t
                 line="${BASH_REMATCH[1]}${BASH_REMATCH[2]}$2"
             fi
             printf '%s\n' "$line"
-        done <"$conf" >"$tmp" && mv -f "$tmp" "$conf"
-    ) 9>>"$lock" || rc=1
-    rm -f "$tmp" 2>/dev/null
-    (( rc == 0 )) || return 1
-    DEFAULT_ENTRY_MOVED=1
-    log "the boot menu's default entry names $2 instead of $1"
-    # An enrolled checksum of the old file would stop Limine at the next start.
-    if [[ $(limine_setting ENABLE_ENROLL_LIMINE_CONFIG) == yes ]]; then
-        limine-enroll-config </dev/null >>"$LOG" 2>&1 || return 1
-        # Hooks do not run for this enrollment, and the other copies of Limine carry
-        # the same checksum.
-        if [[ -x $ROOT/usr/lib/mainstream/limine-signed-copies ]]; then
-            "$ROOT/usr/lib/mainstream/limine-signed-copies" </dev/null >>"$LOG" 2>&1 \
-                || log "The other copies of Limine could not be updated."
+        done <"$conf" >"$tmp" && mv -f "$tmp" "$conf" || exit 1
+        log "the boot menu's default entry names $2 instead of $1"
+        # An enrolled checksum of the old file would stop Limine at the next start.
+        if [[ $(limine_setting ENABLE_ENROLL_LIMINE_CONFIG) == yes ]]; then
+            limine-enroll-config </dev/null >>"$LOG" 2>&1 || exit 2
+            # Hooks do not run for this enrollment, and the other copies of Limine carry
+            # the same checksum.
+            if [[ -x $ROOT/usr/lib/mainstream/limine-signed-copies ]]; then
+                "$ROOT/usr/lib/mainstream/limine-signed-copies" </dev/null >>"$LOG" 2>&1 \
+                    || log "The other copies of Limine could not be updated."
+            fi
         fi
-    fi
+        # Hooks do not run for this change either, and an old EFI partition not yet
+        # retired after a resize keeps a copy of this menu.
+        if [[ -x $ROOT/etc/boot/hooks/post.d/96-mainstream-efi-old ]]; then
+            "$ROOT/etc/boot/hooks/post.d/96-mainstream-efi-old" </dev/null >>"$LOG" 2>&1 \
+                || log "The old EFI partition's boot menu could not be updated."
+        fi
+    ) 9>>"$lock" || rc=$?
+    rm -f "$tmp" 2>/dev/null
+    (( rc == 0 || rc == 2 )) || return 1
+    DEFAULT_ENTRY_MOVED=1
+    (( rc == 0 ))
 }
 
 # The driver packages build for the kernels they find, and the prebuilt driver serves

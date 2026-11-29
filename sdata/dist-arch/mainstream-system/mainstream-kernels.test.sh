@@ -1642,11 +1642,16 @@ t_install "$PLAIN" "$PLAIN-headers"
 write_conf "Mainstream OS\\\\/$PLAIN"
 check "remove succeeds with the menu's checksum enrolled" run_helper remove "$PLAIN"
 check "the new checksum is enrolled" test "$(calls '^limine-enroll-config')" = 1
-# The other copies of Limine follow the enrollment, which runs no hooks.
+# The other copies of Limine follow the enrollment, which runs no hooks. Like the
+# hooks limine-entry-tool runs, they run under the boot partition's lock: each stub
+# logs whether it could take that lock itself.
+T_BOOT_LOCK="$T_ROOT/run/lock/boot-partition.lock"
 mkdir -p "$T_ROOT/usr/lib/mainstream"
 cat >"$T_ROOT/usr/lib/mainstream/limine-signed-copies" <<STUB_END
 #!/usr/bin/env bash
-echo "limine-signed-copies \$*" >>"$T_STATE/calls.log"
+exec {fd}>>"$T_BOOT_LOCK"
+if flock -n "\$fd"; then lock=free; else lock=held; fi
+echo "limine-signed-copies \$* lock=\$lock" >>"$T_STATE/calls.log"
 exit "\$(cat "$T_STATE/copies_rc" 2>/dev/null || echo 0)"
 STUB_END
 chmod +x "$T_ROOT/usr/lib/mainstream/limine-signed-copies"
@@ -1657,6 +1662,8 @@ check "remove succeeds with the other copies of Limine to update" run_helper rem
 check "the other copies of Limine are updated once" test "$(calls '^limine-signed-copies')" = 1
 check "after the new checksum is enrolled" \
     test "$(call_line '^limine-enroll-config')" -lt "$(call_line '^limine-signed-copies')"
+check "while the boot partition's lock is held" test "$(calls '^limine-signed-copies.* lock=held$')" = 1
+check "which is free again afterwards" flock -n "$T_BOOT_LOCK" true
 echo 1 >"$T_STATE/copies_rc"
 t_reset
 t_install "$PLAIN" "$PLAIN-headers"
@@ -1676,6 +1683,88 @@ t_install "$PLAIN" "$PLAIN-headers"
 write_conf "Mainstream OS\\\\/$PLAIN"
 check "remove succeeds with no checksum enrolled and the copies tool present" run_helper remove "$PLAIN"
 check "the other copies are left to their hooks when nothing is enrolled" test "$(calls '^limine-signed-copies')" = 0
+# An old EFI partition not yet retired after a resize mirrors the menu through its
+# boot hook, which no tool runs for this change. The other boot hooks stay out of it.
+T_HOOKS="$T_ROOT/etc/boot/hooks/post.d"
+mkdir -p "$T_HOOKS"
+for hook in 96-mainstream-efi-old 97-mainstream-anticheat; do
+    cat >"$T_HOOKS/$hook" <<STUB_END
+#!/usr/bin/env bash
+exec {fd}>>"$T_BOOT_LOCK"
+if flock -n "\$fd"; then lock=free; else lock=held; fi
+echo "$hook \$* lock=\$lock" >>"$T_STATE/calls.log"
+exit "\$(cat "$T_STATE/hook_rc" 2>/dev/null || echo 0)"
+STUB_END
+    chmod +x "$T_HOOKS/$hook"
+done
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+check "remove succeeds with an old EFI partition to mirror" run_helper remove "$PLAIN"
+check "the old partition's hook runs once when the default entry moves" test "$(calls '^96-mainstream-efi-old')" = 1
+check "after the menu changed" \
+    test "$(call_line '^pacman -Rns')" -lt "$(call_line '^96-mainstream-efi-old')"
+check "no other boot hook runs" test "$(calls '^97-mainstream-anticheat')" = 0
+check "the old partition's hook runs while the boot partition's lock is held" \
+    test "$(calls '^96-mainstream-efi-old.* lock=held$')" = 1
+printf 'ENABLE_ENROLL_LIMINE_CONFIG=yes\n' >>"$T_ROOT/etc/default/limine"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+check "remove succeeds with the checksum enrolled and an old EFI partition" run_helper remove "$PLAIN"
+check "the old partition's hook runs after the enrollment and the other copies" \
+    test "$(calls '^96-mainstream-efi-old')" = 1 -a \
+         "$(call_line '^limine-enroll-config')" -lt "$(call_line '^96-mainstream-efi-old')" -a \
+         "$(call_line '^limine-signed-copies')" -lt "$(call_line '^96-mainstream-efi-old')"
+check "both under the boot partition's lock" \
+    test "$(calls '^limine-signed-copies.* lock=held$')" = 1 -a "$(calls '^96-mainstream-efi-old.* lock=held$')" = 1
+# A checksum that cannot be enrolled leaves the menu moved, says the step failed and
+# runs neither tool after it.
+mv "$T_BIN/limine-enroll-config" "$TMP_BASE/limine-enroll-config.aside"
+cat >"$T_BIN/limine-enroll-config" <<STUB_END
+#!/usr/bin/env bash
+echo "limine-enroll-config \$*" >>"$T_STATE/calls.log"
+exit 1
+STUB_END
+chmod +x "$T_BIN/limine-enroll-config"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+: >"$TMP_BASE/stderr"
+enroll_rc=0
+run_helper remove "$PLAIN" 2>"$TMP_BASE/stderr" >/dev/null || enroll_rc=$?
+assert_eq "$enroll_rc" "0" "remove still succeeds when the checksum cannot be enrolled"
+check "the default entry is moved all the same" grep -qxF 'default_entry: Mainstream OS\\/linux' "$T_CONF"
+check "and the step is reported as failed" grep -q "default entry could not be pointed at linux" "$TMP_BASE/stderr"
+check "and neither the other copies nor the old partition's hook run after it" \
+    test "$(calls '^limine-signed-copies\|^96-mainstream-efi-old')" = 0
+check "and the boot partition's lock is free again" flock -n "$T_BOOT_LOCK" true
+mv -f "$TMP_BASE/limine-enroll-config.aside" "$T_BIN/limine-enroll-config"
+echo 1 >"$T_STATE/hook_rc"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+: >"$TMP_BASE/stderr"
+hook_rc=0
+run_helper remove "$PLAIN" 2>"$TMP_BASE/stderr" >/dev/null || hook_rc=$?
+assert_eq "$hook_rc" "0" "remove still succeeds when the old partition cannot be mirrored"
+check "that is logged" grep -q "The old EFI partition's boot menu could not be updated." "$T_LOG"
+refute "and nothing says the default entry could not be moved" grep -q "default entry could not be pointed" "$TMP_BASE/stderr"
+rm -f "$T_STATE/hook_rc"
+grep -v '^ENABLE_ENROLL_LIMINE_CONFIG=' "$T_ROOT/etc/default/limine" >"$TMP_BASE/limine.new"
+mv "$TMP_BASE/limine.new" "$T_ROOT/etc/default/limine"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PERF"
+check "remove succeeds with a default entry that stays" run_helper remove "$PLAIN"
+check "the old partition's hook does not run when the menu is unchanged" test "$(calls '^96-mainstream-efi-old')" = 0
+chmod -x "$T_HOOKS/96-mainstream-efi-old"
+t_reset
+t_install "$PLAIN" "$PLAIN-headers"
+write_conf "Mainstream OS\\\\/$PLAIN"
+check "remove succeeds with a hook that is not executable" run_helper remove "$PLAIN"
+check "and does not run it" test "$(calls '^96-mainstream-efi-old')" = 0
+rm -rf "${T_HOOKS:?}"
 rm -f "$T_ROOT/usr/lib/mainstream/limine-signed-copies"
 for value in 2 "Mainstream OS\\\\/linux" "Mainstream OS\\\\/$PERF"; do
     t_reset
