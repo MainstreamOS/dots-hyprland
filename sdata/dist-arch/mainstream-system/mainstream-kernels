@@ -5,7 +5,9 @@
 #
 # Subcommands:
 #   install <kernel>    linux, mainstream, mainstream-performance or
-#                       mainstream-performance-eac, with its headers, from a repository
+#                       mainstream-performance-eac from a repository: the first three
+#                       with their headers, the last with its NVIDIA modules where
+#                       NVIDIA's driver is in use
 #   remove <kernel>     one of those, while another kernel stays installed
 #   next <kernel>       one of those: the kernel the boot menu starts at the next start
 #   migrate             move what still names a renamed kernel package to its new
@@ -33,6 +35,8 @@
 #   11  no repository offers the kernel
 #   12  next refused: the kernel has no graphics driver while another kernel has one
 #   13  install refused: the anti-cheat kernel cannot load the NVIDIA driver in use
+#   14  install refused: the anti-cheat kernel's NVIDIA modules are built for another
+#       version of NVIDIA's driver than the one installed; update the system first
 
 set -uo pipefail
 umask 022
@@ -87,6 +91,16 @@ PERFORMANCE_KERNEL=mainstream-performance
 EAC_KERNEL=mainstream-performance-eac
 # The kernels Settings offers.
 MAINSTREAM_KERNELS=("$MAINSTREAM_KERNEL" "$PERFORMANCE_KERNEL" "$EAC_KERNEL")
+# The anti-cheat kernel's NVIDIA modules, built and signed with it, by the driver
+# family they serve, and the userspace package each needs at one exact version.
+declare -A EAC_NVIDIA_PACKAGES=(
+    [nvidia-open]=$EAC_KERNEL-nvidia-open
+    [nvidia-580xx]=$EAC_KERNEL-nvidia-580xx
+)
+declare -A NVIDIA_USERSPACE=(
+    [nvidia-open]=nvidia-utils
+    [nvidia-580xx]=nvidia-580xx-utils
+)
 # Every Mainstream kernel as old:new package name. A system keeps the old packages
 # until an update swaps them, and an older Settings or setup still uses the old names.
 RENAMED_KERNELS=(
@@ -156,11 +170,12 @@ installed_package() {
 }
 
 # The package a repository offers, with its headers, for kernel $1: today's name, or
-# the old one while the repositories still carry that.
+# the old one while the repositories still carry that. The anti-cheat kernel has no
+# headers to offer.
 repo_package() {
     local name
     while IFS= read -r name; do
-        if pkg_in_repo "$name" && pkg_in_repo "$name-headers"; then
+        if pkg_in_repo "$name" && { [[ $(kernel_name "$1") == "$EAC_KERNEL" ]] || pkg_in_repo "$name-headers"; }; then
             printf '%s' "$name"
             return 0
         fi
@@ -199,25 +214,70 @@ installed_kernels() {
 
 kernel_has_nvidia_module() {  # $1 = kernel package
     local d base f
+    local -a files
     while IFS=$'\t' read -r d base; do
         [[ $base == "$1" ]] || continue
-        for f in "$d"/updates/dkms/nvidia.ko* "$d"/extramodules/nvidia.ko* \
-                 "$d"/kernel/drivers/video/nvidia.ko*; do
-            # The anti-cheat kernel loads only modules signed with its own key, which
-            # a DKMS build never is.
-            [[ $1 == "$EAC_KERNEL" && $f == "$d"/updates/dkms/* ]] && continue
+        files=("$d"/updates/dkms/nvidia.ko* "$d"/extramodules/nvidia.ko* "$d"/kernel/drivers/video/nvidia.ko*)
+        # The anti-cheat kernel loads only modules signed with its own key: those its
+        # NVIDIA module package carries, never a DKMS build.
+        [[ $(kernel_name "$1") == "$EAC_KERNEL" ]] && files=("$d"/extramodules/nvidia.ko*)
+        for f in "${files[@]}"; do
             [[ -f $f ]] && return 0
         done
     done < <(kernel_trees)
     return 1
 }
 
-# Whether an NVIDIA kernel driver package is installed: none of them loads on the
-# anti-cheat kernel, so a card that uses one would start it without graphics.
-nvidia_driver_installed() {
-    local pkgs
-    pkgs=$(pacman -Qq 2>/dev/null) || return 1
-    grep -qxE 'nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?' <<<"$pkgs"
+# The NVIDIA driver family in use, by its kernel driver package: nvidia-open,
+# nvidia-580xx, other (one the anti-cheat kernel has no modules for), or nothing.
+nvidia_driver_family() {
+    local pkgs name family=""
+    pkgs=$(pacman -Qq 2>/dev/null) || return 0
+    while IFS= read -r name; do
+        [[ $name =~ ^nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?$ ]] || continue
+        case $name in
+            nvidia-open|nvidia-open-dkms) [[ $family == other ]] || family=nvidia-open ;;
+            nvidia-580xx|nvidia-580xx-dkms) [[ $family == other ]] || family=nvidia-580xx ;;
+            *) family=other ;;
+        esac
+    done <<<"$pkgs"
+    printf '%s' "$family"
+}
+
+# The version of $3 that package $2 depends on exactly, from pacman $1 (-Si for the
+# repository's build, -Qi for the installed one). Empty when there is none.
+dep_version() {
+    pacman "$1" -- "$2" 2>/dev/null | awk -v dep="$3=" '
+        /^[^ \t]/ { on = ($0 ~ /^Depends On[ \t]*:/); if (on) sub(/^[^:]*:/, ""); else if (seen) exit }
+        on { seen = 1; for (i = 1; i <= NF; i++) if (index($i, dep) == 1) { print substr($i, length(dep) + 1); exit } }'
+}
+
+# The installed version of package $1 under its own name: a package that only
+# provides the name does not answer.
+installed_version() {
+    pacman -Q -- "$1" 2>/dev/null | awk -v n="$1" '$1 == n { print $2; exit }'
+}
+
+# Whether version $1 meets "=$2": a version without a release matches any release.
+version_meets() {
+    [[ -n $1 && -n $2 ]] || return 1
+    [[ $1 == "$2" ]] && return 0
+    [[ $2 != *-* && ${1%-*} == "$2" ]]
+}
+
+# Headers an older install gave the anti-cheat kernel have DKMS build unsigned modules
+# for it, which load before its signed ones and are refused. Kept when a package needs them.
+remove_eac_headers() {
+    local name
+    local -a found=()
+    for name in "$EAC_KERNEL-headers" "linux-$EAC_KERNEL-headers"; do
+        pkg_installed "$name" && found+=("$name")
+    done
+    (( ${#found[@]} )) || return 0
+    log "install: pacman -R --noconfirm ${found[*]}"
+    pacman -R --noconfirm "${found[@]}" </dev/null >>"$LOG" 2>&1 || \
+        log "install: ${found[*]} stays installed, since another package needs it"
+    return 0
 }
 
 # The performance and anti-cheat kernels are built for x86-64-v3.
@@ -735,23 +795,46 @@ cmd_install() {
     if is_one_of "$kernel" "$PERFORMANCE_KERNEL" "$EAC_KERNEL" && ! cpu_runs_performance_kernel; then
         die 5 "this processor cannot run $kernel, which needs AVX2 and the rest of x86-64-v3"
     fi
-    if [[ $kernel == "$EAC_KERNEL" ]] && nvidia_driver_installed; then
-        die 13 "$kernel loads only drivers signed for it, so the NVIDIA driver this computer uses would not load"
+    local family="" modules="" user need have
+    if [[ $kernel == "$EAC_KERNEL" ]]; then
+        family=$(nvidia_driver_family)
+        [[ $family != other ]] || \
+            die 13 "$kernel loads only drivers signed for it, and none is built for the NVIDIA driver this computer uses"
+        if [[ -n $family ]]; then
+            modules=${EAC_NVIDIA_PACKAGES[$family]}
+            pkg_in_repo "$modules" || \
+                die 13 "$kernel loads only drivers signed for it, and no repository offers $modules yet"
+        fi
     fi
     require_esp_room
-    pkg=$(repo_package "$kernel") || \
-        die 11 "no repository offers $kernel and $kernel-headers yet"
+    if [[ $kernel == "$EAC_KERNEL" ]]; then
+        pkg=$(repo_package "$kernel") || die 11 "no repository offers $kernel yet"
+    else
+        pkg=$(repo_package "$kernel") || die 11 "no repository offers $kernel and $kernel-headers yet"
+    fi
+    # The modules need one version of NVIDIA's userspace, and taking another along
+    # here would be a partial upgrade.
+    if [[ -n $modules ]]; then
+        user=${NVIDIA_USERSPACE[$family]}
+        need=$(dep_version -Si "$modules" "$user")
+        have=$(installed_version "$user")
+        version_meets "$have" "$need" || \
+            die 14 "$modules is built for $user ${need:-of another version}, and this computer has ${have:-none}; update the system first"
+    fi
 
     # The headers come with the kernel: they are what lets DKMS drivers build for it,
     # and a later driver install must not find them missing. Not for the anti-cheat
     # kernel, which loads no module DKMS builds, and where a DKMS build sets the
-    # kernel's own signed copy of a module aside.
+    # kernel's own signed copy of a module aside; its NVIDIA modules come with it.
     local -a pkgs=("$pkg" "$pkg-headers")
-    [[ $kernel == "$EAC_KERNEL" ]] && pkgs=("$pkg")
+    [[ $kernel == "$EAC_KERNEL" ]] && pkgs=("$pkg" ${modules:+"$modules"})
+    [[ $kernel == "$EAC_KERNEL" ]] && remove_eac_headers
     log "install: pacman -S --needed --noconfirm ${pkgs[*]}"
     pacman -S --needed --noconfirm "${pkgs[@]}" </dev/null >>"$LOG" 2>&1 || \
         die 4 "$kernel could not be installed; see $LOG"
     pkg_installed "$pkg" || die 4 "$kernel is not installed after the transaction; see $LOG"
+    [[ -z $modules ]] || pkg_installed "$modules" || \
+        die 4 "$modules is not installed after the transaction; see $LOG"
 
     if ! nvidia_modules_for_all_kernels; then
         die 7 "$kernel is installed, but the graphics driver could not be built for it; keep using the kernel you are on (see $LOG)"
@@ -791,6 +874,12 @@ cmd_remove() {
 
     pkgs=("$pkg")
     pkg_installed "$pkg-headers" && pkgs+=("$pkg-headers")
+    # Its NVIDIA modules depend on it at its exact version.
+    if [[ $kernel == "$EAC_KERNEL" ]]; then
+        for other in "${EAC_NVIDIA_PACKAGES[@]}"; do
+            pkg_installed "$other" && pkgs+=("$other")
+        done
+    fi
     log "remove: pacman -Rns --noconfirm ${pkgs[*]}"
     pacman -Rns --noconfirm "${pkgs[@]}" </dev/null >>"$LOG" 2>&1 || \
         die 4 "$kernel could not be removed; see $LOG"

@@ -51,7 +51,11 @@ helper=false
 can_change_standard=false
 can_use_new_names=false
 can_use_eac=false
+# Whether the helper installs the anti-cheat kernel with its NVIDIA modules, and
+# without headers. Older ones refuse it beside any NVIDIA driver.
+can_use_eac_nvidia=false
 nvidia_driver=false
+nvidia_family=""
 uefi=false
 unsupported_reason=""
 esp_free=null
@@ -71,6 +75,7 @@ if [[ $helper == true ]]; then
     # Older helpers know Mainstream's kernels by their old package names alone.
     grep -qF -- 'RENAMED_KERNELS=(' "$KERNELS_HELPER" 2>/dev/null && can_use_new_names=true
     grep -qF -- 'EAC_KERNEL=' "$KERNELS_HELPER" 2>/dev/null && can_use_eac=true
+    grep -qF -- 'EAC_NVIDIA_PACKAGES=(' "$KERNELS_HELPER" 2>/dev/null && can_use_eac_nvidia=true
 fi
 
 # Every installed package and its version, from one query.
@@ -81,14 +86,22 @@ if command -v pacman >/dev/null 2>&1; then
     done < <(pacman -Q 2>/dev/null)
 fi
 
-# No NVIDIA kernel driver loads on the anti-cheat kernel, which takes only modules
-# signed with its own key.
+# The anti-cheat kernel takes only modules signed with its own key, so of NVIDIA's
+# kernel drivers only the open and 580xx ones have modules built for it, as the
+# helper reads them: nvidia-open, nvidia-580xx, other, or none.
 for name in "${!installed_pkgs[@]}"; do
-    if [[ $name =~ ^nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?$ ]]; then
-        nvidia_driver=true
-        break
-    fi
+    [[ $name =~ ^nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?$ ]] || continue
+    nvidia_driver=true
+    case $name in
+        nvidia-open|nvidia-open-dkms) [[ $nvidia_family == other ]] || nvidia_family=nvidia-open ;;
+        nvidia-580xx|nvidia-580xx-dkms) [[ $nvidia_family == other ]] || nvidia_family=nvidia-580xx ;;
+        *) nvidia_family=other ;;
+    esac
 done
+eac_modules=""
+case $nvidia_family in
+    nvidia-open|nvidia-580xx) eac_modules="$EAC_KERNEL-${nvidia_family}" ;;
+esac
 
 unsupported_reason=$(boot_unsupported_reason)
 
@@ -119,9 +132,10 @@ for dir in "$MODULES_DIR"/*/; do
     [[ -n $base ]] || continue
     installed_bases+=("$base")
     installed_names+=("$(kernel_name "$base")")
-    for module in "${dir}"updates/dkms/nvidia.ko* "${dir}"extramodules/nvidia.ko* \
-                  "${dir}"kernel/drivers/video/nvidia.ko*; do
-        [[ $(kernel_name "$base") == "$EAC_KERNEL" && $module == "${dir}"updates/dkms/* ]] && continue
+    modules=("${dir}"updates/dkms/nvidia.ko* "${dir}"extramodules/nvidia.ko* "${dir}"kernel/drivers/video/nvidia.ko*)
+    # On the anti-cheat kernel only what its module package carries loads.
+    [[ $(kernel_name "$base") == "$EAC_KERNEL" ]] && modules=("${dir}"extramodules/nvidia.ko*)
+    for module in "${modules[@]}"; do
         if [[ -f $module ]]; then
             with_nvidia+=("$base")
             break
@@ -207,11 +221,12 @@ if [[ -n $esp ]]; then
     (( largest > 0 )) && standard_image=$largest
 fi
 
-# What installing kernel $1 with its headers would fetch, dependencies included. pacman
-# only works it out here and changes nothing. Prints nothing when it cannot.
+# What installing kernel package $1 with $2 (its headers or its NVIDIA modules) would
+# fetch, dependencies included. pacman only works it out here and changes nothing.
+# Prints nothing when it cannot.
 download_bytes() {
     local plan total=0 name size
-    plan=$(pacman -Sp --needed --print-format '%n %s' -- "$1" "$1-headers" 2>/dev/null) || return 0
+    plan=$(pacman -Sp --needed --print-format '%n %s' -- "$1" ${2:+"$2"} 2>/dev/null) || return 0
     while read -r name size; do
         [[ -n $name ]] || continue
         [[ $size =~ ^[0-9]+$ ]] || return 0
@@ -229,6 +244,7 @@ if command -v pacman >/dev/null 2>&1; then
         queried+=("$kernel" "$kernel-headers")
         [[ -n ${OLD_NAMES[$kernel]:-} ]] && queried+=("${OLD_NAMES[$kernel]}" "${OLD_NAMES[$kernel]}-headers")
     done
+    [[ -n $eac_modules ]] && queried+=("$eac_modules")
     while IFS= read -r name; do
         [[ -n $name ]] && on_offer[$name]=1
     done < <(pacman -Si -- "${queried[@]}" 2>/dev/null | awk '/^Name[[:space:]]*:/ { print $NF }')
@@ -250,20 +266,25 @@ for kernel in "${KERNELS[@]}"; do
     done
 
     # The helper installs a kernel with its headers, so both must be on offer, under a
-    # name the helper knows.
+    # name the helper knows. The anti-cheat kernel comes without them from a helper
+    # that knows its NVIDIA modules, and with its modules where the driver needs them.
+    eac_new=false
+    [[ $kernel == "$EAC_KERNEL" && $can_use_eac_nvidia == true ]] && eac_new=true
     available=false
     download=null
     for name in "${names[@]}"; do
         [[ $name == "$kernel" && -n ${OLD_NAMES[$kernel]:-} && $helper == true && $can_use_new_names == false ]] && continue
-        if [[ -n ${on_offer[$name]:-} && -n ${on_offer[$name-headers]:-} ]]; then
+        if [[ -n ${on_offer[$name]:-} ]] && { [[ $eac_new == true ]] || [[ -n ${on_offer[$name-headers]:-} ]]; }; then
             available=true
             [[ -n $package ]] || package=$name
             break
         fi
     done
     [[ -n $package ]] || package=$kernel
+    extra="$package-headers"
+    [[ $eac_new == true ]] && extra=$eac_modules
     if [[ $available == true && $installed == false ]]; then
-        total=$(download_bytes "$package")
+        total=$(download_bytes "$package" "$extra")
         [[ -n $total ]] && download=$total
     fi
 
@@ -271,7 +292,13 @@ for kernel in "${KERNELS[@]}"; do
     [[ $kernel == "$PERFORMANCE_KERNEL" || $kernel == "$EAC_KERNEL" ]] && cpu_supported=$performance_cpu
 
     driver_unsupported=false
-    [[ $kernel == "$EAC_KERNEL" ]] && driver_unsupported=$nvidia_driver
+    if [[ $kernel == "$EAC_KERNEL" ]]; then
+        driver_unsupported=$nvidia_driver
+        if [[ $eac_new == true && $nvidia_family != other ]]; then
+            driver_unsupported=false
+            [[ -n $eac_modules && -z ${on_offer[$eac_modules]:-} ]] && driver_unsupported=true
+        fi
+    fi
 
     is_running=false
     [[ $running == "$kernel" ]] && is_running=true
@@ -280,6 +307,11 @@ for kernel in "${KERNELS[@]}"; do
     # start without graphics.
     driver_missing=false
     if [[ $installed == true && ${#with_nvidia[@]} -gt 0 ]] && ! in_list "$package" "${with_nvidia[@]}"; then
+        driver_missing=true
+    fi
+    # Its NVIDIA modules come in their own package, which the driver in use needs.
+    if [[ $kernel == "$EAC_KERNEL" && $installed == true && -n $eac_modules ]] \
+            && { [[ -z ${installed_pkgs[$eac_modules]+set} ]] || ! in_list "$package" "${with_nvidia[@]}"; }; then
         driver_missing=true
     fi
 

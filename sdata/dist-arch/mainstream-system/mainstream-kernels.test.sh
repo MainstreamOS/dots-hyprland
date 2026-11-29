@@ -237,15 +237,20 @@ case \$op in
         done
         exit \$rc ;;
     -Sp)
-        if [[ "\$*" != "--needed --print-format %n %s -- \${5:-} \${5:-}-headers" ]]; then
-            echo "the probe must only ask what a kernel and its headers would fetch: pacman -Sp \$*" >&2
-            exit 99
-        fi
-        if [[ ! -f "$S_ENV/plan-\$5" ]]; then
+        plan="$S_ENV/plan-\${5:-}"
+        case "\$*" in
+            "--needed --print-format %n %s -- \${5:-} \${5:-}-headers") ;;
+            # The anti-cheat kernel comes with its NVIDIA modules in place of headers.
+            "--needed --print-format %n %s -- mainstream-performance-eac mainstream-performance-eac-nvidia-"*) plan="$S_ENV/plan-\$6" ;;
+            *)
+                echo "the probe must only ask what a kernel and its headers or modules would fetch: pacman -Sp \$*" >&2
+                exit 99 ;;
+        esac
+        if [[ ! -f "\$plan" ]]; then
             echo "error: target not found: \$5" >&2
             exit 1
         fi
-        grep -- '' "$S_ENV/plan-\$5" || true ;;
+        grep -- '' "\$plan" || true ;;
     *)
         echo "the probe must only query: pacman \$op \$*" >&2
         exit 99 ;;
@@ -329,7 +334,9 @@ assert_jq "$json_3a" '.installedKernels == ["linux"]' \
 
 # An older helper refuses to install or remove the standard kernel, and says so in its text.
 printf '#!/usr/bin/env bash\ndie 8 "the standard kernel stays installed as the fallback"\n' >"$S_ENV/old-helper"
-chmod +x "$S_ENV/old-helper"
+# One from before the anti-cheat kernel's NVIDIA modules (mainstream-system 1.0-39 to 44).
+printf '#!/usr/bin/env bash\nRENAMED_KERNELS=(\nEAC_KERNEL=mainstream-performance-eac\n' >"$S_ENV/old-eac-helper"
+chmod +x "$S_ENV/old-helper" "$S_ENV/old-eac-helper"
 assert_jq "$(probe KERNELS_HELPER="$S_ENV/old-helper")" '.helper == true and .canChangeStandard == false' \
     "Scenario 3A: an older helper cannot change the standard kernel"
 assert_jq "$(probe)" '.helper == false and .canChangeStandard == false' \
@@ -632,8 +639,67 @@ assert_jq "$json_3j" '[.kernels[] | .driverUnsupported] == [false, false, false,
     "Scenario 3J: an installed NVIDIA driver rules out the anti-cheat kernel alone"
 assert_jq "$(probe KERNELS_HELPER="$S_ENV/old-helper")" '.canUseEac | not' \
     "Scenario 3J: an older helper does not know the anti-cheat kernel"
-grep -v '^nvidia-open-dkms ' "$S_ENV/installed" >"$S_ENV/installed.new"
+# The open and 580xx drivers have modules built with the kernel, once they are on offer.
+for driver in nvidia-open-dkms nvidia-open nvidia-580xx-dkms; do
+    mods=mainstream-performance-eac-nvidia-open
+    [[ $driver == nvidia-580xx-* ]] && mods=mainstream-performance-eac-nvidia-580xx
+    grep -v '^nvidia' "$S_ENV/installed" >"$S_ENV/installed.new"
+    mv "$S_ENV/installed.new" "$S_ENV/installed"
+    printf '%s 1.0-1\n' "$driver" >>"$S_ENV/installed"
+    assert_jq "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" '.kernels[3].driverUnsupported' \
+        "Scenario 3J: beside $driver the anti-cheat kernel waits while $mods is not on offer"
+    printf '%s 40.00 MiB\n' "$mods" >>"$S_ENV/repo"
+    printf 'mainstream-performance-eac 167772160\n%s 41943040\n' "$mods" >"$S_ENV/plan-$mods"
+    json_3j=$(probe KERNELS_HELPER="$HELPER_SCRIPT")
+    assert_jq "$json_3j" "$PROBE_SHAPE" "Scenario 3J: exactly the agreed fields beside $driver"
+    assert_jq "$json_3j" '.kernels[3] | .available and (.driverUnsupported | not) and .downloadBytes == 209715200' \
+        "Scenario 3J: beside $driver it is on offer with $mods, counted in the download"
+    assert_jq "$(probe KERNELS_HELPER="$S_ENV/old-eac-helper")" '.kernels[3].driverUnsupported' \
+        "Scenario 3J: an older helper that refuses it beside $driver keeps it unsupported"
+    grep -v "^$mods " "$S_ENV/repo" >"$S_ENV/repo.new"
+    mv "$S_ENV/repo.new" "$S_ENV/repo"
+done
+for driver in nvidia nvidia-dkms nvidia-470xx-dkms nvidia-390xx-dkms nvidia-lts; do
+    grep -v '^nvidia' "$S_ENV/installed" >"$S_ENV/installed.new"
+    mv "$S_ENV/installed.new" "$S_ENV/installed"
+    printf '%s 1.0-1\n' "$driver" >>"$S_ENV/installed"
+    printf 'mainstream-performance-eac-nvidia-open 40.00 MiB\nmainstream-performance-eac-nvidia-580xx 40.00 MiB\n' >>"$S_ENV/repo"
+    assert_jq "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" '.kernels[3].driverUnsupported' \
+        "Scenario 3J: $driver has no modules for the anti-cheat kernel"
+    grep -v '^mainstream-performance-eac-nvidia' "$S_ENV/repo" >"$S_ENV/repo.new"
+    mv "$S_ENV/repo.new" "$S_ENV/repo"
+done
+grep -v '^nvidia' "$S_ENV/installed" >"$S_ENV/installed.new"
 mv "$S_ENV/installed.new" "$S_ENV/installed"
+# The helper that knows the modules installs the kernel without headers, so none need be on offer.
+grep -v '^mainstream-performance-eac-headers ' "$S_ENV/repo" >"$S_ENV/repo.new"
+mv "$S_ENV/repo.new" "$S_ENV/repo"
+assert_jq "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" '.kernels[3].available' \
+    "Scenario 3J: with no headers on offer the anti-cheat kernel is on offer to the current helper"
+assert_jq "$(probe KERNELS_HELPER="$S_ENV/old-eac-helper")" '.kernels[3].available | not' \
+    "Scenario 3J: and not to an older one, which installs its headers too"
+printf 'mainstream-performance-eac-headers 30.00 MiB\n' >>"$S_ENV/repo"
+# Installed: only the modules its package carries count, and the driver in use needs them.
+s_tree 7.3.5-1-mainstream-performance-eac mainstream-performance-eac
+printf 'mainstream-performance-eac 7.3.5-1\nnvidia-open-dkms 620.73.04-1\n' >>"$S_ENV/installed"
+mkdir -p "$S_MODULES/7.3.5-1-mainstream-performance-eac/updates/dkms"
+: >"$S_MODULES/7.3.5-1-mainstream-performance-eac/updates/dkms/nvidia.ko.zst"
+assert_eq "$(kernel_field "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" mainstream-performance-eac driverMissing)" "true" \
+    "Scenario 3J: a DKMS build does not count on the anti-cheat kernel"
+mkdir -p "$S_MODULES/7.3.5-1-mainstream-performance-eac/extramodules"
+: >"$S_MODULES/7.3.5-1-mainstream-performance-eac/extramodules/nvidia.ko.zst"
+assert_eq "$(kernel_field "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" mainstream-performance-eac driverMissing)" "true" \
+    "Scenario 3J: nor a module whose package is not installed"
+printf 'mainstream-performance-eac-nvidia-open 7.3.5-1\n' >>"$S_ENV/installed"
+assert_eq "$(kernel_field "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" mainstream-performance-eac driverMissing)" "false" \
+    "Scenario 3J: the module package's modules do"
+mv "$S_MODULES/7.3.5-1-mainstream-performance-eac/extramodules/nvidia.ko.zst" "$S_ENV/eac-module.aside"
+assert_eq "$(kernel_field "$(probe KERNELS_HELPER="$HELPER_SCRIPT")" mainstream-performance-eac driverMissing)" "true" \
+    "Scenario 3J: with the package installed, a DKMS build alone still does not count"
+mv "$S_ENV/eac-module.aside" "$S_MODULES/7.3.5-1-mainstream-performance-eac/extramodules/nvidia.ko.zst"
+grep -v '^mainstream-performance-eac\|^nvidia' "$S_ENV/installed" >"$S_ENV/installed.new"
+mv "$S_ENV/installed.new" "$S_ENV/installed"
+rm -rf "$S_MODULES/7.3.5-1-mainstream-performance-eac"
 
 printf '\n=== 4. Privileged Helper mainstream-kernels Tests ===\n'
 
@@ -680,6 +746,7 @@ release_of() {
         linux) echo 7.3.5-arch1-1 ;;
         mainstream|linux-mainstream) echo 7.3.5-arch1-1-mainstream ;;
         mainstream-performance|linux-mainstream-performance) echo 7.3.5-1-mainstream-performance ;;
+        mainstream-performance-eac) echo 7.3.5-1-mainstream-performance-eac ;;
         *) echo "6.0.0-$1" ;;
     esac
 }
@@ -694,6 +761,11 @@ t_install() {  # the packages the test system has from the start of a case
     local pkg
     for pkg in "$@"; do
         printf '%s\n' "$pkg" >>"$T_STATE/installed"
+        if [[ $pkg == mainstream-performance-eac-nvidia-* ]]; then
+            mkdir -p "$T_MODULES/$(release_of mainstream-performance-eac)/extramodules"
+            : >"$T_MODULES/$(release_of mainstream-performance-eac)/extramodules/nvidia.ko.zst"
+            continue
+        fi
         [[ $pkg == *-headers ]] || t_tree "$pkg"
     done
 }
@@ -771,7 +843,13 @@ case \$op in
         printf '%s\n' "\$1" ;;
     -Si)
         [[ \${1:-} == -- ]] && shift
-        grep -qxF -- "\$1" "$T_STATE/repo" || exit 1 ;;
+        grep -qxF -- "\$1" "$T_STATE/repo" || exit 1
+        [[ -f "$T_STATE/si-\$1" ]] && cat "$T_STATE/si-\$1"
+        exit 0 ;;
+    -Q)
+        [[ \${1:-} == -- ]] && shift
+        grep -qxF -- "\$1" "$T_STATE/installed" || exit 1
+        grep -m1 -- "^\$1 " "$T_STATE/versions" 2>/dev/null || printf '%s 1.0-1\n' "\$1" ;;
     -Qqo)
         [[ \${1:-} == -- ]] && shift
         grep -qxF -- "\$1" "$T_STATE/owned" 2>/dev/null || exit 1 ;;
@@ -782,10 +860,26 @@ case \$op in
             [[ \$arg == -* ]] && continue
             grep -qxF -- "\$arg" "$T_STATE/installed" || printf '%s\n' "\$arg" >>"$T_STATE/installed"
             [[ \$arg == *-headers ]] && continue
+            if [[ \$arg == mainstream-performance-eac-nvidia-* ]]; then
+                mkdir -p "$T_MODULES/\$(release_of mainstream-performance-eac)/extramodules"
+                : >"$T_MODULES/\$(release_of mainstream-performance-eac)/extramodules/nvidia.ko.zst"
+                continue
+            fi
             dir="$T_MODULES/\$(release_of "\$arg")"
             mkdir -p "\$dir"
             : >"\$dir/vmlinuz"
             printf '%s\n' "\$arg" >"\$dir/pkgbase"
+        done ;;
+    -R)
+        # A package that something installed still needs is refused, as pacman does.
+        for arg in "\$@"; do
+            [[ \$arg == -* ]] && continue
+            grep -qxF -- "\$arg" "$T_STATE/needed" 2>/dev/null && exit 1
+        done
+        for arg in "\$@"; do
+            [[ \$arg == -* ]] && continue
+            grep -vxF -- "\$arg" "$T_STATE/installed" >"$T_STATE/installed.new" || true
+            mv -f "$T_STATE/installed.new" "$T_STATE/installed"
         done ;;
     -Rns)
         [[ \$(<"$T_STATE/pacman_fail") == 1 ]] && exit 1
@@ -793,7 +887,7 @@ case \$op in
             [[ \$arg == -* ]] && continue
             grep -vxF -- "\$arg" "$T_STATE/installed" >"$T_STATE/installed.new" || true
             mv -f "$T_STATE/installed.new" "$T_STATE/installed"
-            [[ \$arg == *-headers ]] || rm -rf "$T_MODULES/\$(release_of "\$arg")"
+            [[ \$arg == *-headers || \$arg == mainstream-performance-eac-nvidia-* ]] || rm -rf "$T_MODULES/\$(release_of "\$arg")"
         done ;;
     *)
         echo "unexpected pacman operation \$op" >&2
@@ -996,19 +1090,109 @@ printf '%s\n' "$EAC" "$EAC-headers" >>"$T_STATE/repo"
 write_cpuinfo "$T_ROOT/proc/cpuinfo" "${V3_FLAGS/ avx2/}"
 expect_rc 5 "install of the anti-cheat kernel on a processor without AVX2 exits 5" run_helper install "$EAC"
 write_cpuinfo "$T_ROOT/proc/cpuinfo" "$V3_FLAGS"
-for driver in nvidia-open-dkms nvidia-580xx-dkms nvidia; do
+# Drivers the anti-cheat kernel has no modules for.
+for driver in nvidia nvidia-dkms nvidia-lts nvidia-470xx-dkms nvidia-390xx-dkms; do
     t_reset
-    printf '%s\n' "$EAC" "$EAC-headers" >>"$T_STATE/repo"
+    printf '%s\n' "$EAC" "$EAC-nvidia-open" "$EAC-nvidia-580xx" >>"$T_STATE/repo"
     printf '%s\n' "$driver" nvidia-utils >>"$T_STATE/installed"
     expect_rc 13 "install of the anti-cheat kernel beside $driver exits 13" run_helper install "$EAC"
     check "and nothing is installed beside $driver" no_package_change
 done
+# The open and 580xx drivers get the modules built with the kernel, once a repository
+# offers them.
+eac_modules_offered() {  # $1 = family, $2 = the userspace version the modules need
+    local mods="$EAC-nvidia-${1#nvidia-}" user=nvidia-utils
+    [[ $1 == nvidia-580xx ]] && user=nvidia-580xx-utils
+    printf '%s\n' "$EAC" "$mods" >>"$T_STATE/repo"
+    printf 'Name            : %s\nVersion         : 7.3.5-1\nDepends On      : %s=7.3.5-1  %s=%s\n' \
+        "$mods" "$EAC" "$user" "$2" >"$T_STATE/si-$mods"
+}
+for driver in nvidia-open-dkms nvidia-open nvidia-580xx-dkms; do
+    family=nvidia-open user=nvidia-utils ver=620.73.04
+    [[ $driver == nvidia-580xx-* ]] && family=nvidia-580xx user=nvidia-580xx-utils ver=580.196.07
+    mods="$EAC-nvidia-${family#nvidia-}"
+    t_reset
+    printf '%s\n' "$EAC" >>"$T_STATE/repo"
+    printf '%s\n' "$driver" "$user" >>"$T_STATE/installed"
+    printf '%s %s-1\n' "$user" "$ver" >"$T_STATE/versions"
+    expect_rc 13 "install of the anti-cheat kernel beside $driver exits 13 while no repository offers $mods" \
+        run_helper install "$EAC"
+    check "the reason names the package" grep -q "no repository offers $mods yet" <<<"$(reason_of install "$EAC")"
+    check "and nothing is installed" no_package_change
+    t_reset
+    eac_modules_offered "$family" "$ver"
+    printf '%s\n' "$driver" "$user" >>"$T_STATE/installed"
+    printf '%s %s-1\n' "$user" "$ver" >"$T_STATE/versions"
+    check "the anti-cheat kernel installs beside $driver" run_helper install "$EAC"
+    check "with $mods in the same transaction, and without headers" \
+        test "$(calls "^pacman -S --needed --noconfirm $EAC $mods\$")" = 1
+    check "and $mods is installed" is_installed "$mods"
+    refute "and its headers are not" is_installed "$EAC-headers"
+    check "its NVIDIA module counts" test -f "$T_MODULES/7.3.5-1-mainstream-performance-eac/extramodules/nvidia.ko.zst"
+    # Built for another userspace: the system update comes first.
+    t_reset
+    eac_modules_offered "$family" "$ver.1"
+    printf '%s\n' "$driver" "$user" >>"$T_STATE/installed"
+    printf '%s %s-1\n' "$user" "$ver" >"$T_STATE/versions"
+    expect_rc 14 "install beside $driver exits 14 when $mods needs another $user" run_helper install "$EAC"
+    check "the reason says to update first" grep -q "update the system first" <<<"$(reason_of install "$EAC")"
+    check "and nothing is installed, the userspace included" no_package_change
+done
+# A release in the dependency is matched exactly; a version without one matches any.
+t_reset
+eac_modules_offered nvidia-open 620.73.04-2
+printf '%s\n' nvidia-open-dkms nvidia-utils >>"$T_STATE/installed"
+printf 'nvidia-utils 620.73.04-1\n' >"$T_STATE/versions"
+expect_rc 14 "a dependency on another release of the userspace exits 14" run_helper install "$EAC"
+t_reset
+eac_modules_offered nvidia-open 620.73.04-1
+printf '%s\n' nvidia-open-dkms nvidia-utils >>"$T_STATE/installed"
+printf 'nvidia-utils 620.73.04-1\n' >"$T_STATE/versions"
+check "the same release installs" run_helper install "$EAC"
+# The userspace only another package provides does not stand in for it.
+t_reset
+eac_modules_offered nvidia-open 620.73.04
+printf '%s\n' nvidia-open-dkms nvidia-580xx-utils >>"$T_STATE/installed"
+printf 'nvidia-580xx-utils 620.73.04-1\n' >"$T_STATE/versions"
+expect_rc 14 "a missing userspace exits 14" run_helper install "$EAC"
+rm -f "$T_STATE/versions" "$T_STATE"/si-*
 t_reset
 printf '%s\n' "$EAC" "$EAC-headers" >>"$T_STATE/repo"
 printf '%s\n' nvidia-utils >>"$T_STATE/installed"
 check "the anti-cheat kernel installs where no NVIDIA kernel driver is" run_helper install "$EAC"
 refute "and without its headers, so DKMS never builds for it" is_installed "$EAC-headers"
 check "it is installed by itself" test "$(calls "^pacman -S --needed --noconfirm $EAC\$")" = 1
+# Headers an older install gave it come off before it installs, with a plain removal.
+for headers in "$EAC-headers" "linux-$EAC-headers"; do
+    t_reset
+    printf '%s\n' "$EAC" >>"$T_STATE/repo"
+    printf '%s\n' "$headers" >>"$T_STATE/installed"
+    check "the anti-cheat kernel installs where $headers is left from before" run_helper install "$EAC"
+    check "and $headers is removed with pacman -R" test "$(calls "^pacman -R --noconfirm $headers\$")" = 1
+    refute "so it is gone" is_installed "$headers"
+    check "before the kernel's own transaction" \
+        test "$(call_line "^pacman -R --noconfirm")" -lt "$(call_line "^pacman -S --needed --noconfirm $EAC")"
+done
+t_reset
+printf '%s\n' "$EAC" >>"$T_STATE/repo"
+printf '%s\n' "$EAC-headers" >>"$T_STATE/installed"
+printf '%s\n' "$EAC-headers" >"$T_STATE/needed"
+check "headers another package needs do not stop the install" run_helper install "$EAC"
+check "they stay installed" is_installed "$EAC-headers"
+check "and the log says so once" test "$(grep -c "$EAC-headers stays installed" "$T_LOG")" = 1
+check "nothing forces them off" test "$(calls '^pacman -R[a-z]*d')" = 0
+rm -f "$T_STATE/needed"
+t_reset
+printf '%s\n' "$EAC" "$PERF-headers" >>"$T_STATE/repo"
+check "without the old headers no removal runs" run_helper install "$EAC"
+check "so pacman -R is never called" test "$(calls '^pacman -R ')" = 0
+t_reset
+printf '%s\n' "$EAC-headers" >>"$T_STATE/installed"
+check "another kernel's install leaves them alone" run_helper install "$PERF"
+check "so they stay" is_installed "$EAC-headers"
+t_reset
+printf '%s\n' "$EAC" >>"$T_STATE/repo"
+check "a repository that offers no headers for the anti-cheat kernel still offers it" run_helper install "$EAC"
 # DKMS builds NVIDIA's module for it too, but that module does not load there.
 nvidia_module_counts() {  # $1 = kernel package
     (
@@ -1023,7 +1207,22 @@ mkdir -p "$T_MODULES/7.3.5-1-mainstream-performance-eac/updates/dkms"
 refute "a DKMS-built NVIDIA module does not count for the anti-cheat kernel" nvidia_module_counts "$EAC"
 mkdir -p "$T_MODULES/7.3.5-1-mainstream-performance-eac/kernel/drivers/video"
 : >"$T_MODULES/7.3.5-1-mainstream-performance-eac/kernel/drivers/video/nvidia.ko.zst"
-check "one built with the kernel does" nvidia_module_counts "$EAC"
+refute "nor does one anywhere but extramodules" nvidia_module_counts "$EAC"
+mkdir -p "$T_MODULES/7.3.5-1-mainstream-performance-eac/extramodules"
+: >"$T_MODULES/7.3.5-1-mainstream-performance-eac/extramodules/nvidia.ko.zst"
+check "the one its module package carries does" nvidia_module_counts "$EAC"
+check "and on any other kernel a DKMS build counts" bash -c '
+    mkdir -p "$1/7.3.5-1-mainstream-performance/updates/dkms" && : >"$1/7.3.5-1-mainstream-performance/vmlinuz" &&
+    printf "mainstream-performance\n" >"$1/7.3.5-1-mainstream-performance/pkgbase" &&
+    : >"$1/7.3.5-1-mainstream-performance/updates/dkms/nvidia.ko.zst"' _ "$T_MODULES"
+check "so it counts there" nvidia_module_counts "$PERF"
+t_reset
+# Removing the kernel takes its modules with it.
+t_install "$EAC" "$EAC-nvidia-open"
+check "remove of the anti-cheat kernel succeeds" run_helper remove "$EAC"
+check "with its NVIDIA modules in the same transaction" \
+    test "$(calls "^pacman -Rns --noconfirm $EAC $EAC-nvidia-open\$")" = 1
+refute "and the modules are gone" is_installed "$EAC-nvidia-open"
 t_reset
 
 t_reset

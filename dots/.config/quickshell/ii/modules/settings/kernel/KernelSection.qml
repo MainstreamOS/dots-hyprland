@@ -177,6 +177,8 @@ ContentSection {
             readonly property string nextBlocked: {
                 if (!SystemKernels.canChooseNext)
                     return Translation.tr("Choose it in the boot menu when the computer starts.");
+                if (card.info.driverMissing && card.kernel === SystemKernels.eacKernel)
+                    return Translation.tr("Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.");
                 if (card.info.driverMissing)
                     return Translation.tr("The graphics driver is not built for this kernel. Keep using the kernel you are on.");
                 return "";

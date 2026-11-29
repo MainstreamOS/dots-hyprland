@@ -170,6 +170,7 @@ Singleton {
                 available: k.available === true,
                 cpuSupported: k.cpuSupported === true,
                 downloadBytes: root.bytesOrUnknown(k.downloadBytes),
+                // On the anti-cheat kernel: its NVIDIA module package is not installed.
                 driverMissing: k.driverMissing === true,
                 // The NVIDIA driver in use cannot load on this kernel.
                 driverUnsupported: k.driverUnsupported === true
@@ -232,6 +233,8 @@ Singleton {
             return Translation.tr("The graphics driver is not built for this kernel. Keep using the kernel you are on.");
         case 13:
             return Translation.tr("NVIDIA's driver does not load on this kernel yet.");
+        case 14:
+            return Translation.tr("Update the system first. This kernel's NVIDIA modules are built for another version of NVIDIA's driver than the one installed.");
         default:
             return Translation.tr("The change could not be applied.");
         }
