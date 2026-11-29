@@ -3667,5 +3667,8 @@
   "The anti-cheat start was removed.": "The anti-cheat start was removed.",
   "The computer started your everyday start instead. Turn off Fast Boot in UEFI setup and restart into it again, or choose Mainstream OS (Anti-Cheat) in the firmware's boot menu as the computer starts: F12 on Gigabyte boards, F8 on ASUS, F11 on MSI and ASRock.": "The computer started your everyday start instead. Turn off Fast Boot in UEFI setup and restart into it again, or choose Mainstream OS (Anti-Cheat) in the firmware's boot menu as the computer starts: F12 on Gigabyte boards, F8 on ASUS, F11 on MSI and ASRock.",
   "Update the system first. This kernel's NVIDIA modules are built for another version of NVIDIA's driver than the one installed.": "Update the system first. This kernel's NVIDIA modules are built for another version of NVIDIA's driver than the one installed.",
-  "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.": "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them."
+  "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.": "Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.",
+  "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.": "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.",
+  "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.": "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.",
+  "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.": "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update."
 }

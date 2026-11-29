@@ -242,13 +242,120 @@ mainstream_replacement_targets() {
     return 0
 }
 
+# The anti-cheat kernel's NVIDIA modules need one exact version of NVIDIA's userspace,
+# and pacman refuses the whole upgrade over a pair the repositories do not match yet.
+# While they do not, the side that would leave the other behind waits: the userspace,
+# with whatever installed needs it at its exact version, when the repositories moved it
+# on and no modules are built for the new one; the kernel and its modules when they
+# are built for a userspace no repository has. Fills EAC_HOLD_ARGS with --ignore
+# arguments and says once what waits. Reads the databases the plan just refreshed.
+EAC_HOLD_ARGS=()
+_pkg_dep_version() {  # $1 = -Si|-Qi, $2 = package, $3 = dependency: the exact version needed
+    LC_ALL=C pacman "$1" -- "$2" 2>/dev/null | awk -v dep="$3=" '
+        /^[^ \t]/ { on = ($0 ~ /^Depends On[ \t]*:/); if (on) sub(/^[^:]*:/, ""); else if (seen) exit }
+        on { seen = 1; for (i = 1; i <= NF; i++) if (index($i, dep) == 1) { print substr($i, length(dep) + 1); exit } }'
+}
+_pkg_field() {  # $1 = -Si|-Qi, $2 = package, $3 = field: its words, from the first entry
+    LC_ALL=C pacman "$1" -- "$2" 2>/dev/null | awk -v field="$3" '
+        /^[^ \t]/ { on = (index($0, field) == 1 && $0 ~ ("^" field "[ \t]*:")); if (on) sub(/^[^:]*:/, ""); else if (seen) exit }
+        on { seen = 1; for (i = 1; i <= NF; i++) if ($i != "None") print $i }'
+}
+_version_meets() {  # $1 = version, $2 = what "=" asks for; one without a release takes any
+    [[ -n "$1" && -n "$2" ]] || return 1
+    [[ "$1" == "$2" ]] && return 0
+    [[ "$2" != *-* && "${1%-*}" == "$2" ]]
+}
+_pkg_installed() { [[ "$(pacman -Qq -- "$1" 2>/dev/null)" == "$1" ]]; }
+# The installed packages built with userspace $1, which move with it though nothing
+# names its version: those of its base when pacman shows one, and the family's known
+# packages, since lib32 and OpenCL come from bases of their own on Arch.
+_userspace_siblings() {
+    local base n
+    base=$(_pkg_field -Qi "$1" Base | head -n1)
+    [[ -z "$base" ]] || LC_ALL=C pacman -Qi 2>/dev/null | awk -v base="$base" '
+        /^Name[ \t]*:/ { name = $3 } /^Base[ \t]*:/ && $3 == base { print name }'
+    case "$1" in
+        nvidia-utils) set -- opencl-nvidia lib32-nvidia-utils lib32-opencl-nvidia nvidia-open-dkms nvidia-open ;;
+        nvidia-580xx-utils) set -- opencl-nvidia-580xx lib32-nvidia-580xx-utils lib32-opencl-nvidia-580xx nvidia-580xx-dkms ;;
+        *) return 0 ;;
+    esac
+    for n in "$@"; do
+        _pkg_installed "$n" && printf '%s\n' "$n"
+    done
+    return 0
+}
+# The installed kernels package $1 depends on by name alone, such as Arch's prebuilt
+# nvidia-open on linux: the kernel its module is built for. A kernel owns a vmlinuz.
+_unversioned_kernel_deps() {
+    local d
+    while IFS= read -r d; do
+        [[ "$d" == *[\<\>=]* ]] && continue
+        _pkg_installed "$d" || continue
+        LC_ALL=C pacman -Qlq -- "$d" 2>/dev/null | grep -qE '^/usr/lib/modules/[^/]+/vmlinuz$' && printf '%s\n' "$d"
+    done < <(_pkg_field -Qi "$1" "Depends On")
+    return 0
+}
+eac_nvidia_holds() {
+    local pair mods="" user="" have sync need_installed need_offered after r k kernels=""
+    local -a hold=()
+    EAC_HOLD_ARGS=()
+    for pair in mainstream-performance-eac-nvidia-open:nvidia-utils \
+                mainstream-performance-eac-nvidia-580xx:nvidia-580xx-utils; do
+        if [[ "$(pacman -Qq -- "${pair%%:*}" 2>/dev/null)" == "${pair%%:*}" ]]; then
+            mods=${pair%%:*} user=${pair#*:}
+            break
+        fi
+    done
+    [[ -n "$mods" ]] || return 0
+    have=$(_pkg_field -Qi "$user" Version | head -n1)
+    sync=$(_pkg_field -Si "$user" Version | head -n1)
+    need_installed=$(_pkg_dep_version -Qi "$mods" "$user")
+    need_offered=$(_pkg_dep_version -Si "$mods" "$user")
+    [[ -n "$have" && -n "$sync" && -n "$need_installed" ]] || return 0
+    after=$sync
+    if ! _version_meets "$sync" "$need_installed" && ! _version_meets "$sync" "$need_offered"; then
+        after=$have
+        hold+=("$user")
+        while IFS= read -r r; do
+            [[ "$r" == mainstream-performance-eac-nvidia-* ]] && continue
+            [[ -n "$(_pkg_dep_version -Qi "$r" "$user")" ]] && hold+=("$r")
+        done < <(_pkg_field -Qi "$user" "Required By")
+        while IFS= read -r r; do
+            [[ "$r" == mainstream-performance-eac-nvidia-* ]] || hold+=("$r")
+        done < <(_userspace_siblings "$user")
+        # A module held for a kernel would leave that kernel without it once it moves on.
+        for r in "${hold[@]}"; do
+            while IFS= read -r k; do
+                kernels+=" $k"
+                hold+=("$k")
+                _pkg_installed "$k-headers" && hold+=("$k-headers")
+            done < <(_unversioned_kernel_deps "$r")
+        done
+        echo ">>> $(t "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.")"
+        [[ -z "$kernels" ]] || echo ">>> $(t "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.")"
+    fi
+    if [[ -n "$need_offered" ]] && ! _version_meets "$after" "$need_offered"; then
+        for k in mainstream-performance-eac mainstream-performance-eac-headers "$mods"; do
+            [[ "$(pacman -Qq -- "$k" 2>/dev/null)" == "$k" ]] && hold+=("$k")
+        done
+        echo ">>> $(t "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.")"
+    fi
+    local -A seen=()
+    for k in "${hold[@]}"; do
+        [[ -n "${seen[$k]:-}" ]] && continue
+        seen[$k]=1
+        EAC_HOLD_ARGS+=(--ignore "$k")
+    done
+    return 0
+}
+
 pacman_system_upgrade() {
     local targets=() replacements=()
     mapfile -t targets < <(mainstream_replacement_targets)
     if (( ${#targets[@]} )); then
         replacements=(--ask 4 "${targets[@]}")
     fi
-    pacman_tx -Syu --noconfirm "${replacements[@]}" "$@"
+    pacman_tx -Syu --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "$@"
 }
 
 # A read-only root fails every step below in its own words, so say why once:
@@ -448,7 +555,9 @@ hyprland_lua_preflight() {
 held_packages_notice() {
     local log="$1" held=() needed blocking
     grep -q 'failed to prepare transaction (could not satisfy dependencies)' "$log" || return 0
-    mapfile -t held < <(sed -n 's/^warning: \([^:]*\): ignoring package upgrade .*/\1/p' "$log" | sort -u)
+    # What this run holds for the anti-cheat kernel is no hold of the person's.
+    mapfile -t held < <(sed -n 's/^warning: \([^:]*\): ignoring package upgrade .*/\1/p' "$log" | sort -u \
+        | grep -vxF -f <(printf '%s\n' ${EAC_HOLD_ARGS[@]+"${EAC_HOLD_ARGS[@]}"}))
     (( ${#held[@]} )) || return 0
     # Either an installed, held package needs what an upgrade takes away, or an upgrade
     # needs what only the newer version of a held package provides.
@@ -495,8 +604,11 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
     # The first preview refreshed the databases. Re-plan with any explicit
     # migrations so reboot detection sees the transaction we will actually run.
     mapfile -t _replacement_targets < <(mainstream_replacement_targets)
-    if (( ${#_replacement_targets[@]} )); then
-        PLAN_OUT="$(pacman -Syu --print --print-format '%n' --noconfirm --ask 4 "${_replacement_targets[@]}" </dev/null 2>/dev/null | reboot_check plan)"
+    eac_nvidia_holds
+    if (( ${#_replacement_targets[@]} || ${#EAC_HOLD_ARGS[@]} )); then
+        _plan_args=()
+        (( ${#_replacement_targets[@]} )) && _plan_args=(--ask 4 "${_replacement_targets[@]}")
+        PLAN_OUT="$(pacman -Syu --print --print-format '%n' --noconfirm "${_plan_args[@]}" "${EAC_HOLD_ARGS[@]}" </dev/null 2>/dev/null | reboot_check plan)"
     fi
     reboot_marker PLAN "$PLAN_OUT"
     if [[ "${PLAN_OUT%%$'\n'*}" == 1 ]]; then
