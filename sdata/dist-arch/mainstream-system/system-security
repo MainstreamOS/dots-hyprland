@@ -796,7 +796,7 @@ cmd_ac_setup() {
 # choice back, so the next ordinary restart does not land there.
 cmd_ac_start() {
     (( $# == 0 )) || die 2 "usage: ac-start"
-    local num name
+    local num name="" wrote=""
     find_esp && ac_set_up || die 3 "the anti-cheat start is not set up"
     num=$(ac_firmware_entry) || die 1 "the anti-cheat start's firmware entry is missing; set it up again"
     efibootmgr --quiet --bootnext "$num" >>"$LOG" 2>&1 || die 1 "the firmware did not take the choice"
@@ -805,12 +805,17 @@ cmd_ac_start() {
         chattr -i -- "$name" 2>/dev/null || true
         # efivarfs takes a variable in one write, attributes first.
         { printf '\x07\x00\x00\x00'; printf '%s\0' "$AC_ENTRY" | iconv -f UTF-8 -t UTF-16LE; } \
-            | dd of="$name" bs=4096 iflag=fullblock status=none 2>>"$LOG" || \
+            | dd of="$name" bs=4096 iflag=fullblock status=none 2>>"$LOG" && wrote=1 || \
             log "ac-start: the boot loader's one-shot entry was not set"
     fi
     log "ac-start: restarting into Boot$num"
     if ! systemctl reboot; then
         efibootmgr --quiet --delete-bootnext >>"$LOG" 2>&1 || true
+        # Only a value this run wrote; one it did not write is someone else's choice.
+        if [[ -n $wrote ]]; then
+            chattr -i -- "$name" 2>/dev/null || true
+            rm -f -- "$name" 2>>"$LOG" || log "ac-start: the boot loader's one-shot entry could not be removed"
+        fi
         die 1 "the restart did not start"
     fi
 }

@@ -1099,6 +1099,12 @@ echo "systemctl \$*" >>"$T_STATE/calls.log"
 [[ \$1 == reboot ]] && exit "\$(<"$T_STATE/reboot_rc")"
 exit 0
 EOF
+# The real one would act on the efivarfs flags; here it only records the call.
+cat >"$T_BIN/chattr" <<EOF
+#!/usr/bin/env bash
+echo "chattr \$*" >>"$T_STATE/calls.log"
+exit 0
+EOF
 mkdir -p "$T_STATE/enrolled_db"
 : >"$T_STATE/sbctl_files"
 cat >"$T_BIN/sbctl" <<EOF
@@ -1139,7 +1145,7 @@ fi
 exit 0
 EOF
 chmod +x "$T_BIN/findmnt" "$T_BIN/lsblk" "$T_BIN/efibootmgr" "$T_BIN/sbverify" "$T_BIN/mkinitcpio" \
-         "$T_BIN/systemctl" "$T_BIN/sbctl" "$T_BIN/pacman"
+         "$T_BIN/systemctl" "$T_BIN/sbctl" "$T_BIN/pacman" "$T_BIN/chattr"
 
 AC_REL=7.3.6-arch1-3-mainstream-performance-eac
 AC_MODS="$T_ROOT/usr/lib/modules/$AC_REL"
@@ -1267,9 +1273,23 @@ echo 1 >"$T_STATE/reboot_rc"
 : >"$T_STATE/calls.log"
 expect_rc 1 "a restart that does not happen fails" run_helper ac-start
 check "and takes the choice back" test "$(calls '^efibootmgr --quiet --delete-bootnext$')" = 1
+refute "and the one-shot entry it wrote with it" test -e "$ONESHOT"
+check "after lifting the variable's immutable flag again" test "$(calls "^chattr -i -- $ONESHOT$")" = 2
 echo 0 >"$T_STATE/reboot_rc"
 rm -f "$ESP_T/loader/loader.conf" "$ONESHOT"
 run_helper ac-setup
+
+# With its own loader.conf the start writes no one-shot entry, so one already there stays.
+{ printf '\x07\x00\x00\x00'; printf 'arch.conf\0' | iconv -f UTF-8 -t UTF-16LE; } >"$ONESHOT"
+cp "$ONESHOT" "$T_STATE/oneshot.before"
+echo 1 >"$T_STATE/reboot_rc"
+: >"$T_STATE/calls.log"
+expect_rc 1 "a failed restart beside the start's own loader.conf fails" run_helper ac-start
+check "and takes the choice back" test "$(calls '^efibootmgr --quiet --delete-bootnext$')" = 1
+check "but leaves a one-shot entry it did not write" cmp -s "$ONESHOT" "$T_STATE/oneshot.before"
+check "without touching its flags" test "$(calls '^chattr')" = 0
+echo 0 >"$T_STATE/reboot_rc"
+rm -f "$ONESHOT"
 
 : >"$T_STATE/calls.log"
 ac_kernel 'kernel 3, signed by Mainstream'
