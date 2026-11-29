@@ -216,7 +216,11 @@ shift
 [[ \${1:-} == -- ]] && shift
 case \$op in
     -Q)
-        grep -m1 -- "^\$1 " "$S_ENV/installed" || exit 1 ;;
+        if (( \$# == 0 )); then
+            while IFS= read -r line; do printf '%s\n' "\$line"; done <"$S_ENV/installed"
+        else
+            grep -m1 -- "^\$1 " "$S_ENV/installed" || exit 1
+        fi ;;
     -Qq)
         while read -r name _; do printf '%s\n' "\$name"; done <"$S_ENV/installed" ;;
     -Si)

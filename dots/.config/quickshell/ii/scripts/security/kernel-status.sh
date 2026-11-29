@@ -73,12 +73,22 @@ if [[ $helper == true ]]; then
     grep -qF -- 'EAC_KERNEL=' "$KERNELS_HELPER" 2>/dev/null && can_use_eac=true
 fi
 
+# Every installed package and its version, from one query.
+declare -A installed_pkgs=()
+if command -v pacman >/dev/null 2>&1; then
+    while read -r q_name q_version; do
+        [[ -n $q_name ]] && installed_pkgs[$q_name]=$q_version
+    done < <(pacman -Q 2>/dev/null)
+fi
+
 # No NVIDIA kernel driver loads on the anti-cheat kernel, which takes only modules
 # signed with its own key.
-if command -v pacman >/dev/null 2>&1 && packages=$(pacman -Qq 2>/dev/null) \
-   && grep -qxE 'nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?' <<<"$packages"; then
-    nvidia_driver=true
-fi
+for name in "${!installed_pkgs[@]}"; do
+    if [[ $name =~ ^nvidia(-open)?(-[0-9]+xx)?(-dkms|-lts)?$ ]]; then
+        nvidia_driver=true
+        break
+    fi
+done
 
 unsupported_reason=$(boot_unsupported_reason)
 
@@ -231,17 +241,13 @@ for kernel in "${KERNELS[@]}"; do
     installed=false
     version=""
     package=""
-    if command -v pacman >/dev/null 2>&1; then
-        for name in "${names[@]}"; do
-            read -r q_name q_version < <(pacman -Q -- "$name" 2>/dev/null) || true
-            if [[ ${q_name:-} == "$name" ]] && in_list "$name" "${installed_bases[@]}"; then
-                installed=true
-                version=${q_version:-}
-                package=$name
-            fi
-            q_name="" q_version=""
-        done
-    fi
+    for name in "${names[@]}"; do
+        if [[ -n ${installed_pkgs[$name]+set} ]] && in_list "$name" "${installed_bases[@]}"; then
+            installed=true
+            version=${installed_pkgs[$name]}
+            package=$name
+        fi
+    done
 
     # The helper installs a kernel with its headers, so both must be on offer, under a
     # name the helper knows.
