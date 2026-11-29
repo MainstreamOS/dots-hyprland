@@ -729,12 +729,16 @@ fi
 # Mainstream's kernels lost their linux- prefix (linux-mainstream is mainstream). The
 # package update swaps them like a kernel update, and the settings and other boot
 # loaders that name the old packages stay behind; the Kernel page's helper moves those.
-# The clone's copy is this release's, which the installed package may not carry yet.
+# An explicit MAINSTREAM_KERNELS_HELPER wins; otherwise the clone's copy, which is this
+# release's and which the installed package may not carry yet.
 # The boot images are rebuilt once further down, so the menu follows BOOT_ORDER.
 # It sources the shared code beside it, which has to pass the same check.
-_kr_helper="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
-_src_ok "$_kr_helper" && _src_ok "${_kr_helper%/*}/helper-common.sh" \
-    || _kr_helper="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
+_kr_helper="${MAINSTREAM_KERNELS_HELPER:-}"
+if [[ -z "$_kr_helper" ]]; then
+    _kr_helper="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
+    _src_ok "$_kr_helper" && _src_ok "${_kr_helper%/*}/helper-common.sh" \
+        || _kr_helper=/usr/lib/mainstream/mainstream-kernels
+fi
 if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper"; then
     # shellcheck source=/dev/null
     _kr_out="$( ( source "$_kr_helper" && migrate_renamed_kernels ) )"
@@ -790,10 +794,13 @@ _eac_drop_headers
 GPU_INSTALL_LIB_SRC="$REPO_DIR/sdata/lib/gpu-driver-install.sh"
 NV_PENDING="${GPU_NVIDIA_PENDING:-/var/lib/mainstream/nvidia-driver-pending}"
 NV_OFFERED="${GPU_NVIDIA_OFFERED:-/var/lib/mainstream/nvidia-580xx-offered}"
-# The clone's copy first, for the same reason as the rename step above.
-KERNELS_HELPER="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
-_src_ok "$KERNELS_HELPER" && _src_ok "${KERNELS_HELPER%/*}/helper-common.sh" \
-    || KERNELS_HELPER="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
+# Chosen as in the rename step above.
+KERNELS_HELPER="${MAINSTREAM_KERNELS_HELPER:-}"
+if [[ -z "$KERNELS_HELPER" ]]; then
+    KERNELS_HELPER="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
+    _src_ok "$KERNELS_HELPER" && _src_ok "${KERNELS_HELPER%/*}/helper-common.sh" \
+        || KERNELS_HELPER=/usr/lib/mainstream/mainstream-kernels
+fi
 # Every kernel that lacks the module is noted already; the one the computer starts
 # must have it. The Kernel page's helper is sourced in a subshell for the kernel the
 # boot menu starts and for pointing it elsewhere, since its own command would wait

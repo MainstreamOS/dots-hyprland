@@ -776,7 +776,7 @@ update_once() {
     : > "$HELPER_LOG"
     unset _NVIDIA_REBUILD_PENDING
     REPO_DIR="$UPD"; GPU_LIB_SRC="$UPD/sdata/lib/gpu-config.sh"; UMS_PERSON="$ME"; RC=0
-    MAINSTREAM_KERNELS_HELPER="$TMP/kernels-helper"
+    MAINSTREAM_KERNELS_HELPER="${KH_OVERRIDE-$TMP/kernels-helper}"
     _src_ok() { [[ -f "$1" ]]; }
     t() { printf '%s' "$1"; }
     tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
@@ -833,6 +833,20 @@ update_once
 has update-start-stuck-said "$(said)" "choose another one in the boot menu"
 chk_str update-start-stuck-rc "$URC" 1
 FAKE_NEXT_FAILS=""
+# A sound helper in the clone: an explicit override still wins, and without one
+# the clone's copy is used.
+CLONE_KH="$UPD/sdata/dist-arch/mainstream-system"; mkdir -p "$CLONE_KH"
+sed 's/echo "next \$1"/echo "clone next $1"/' "$TMP/kernels-helper" > "$CLONE_KH/mainstream-kernels"
+: > "$CLONE_KH/helper-common.sh"
+legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
+DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream-performance
+update_once
+chk_str update-helper-override-wins "$(helper)" "next mainstream|"
+legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
+DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream-performance; KH_OVERRIDE=""
+update_once
+chk_str update-helper-clone "$(helper)" "clone next mainstream|"
+unset KH_OVERRIDE; rm -r -- "${UPD:?}/sdata/dist-arch"
 # The kernel it starts has the module, another does not: nothing to change.
 legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
 DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream
