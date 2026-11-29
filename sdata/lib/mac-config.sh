@@ -151,6 +151,9 @@ _mac_pkg_available() { pacman -Si "$1" >/dev/null 2>&1; }
 mac_wl_packages() {
     local base name headers="" seen=" "
     for base in $(_mac_kernel_pkgbases); do
+        # The anti-cheat kernel loads no DKMS build, and its headers would have
+        # DKMS replace its own signed modules.
+        case "$base" in mainstream-performance-eac|linux-mainstream-performance-eac) seen="$seen$base "; continue ;; esac
         name="${base}-headers"
         case "$seen" in *" $name "*) continue ;; esac
         seen="$seen$name "

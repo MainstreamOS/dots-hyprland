@@ -661,7 +661,18 @@ nvidia_module_present() {
     local k="${1:-}"
     [[ -n "$k" ]] || k="$(gpu_target_kernel)"
     [[ -n "$k" ]] || return 1
+    if gpu_is_eac_kernel "$(_gpu_release_pkgbase "$k")"; then
+        _gpu_eac_module_file "$k"
+        return
+    fi
     _gpu_modinfo "$k" nvidia || _gpu_module_file "$k"
+}
+# The anti-cheat kernel loads only modules signed with its own key: those its
+# NVIDIA module package carries in extramodules, never a DKMS build.
+gpu_is_eac_kernel() { [[ "$1" == mainstream-performance-eac || "$1" == linux-mainstream-performance-eac ]]; }
+_gpu_release_pkgbase() { cat "/usr/lib/modules/$1/pkgbase" 2>/dev/null || true; }
+_gpu_eac_module_file() {
+    [[ -n "$(find "/usr/lib/modules/$1/extramodules" -maxdepth 1 -name 'nvidia.ko*' -print -quit 2>/dev/null)" ]]
 }
 
 # ── gpu_installed_kernels / gpu_kernels_missing_nvidia ──────────────────────

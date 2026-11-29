@@ -35,6 +35,7 @@ DKMS_FAIL=" "        # kernels no DKMS build succeeds for
 LEAVE_LOG=0          # 1: a failed build leaves DKMS's make.log behind
 PREBUILT_STALE=0     # 1: the repo's nvidia-open is for a kernel that is not here
 FAIL_COMBINED=0      # 1: a transaction naming more than one kernel fails
+NEEDED=" "           # packages an installed one still needs, which pacman -R refuses
 
 in_set() { [[ "$2" == *" $1 "* ]]; }
 kernel() {  # kernel <release> <pkgbase> [module] [headers]
@@ -65,7 +66,8 @@ reset() {
     rm -rf "$K"; mkdir -p "$K"
     INSTALLED=" "; REPO=" linux linux-headers mainstream mainstream-headers dkms nvidia-open nvidia-open-dkms nvidia-utils "
     CALLS=(); OUT=""; RC=0; GPU_FAILURES=()
-    NO_FETCH=""; NO_INSTALL=""; HOOK_SKIPS=" "; DKMS_FAIL=" "; PREBUILT_STALE=0; FAIL_COMBINED=0
+    NO_FETCH=""; NO_INSTALL=""; HOOK_SKIPS=" "; DKMS_FAIL=" "; PREBUILT_STALE=0; FAIL_COMBINED=0; NEEDED=" "
+    VERSION=() SYNC_VERSION=() DEP=()
     LEAVE_LOG=0; unlink "$TMP/dkms/620.73.04/build/make.log" 2>/dev/null; unlink "$GPU_LOG_DIR/nvidia-dkms-$STOCK.log" 2>/dev/null
     unset GPU_SUDO GPU_DB_REFRESH
 }
@@ -107,6 +109,11 @@ _gpu_pacman() {
                 [[ "$p" == -* ]] && continue
                 in_set "$p" "$REPO" && [[ "$p" != "$NO_FETCH" ]] || return 1
             done ;;
+        -R)
+            # pacman refuses to take off what an installed package still needs.
+            for p in "$@"; do [[ "$p" == -* ]] || { in_set "$p" "$INSTALLED" && ! in_set "$p" "$NEEDED"; } || return 1; done
+            for p in "$@"; do [[ "$p" == -* ]] || INSTALLED="${INSTALLED/ $p / }"; done
+            return 0 ;;
         -Rdd)
             for p in "$@"; do [[ "$p" == -* ]] || in_set "$p" "$INSTALLED" || return 1; done
             for p in "$@"; do
@@ -118,6 +125,8 @@ _gpu_pacman() {
                     nvidia-*-dkms)
                         for t in "${K:?}"/*/nvidia.ko; do [[ -e "$t" ]] && unlink "$t"; done
                         unlink "$TMP/dkms/620.73.04/build/make.log" 2>/dev/null ;;
+                    mainstream-performance-eac-nvidia-*)
+                        for t in $(tree_of mainstream-performance-eac); do unlink "${K:?}/${t:?}/extramodules/nvidia.ko" 2>/dev/null; done ;;
                 esac
             done
             return 0 ;;
@@ -153,6 +162,8 @@ _gpu_pacman() {
                 case "$p" in
                     nvidia-open) (( PREBUILT_STALE == 1 )) || for t in $(tree_of linux); do : > "$K/$t/nvidia.ko"; done ;;
                     nvidia-*-dkms) hook_build ;;
+                    mainstream-performance-eac-nvidia-*)
+                        for t in $(tree_of mainstream-performance-eac); do mkdir -p "$K/$t/extramodules"; : > "$K/$t/extramodules/nvidia.ko"; done ;;
                 esac
             done
             return 0 ;;
@@ -176,6 +187,9 @@ _gpu_dkms() {
     esac
 }
 ORIG_DKMS="$(declare -f _gpu_dkms)"
+# Versions: VERSION[name] installed, SYNC_VERSION[name] in the repositories,
+# DEP[package:dependency] the exact version a repository's package needs.
+declare -A VERSION=() SYNC_VERSION=() DEP=()
 # Not in a subshell: the stand-ins keep their state in this shell's variables.
 run_once() { CASES=$((CASES + 1)); CALLS=(); GPU_FAILURES=(); gpu_nvidia_ensure_modules > "$TMP/out" 2>&1; RC=$?; OUT="$(<"$TMP/out")"; }
 calls() { local IFS='|'; printf '%s' "${CALLS[*]:-}"; }
@@ -907,6 +921,154 @@ legacy_reset maxwell missing; nouveau_install
 not_due repo-without-set "$NV_1060"
 legacy_reset maxwell lib32-nvidia-580xx-utils; nouveau_install
 not_due repo-without-lib32 "$NV_1060"
+
+# ── the anti-cheat kernel: its own signed modules, never DKMS ───────────────
+# The libraries were sourced again above, so their reads are replaced again.
+_gpu_pkg_version() { in_set "$1" "$INSTALLED" && printf '%s\n' "${VERSION[$1]:-}"; return 0; }
+_gpu_repo_version() { in_set "$1" "$REPO" && printf '%s\n' "${SYNC_VERSION[$1]:-}"; return 0; }
+_gpu_dep_version() { [[ "$1" == -Si ]] && in_set "$2" "$REPO" && printf '%s\n' "${DEP[$2:$3]:-}"; return 0; }
+_gpu_release_pkgbase() { cat "$K/$1/pkgbase" 2>/dev/null || true; }
+_gpu_eac_module_file() { [[ -e "$K/$1/extramodules/nvidia.ko" ]]; }
+EAC=7.3.6-1-mainstream-performance-eac
+EACOPEN=mainstream-performance-eac-nvidia-open
+EAC580=mainstream-performance-eac-nvidia-580xx
+eac_reset() {  # the open DKMS driver for Arch's kernel, and the anti-cheat kernel beside it
+    reset; NVIDIA_DRIVER_FAMILY=nvidia-open
+    REPO+="mainstream-performance-eac mainstream-performance-eac-headers $EACOPEN $EAC580 "
+    INSTALLED=" linux linux-headers mainstream-performance-eac nvidia-open-dkms nvidia-utils dkms "
+    kernel $STOCK linux module headers; kernel $EAC mainstream-performance-eac
+    VERSION=([nvidia-utils]=620.73.04-1 [mainstream-performance-eac]=7.3.6-1 [nvidia-580xx-utils]=580.196.07-1)
+    SYNC_VERSION=([nvidia-utils]=620.73.04-1 [nvidia-580xx-utils]=580.196.07-1)
+    DEP=([$EACOPEN:nvidia-utils]=620.73.04 [$EACOPEN:mainstream-performance-eac]=7.3.6-1
+         [$EAC580:nvidia-580xx-utils]=580.196.07 [$EAC580:mainstream-performance-eac]=7.3.6-1)
+}
+eac_reset
+run_once
+chk_str eac-open-rc "$RC" 0
+chk_str eac-open-calls "$(calls)" "pacman -S --needed --noconfirm $EACOPEN"
+chk_str eac-open-module "$(nvidia_module_present $EAC && in_set $EACOPEN "$INSTALLED" && echo yes)" yes
+chk_str eac-open-no-failure "${#GPU_FAILURES[@]}" 0
+# A DKMS build in its tree is no module for it, and headers never come for it.
+eac_reset; : > "$K/$EAC/nvidia.ko"; mkdir -p "$K/$EAC/build"
+chk_str eac-dkms-not-counted "$(nvidia_module_present $EAC && echo yes || echo no)" no; CASES=$((CASES + 1))
+run_once
+chk_str eac-dkms-rc "$RC" 0
+lacks eac-dkms-no-build "$(calls)" "dkms install"
+lacks eac-dkms-no-headers "$(calls)" "mainstream-performance-eac-headers"
+# A second kernel the DKMS driver builds for: the toolchain leaves the anti-cheat kernel out.
+eac_reset; INSTALLED+="mainstream "; kernel $MS mainstream headers
+run_once
+chk_str eac-mixed-rc "$RC" 0
+chk_str eac-mixed-calls "$(calls)" "pacman -S --needed --noconfirm $EACOPEN|pacman -S --needed --noconfirm linux linux-headers mainstream mainstream-headers dkms|dkms install -m nvidia -v 620.73.04 -k $MS"
+chk_str eac-mixed-modules "$(nvidia_module_present $MS && nvidia_module_present $EAC && echo yes)" yes
+CASES=$((CASES + 1)); CALLS=()
+gpu_nvidia_kernel_toolchain >/dev/null 2>&1
+lacks eac-toolchain-no-headers "$(calls)" "mainstream-performance-eac"
+# The prebuilt driver swaps to DKMS for a second kernel: the anti-cheat kernel's own
+# modules, with no headers beside them, are no reason to keep the prebuilt one.
+eac_reset; reset; NVIDIA_DRIVER_FAMILY=nvidia-open
+INSTALLED=" linux mainstream mainstream-performance-eac nvidia-open nvidia-utils $EACOPEN "
+kernel $STOCK linux module; kernel $MS mainstream; kernel $EAC mainstream-performance-eac
+mkdir -p "$K/$EAC/extramodules"; : > "$K/$EAC/extramodules/nvidia.ko"
+run_once
+chk_str eac-swap-rc "$RC" 0
+chk_str eac-swap-done "$(in_set nvidia-open-dkms "$INSTALLED" && nvidia_module_present $MS && nvidia_module_present $EAC && echo yes)" yes
+# Built for another userspace, or for another build of the kernel: nothing is installed.
+eac_reset; DEP[$EACOPEN:nvidia-utils]=621.10.01
+run_once
+chk_str eac-userspace-rc "$RC|$(calls)" "1|"
+has eac-userspace-said "${GPU_FAILURES[*]}" "is built for another version of NVIDIA's driver or of kernel $EAC"
+eac_reset; DEP[$EACOPEN:mainstream-performance-eac]=7.3.7-1
+run_once
+chk_str eac-kernel-rc "$RC|$(calls)" "1|"
+# A release in the dependency must match the installed one exactly.
+eac_reset; DEP[$EACOPEN:nvidia-utils]=620.73.04-2
+run_once
+chk_str eac-release-rc "$RC|$(calls)" "1|"
+eac_reset; DEP[$EACOPEN:nvidia-utils]=620.73.04-1
+run_once
+chk_str eac-release-same-rc "$RC" 0
+# Not offered yet.
+eac_reset; REPO="${REPO/ $EACOPEN / }"
+run_once
+chk_str eac-unoffered-rc "$RC|$(calls)" "1|"
+has eac-unoffered-said "${GPU_FAILURES[*]}" "no repository offers $EACOPEN yet"
+# Kepler's branch has no such package.
+eac_reset; NVIDIA_DRIVER_FAMILY=nvidia-470xx; INSTALLED=" linux linux-headers mainstream-performance-eac nvidia-470xx-dkms nvidia-470xx-utils dkms "
+run_once
+chk_str eac-470xx-rc "$RC|$(calls)" "1|"
+has eac-470xx-said "${GPU_FAILURES[*]}" "none is built for nvidia-470xx"
+# The frozen 580xx branch gets its own package.
+eac_reset; NVIDIA_DRIVER_FAMILY=nvidia-580xx
+INSTALLED=" linux linux-headers mainstream-performance-eac nvidia-580xx-dkms nvidia-580xx-utils dkms "
+run_once
+chk_str eac-580xx-rc "$RC" 0
+chk_str eac-580xx-calls "$(calls)" "pacman -S --needed --noconfirm $EAC580"
+NVIDIA_DRIVER_FAMILY=nvidia-open
+
+# Taking the drivers off takes the anti-cheat kernel's modules with them; a kept family keeps its own.
+eac_reset; INSTALLED+="$EACOPEN "; CASES=$((CASES + 3)); CALLS=()
+gpu_nvidia_remove_drivers nvidia-580xx >/dev/null
+has eac-remove-swap "$(calls)" "nvidia-utils $EACOPEN"
+eac_reset; INSTALLED+="$EAC580 nvidia-580xx-utils "; CALLS=()
+gpu_nvidia_remove_drivers nvidia-580xx >/dev/null
+lacks eac-remove-keeps "$(calls)" "$EAC580"
+CALLS=(); gpu_nvidia_remove_drivers none >/dev/null
+has eac-remove-all "$(calls)" "$EAC580"
+
+# The switch to the 580xx branch brings the anti-cheat kernel's 580xx modules in the same transaction.
+legacy_reset maxwell; REPO+="mainstream-performance-eac $EACOPEN $EAC580 "
+INSTALLED+="mainstream-performance-eac $EACOPEN "; kernel $EAC mainstream-performance-eac
+mkdir -p "$K/$EAC/extramodules"; : > "$K/$EAC/extramodules/nvidia.ko"
+VERSION=([mainstream-performance-eac]=7.3.6-1); SYNC_VERSION=([nvidia-580xx-utils]=580.196.07-1)
+DEP=([$EAC580:nvidia-580xx-utils]=580.196.07 [$EAC580:mainstream-performance-eac]=7.3.6-1)
+legacy_once
+chk_str eac-legacy-rc "$RC" 0
+chk_str eac-legacy-calls "$(calls)" "pacman -Sw --noconfirm $SET580 $EAC580|pacman -Rdd --noconfirm nvidia-open-dkms nvidia-utils $EACOPEN|pacman -S --needed --noconfirm mainstream mainstream-headers dkms|pacman -S --needed --noconfirm $SET580 $EAC580 egl-wayland"
+chk_str eac-legacy-modules "$(nvidia_module_present $EAC && in_set $EAC580 "$INSTALLED" && ! in_set $EACOPEN "$INSTALLED" && echo yes)" yes
+# Built for another 580xx userspace than the repositories have: the branch still comes, the kernel waits.
+legacy_reset maxwell; REPO+="mainstream-performance-eac $EAC580 "
+INSTALLED+="mainstream-performance-eac "; kernel $EAC mainstream-performance-eac
+VERSION=([mainstream-performance-eac]=7.3.6-1); SYNC_VERSION=([nvidia-580xx-utils]=580.196.07-1)
+DEP=([$EAC580:nvidia-580xx-utils]=580.190.01 [$EAC580:mainstream-performance-eac]=7.3.6-1)
+legacy_once
+chk_str eac-legacy-mismatch-rc "$RC" 0
+lacks eac-legacy-mismatch-skipped "$(calls)" "$EAC580"
+has eac-legacy-mismatch-said "${GPU_FAILURES[*]}" "kernel $EAC has no NVIDIA driver built for nvidia-580xx yet"
+lacks eac-legacy-no-headers "$(calls)" "mainstream-performance-eac-headers"
+
+# Headers an older install gave the anti-cheat kernel come off, with a plain removal, before its modules install.
+EACH=mainstream-performance-eac-headers
+for h in $EACH linux-$EACH; do
+    eac_reset; INSTALLED+="$h "
+    run_once
+    chk_str eac-stale-$h-rc "$RC" 0
+    chk_str eac-stale-$h-calls "$(calls)" "pacman -R --noconfirm $h|pacman -S --needed --noconfirm $EACOPEN"
+    chk_str eac-stale-$h-gone "$(in_set $h "$INSTALLED" && echo there || echo gone)" gone
+done
+eac_reset; INSTALLED+="$EACH "; NEEDED=" $EACH "
+run_once
+chk_str eac-stale-needed-rc "$RC" 0
+chk_str eac-stale-needed-kept "$(in_set $EACH "$INSTALLED" && in_set $EACOPEN "$INSTALLED" && echo yes)" yes
+has eac-stale-needed-said "$OUT" "$EACH stays installed, since another package needs it."
+lacks eac-stale-needed-no-force "$(calls)" "-Rdd"
+# The legacy switch removes them once the branch is downloaded, and never when it cannot be.
+legacy_reset maxwell; REPO+="mainstream-performance-eac $EACOPEN $EAC580 "
+INSTALLED+="mainstream-performance-eac $EACOPEN $EACH "; kernel $EAC mainstream-performance-eac
+mkdir -p "$K/$EAC/extramodules"; : > "$K/$EAC/extramodules/nvidia.ko"
+VERSION=([mainstream-performance-eac]=7.3.6-1); SYNC_VERSION=([nvidia-580xx-utils]=580.196.07-1)
+DEP=([$EAC580:nvidia-580xx-utils]=580.196.07 [$EAC580:mainstream-performance-eac]=7.3.6-1)
+legacy_once
+chk_str eac-legacy-stale-rc "$RC" 0
+has eac-legacy-stale-order "$(calls)" "pacman -Sw --noconfirm $SET580 $EAC580|pacman -R --noconfirm $EACH|pacman -Rdd"
+chk_str eac-legacy-stale-gone "$(in_set $EACH "$INSTALLED" && echo there || echo gone)" gone
+legacy_reset maxwell; REPO+="mainstream-performance-eac $EACOPEN $EAC580 "
+INSTALLED+="mainstream-performance-eac $EACOPEN $EACH "; kernel $EAC mainstream-performance-eac
+VERSION=([mainstream-performance-eac]=7.3.6-1); SYNC_VERSION=([nvidia-580xx-utils]=580.196.07-1)
+DEP=([$EAC580:nvidia-580xx-utils]=580.196.07 [$EAC580:mainstream-performance-eac]=7.3.6-1)
+NO_FETCH=nvidia-580xx-dkms
+legacy_once
+chk_str eac-legacy-stale-nofetch "$RC|$(in_set $EACH "$INSTALLED" && echo there)" "2|there"
 
 CASES=$((CASES + 1))
 chk_str nothing-escaped "$(cat "$TMP/escaped" 2>/dev/null)" ""

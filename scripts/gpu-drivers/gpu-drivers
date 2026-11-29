@@ -62,18 +62,32 @@ did_vendor=false
 
 # The kernel this machine boots. A driver module built for one kernel release,
 # or headers that DKMS builds against, must not move ahead of the kernel
-# itself, so the kernel rides in the same transaction as either.
-kernel_pkg=""
-_k="$(gpu_target_kernel 2>/dev/null)"
-[[ -n "$_k" && -r "/usr/lib/modules/$_k/pkgbase" ]] && kernel_pkg="$(<"/usr/lib/modules/$_k/pkgbase")"
-[[ -n "$kernel_pkg" ]] || kernel_pkg=linux
-kernel_pkgs=()
-kernel_headers=linux-headers
-if pacman -Qq -- "$kernel_pkg" >/dev/null 2>&1 && pacman -Si -- "$kernel_pkg" >/dev/null 2>&1; then
-    kernel_pkgs=("$kernel_pkg")
-    kernel_headers="$kernel_pkg-headers"
-    pacman -Qq -- "$kernel_headers" >/dev/null 2>&1 && kernel_pkgs+=("$kernel_headers")
-fi
+# itself, so the kernel rides in the same transaction as either. Never the
+# anti-cheat kernel: headers have DKMS build modules it refuses, and its own
+# come signed from its module package. Another installed kernel rides instead.
+driver_kernel() {
+    local k rel base stock="" any=""
+    kernel_pkg="" kernel_pkgs=() kernel_headers=linux-headers
+    k="$(gpu_target_kernel 2>/dev/null)"
+    [[ -n "$k" ]] && kernel_pkg="$(_gpu_release_pkgbase "$k")"
+    if gpu_is_eac_kernel "$kernel_pkg"; then
+        while read -r rel base; do
+            [[ -n "$base" ]] && ! gpu_is_eac_kernel "$base" || continue
+            any="$base"
+            [[ "$base" == linux ]] && stock=linux
+        done < <(gpu_installed_kernels)
+        kernel_pkg="${stock:-$any}"
+        [[ -n "$kernel_pkg" ]] || { kernel_headers=""; return 0; }
+    fi
+    [[ -n "$kernel_pkg" ]] || kernel_pkg=linux
+    if pacman -Qq -- "$kernel_pkg" >/dev/null 2>&1 && pacman -Si -- "$kernel_pkg" >/dev/null 2>&1; then
+        kernel_pkgs=("$kernel_pkg")
+        kernel_headers="$kernel_pkg-headers"
+        pacman -Qq -- "$kernel_headers" >/dev/null 2>&1 && kernel_pkgs+=("$kernel_headers")
+    fi
+    return 0
+}
+driver_kernel
 
 if [[ $HAS_NVIDIA == true ]]; then
     did_vendor=true
@@ -98,7 +112,7 @@ if [[ $HAS_NVIDIA == true ]]; then
         gpu_nvidia_setup_legacy || fail=1
     else
         legacy_pre=("${kernel_pkgs[@]}")
-        [[ " ${legacy_pre[*]} " == *" $kernel_headers "* ]] || legacy_pre+=("$kernel_headers")
+        [[ -z "$kernel_headers" || " ${legacy_pre[*]} " == *" $kernel_headers "* ]] || legacy_pre+=("$kernel_headers")
         run pacman -S --needed --noconfirm "${legacy_pre[@]}" dkms || fail=1
         if ! run pacman -S --needed --noconfirm "${NVIDIA_LOCAL_PKGS[@]}" egl-wayland; then
             echo "Legacy NVIDIA branch $NVIDIA_DRIVER_FAMILY unavailable, installing nouveau instead."

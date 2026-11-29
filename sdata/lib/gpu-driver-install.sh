@@ -49,6 +49,105 @@ _gpu_keep_dkms_log() {
     ${GPU_SUDO:-} install -D -m644 "$(_gpu_dkms_make_log "$1")" "$(_gpu_dkms_log_kept "$2")" 2>/dev/null
 }
 
+# ── the anti-cheat kernel's NVIDIA modules ──────────────────────────────────
+# That kernel loads only modules signed with its own key, so its NVIDIA
+# modules come from a package built with it, one per driver family, and never
+# from DKMS. Each package needs one exact version of its family's userspace.
+gpu_eac_nvidia_package() {
+    case "$1" in
+        nvidia-open)  printf '%s\n' mainstream-performance-eac-nvidia-open ;;
+        nvidia-580xx) printf '%s\n' mainstream-performance-eac-nvidia-580xx ;;
+        *) return 1 ;;
+    esac
+}
+gpu_eac_nvidia_userspace() {
+    case "$1" in
+        nvidia-open)  printf '%s\n' nvidia-utils ;;
+        nvidia-580xx) printf '%s\n' nvidia-580xx-utils ;;
+        *) return 1 ;;
+    esac
+}
+# The installed version of $1 under its own name: nvidia-580xx-utils answers
+# for nvidia-utils too.
+_gpu_pkg_version() { LC_ALL=C pacman -Q -- "$1" 2>/dev/null | awk -v n="$1" '$1 == n { print $2; exit }'; }
+# The version of $3 that package $2 depends on exactly, from pacman $1 (-Si for
+# the repository's build, -Qi for the installed one). Empty when there is none.
+_gpu_dep_version() {
+    LC_ALL=C pacman "$1" -- "$2" 2>/dev/null | awk -v dep="$3=" '
+        /^[^ \t]/ { on = ($0 ~ /^Depends On[ \t]*:/); if (on) sub(/^[^:]*:/, ""); else if (seen) exit }
+        on { seen = 1; for (i = 1; i <= NF; i++) if (index($i, dep) == 1) { print substr($i, length(dep) + 1); exit } }'
+}
+# Whether version $1 meets "=$2": a version without a release matches any release.
+_gpu_version_meets() {
+    [[ -n "$1" && -n "$2" ]] || return 1
+    [[ "$1" == "$2" ]] && return 0
+    [[ "$2" != *-* && "${1%-*}" == "$2" ]]
+}
+# Whether the repository's module package for family $1 pairs with what is
+# installed: the userspace it needs and the anti-cheat kernel it was built with.
+# Installing it otherwise would pull either along, a partial upgrade.
+gpu_eac_nvidia_matches() {
+    local pkg user
+    pkg="$(gpu_eac_nvidia_package "$1")" || return 1
+    user="$(gpu_eac_nvidia_userspace "$1")"
+    _gpu_version_meets "$(_gpu_pkg_version "$user")" "$(_gpu_dep_version -Si "$pkg" "$user")" \
+        && _gpu_eac_kernel_pairs "$pkg"
+}
+_gpu_eac_kernel_pairs() {
+    local k
+    for k in mainstream-performance-eac linux-mainstream-performance-eac; do
+        _gpu_pkg_installed "$k" || continue
+        _gpu_version_meets "$(_gpu_pkg_version "$k")" "$(_gpu_dep_version -Si "$1" "$k")" && return 0
+    done
+    return 1
+}
+# Gives the anti-cheat kernel at release $1 the module package of family $2.
+# Returns 1, with the reason noted, when it is left without one.
+_gpu_nvidia_eac_modules() {
+    local rel="$1" family="$2" pkg
+    if ! pkg="$(gpu_eac_nvidia_package "$family")"; then
+        note_failure "nvidia: kernel $rel loads only drivers built with it, and none is built for $family, so the card has no driver on that kernel."
+        return 1
+    fi
+    if ! _gpu_pkg_in_repo "$pkg"; then
+        note_failure "nvidia: no repository offers $pkg yet, so kernel $rel has no NVIDIA driver."
+        return 1
+    fi
+    if ! gpu_eac_nvidia_matches "$family"; then
+        note_failure "nvidia: $pkg is built for another version of NVIDIA's driver or of kernel $rel, so that kernel has no NVIDIA driver until the system is updated."
+        return 1
+    fi
+    _gpu_eac_drop_headers
+    echo "nvidia: installing $pkg, the modules built and signed with kernel $rel."
+    _gpu_pacman -S --needed --noconfirm "$pkg" || echo "nvidia: $pkg install failed."
+    nvidia_module_present "$rel" && return 0
+    note_failure "nvidia: $pkg could not be installed, so kernel $rel has no NVIDIA driver."
+    return 1
+}
+# Headers an older install gave that kernel have DKMS build unsigned modules
+# for it, which load before its signed ones and are refused. Kept when a
+# package needs them.
+_gpu_eac_drop_headers() {
+    local h
+    local -a found=()
+    for h in mainstream-performance-eac-headers linux-mainstream-performance-eac-headers; do
+        _gpu_pkg_installed "$h" && found+=("$h")
+    done
+    (( ${#found[@]} )) || return 0
+    echo "nvidia: removing ${found[*]}, which has DKMS build modules the anti-cheat kernel refuses."
+    _gpu_pacman -R --noconfirm "${found[@]}" \
+        || echo "nvidia: ${found[*]} stays installed, since another package needs it."
+    return 0
+}
+# gpu_kernels_missing_nvidia without the anti-cheat kernel, which DKMS never serves.
+_gpu_dkms_kernels_missing() {
+    local rel base
+    while read -r rel base; do
+        [[ -n "$rel" ]] && ! gpu_is_eac_kernel "$base" && printf '%s %s\n' "$rel" "$base"
+    done < <(gpu_kernels_missing_nvidia)
+    return 0
+}
+
 # ── gpu_nvidia_kernel_toolchain ─────────────────────────────────────────────
 # Headers for every installed kernel, and dkms. A kernel rides with its own
 # headers: an unversioned headers upgrade fires the dkms remove hook for the
@@ -61,6 +160,8 @@ gpu_nvidia_kernel_toolchain() {
     local -A repo=() have=()
     while read -r rel base; do
         [[ -n "$rel" ]] || continue
+        # Its headers would have DKMS replace the kernel's own signed modules.
+        gpu_is_eac_kernel "$base" && continue
         bases+=("$base")
         names+=("$base" "$base-headers")
     done < <(gpu_installed_kernels)
@@ -140,8 +241,13 @@ _gpu_nvidia_ladder() {
         echo "nvidia: no installed kernel found, so the module is unverified."
         return 0
     fi
-    missing="$(gpu_kernels_missing_nvidia)"
-    [[ -n "$missing" ]] || return 0
+    while read -r rel base; do
+        if [[ -n "$rel" ]] && gpu_is_eac_kernel "$base"; then
+            _gpu_nvidia_eac_modules "$rel" "$family" || rc=1
+        fi
+    done < <(gpu_kernels_missing_nvidia)
+    missing="$(_gpu_dkms_kernels_missing)"
+    [[ -n "$missing" ]] || return "$rc"
 
     # The prebuilt driver's release moves every time Arch's kernel does, so a
     # missing module for that kernel is first answered by the build that
@@ -166,8 +272,8 @@ _gpu_nvidia_ladder() {
             fi
             _gpu_pacman -S --needed --noconfirm "${stock[@]}" nvidia-open \
                 || echo "nvidia: nvidia-open update failed."
-            missing="$(gpu_kernels_missing_nvidia)"
-            [[ -n "$missing" ]] || return 0
+            missing="$(_gpu_dkms_kernels_missing)"
+            [[ -n "$missing" ]] || return "$rc"
         fi
     fi
 
@@ -176,8 +282,8 @@ _gpu_nvidia_ladder() {
     # also cost the headers a build needs.
     echo "nvidia: getting kernel headers and dkms so DKMS can build for every installed kernel."
     gpu_nvidia_kernel_toolchain || echo "nvidia: could not install all of the DKMS toolchain."
-    missing="$(gpu_kernels_missing_nvidia)"
-    [[ -n "$missing" ]] || return 0
+    missing="$(_gpu_dkms_kernels_missing)"
+    [[ -n "$missing" ]] || return "$rc"
     local buildable=0
     while read -r rel base; do
         if _gpu_kernel_headers_present "$rel"; then
@@ -200,6 +306,7 @@ _gpu_nvidia_ladder() {
         # The swap takes the prebuilt module away from the kernel that has one.
         # Those kernels are remembered: none of them may come out without one.
         while read -r rel base; do
+            gpu_is_eac_kernel "$base" && continue
             nvidia_module_present "$rel" || continue
             if ! _gpu_kernel_headers_present "$rel"; then
                 note_failure "nvidia: kernel $rel has a working module and no headers ($base-headers), so the prebuilt driver stays in place."
@@ -237,7 +344,7 @@ _gpu_nvidia_ladder() {
             return 1
         fi
         swapped=true
-        missing="$(gpu_kernels_missing_nvidia)"
+        missing="$(_gpu_dkms_kernels_missing)"
     fi
 
     # Installing the package only queues the build: pacman's DKMS hook builds
@@ -283,7 +390,7 @@ _gpu_nvidia_ladder() {
             done
             while read -r rel base; do
                 if [[ -n "$rel" && " ${had_module[*]} " != *" $rel "* ]]; then never+=("$rel"); fi
-            done < <(gpu_kernels_missing_nvidia)
+            done < <(_gpu_dkms_kernels_missing)
             if (( ${#still[@]} > 0 )); then
                 note_failure "nvidia: the DKMS build failed for kernel ${lost[*]} and the prebuilt driver could not be put back, so kernel ${still[*]} has no driver. Run: sudo pacman -Rdd nvidia-open-dkms; sudo pacman -S nvidia-open.$note"
             elif (( ${#never[@]} > 0 )); then
@@ -297,6 +404,7 @@ _gpu_nvidia_ladder() {
 
     while read -r rel base; do
         [[ -n "$rel" ]] || continue
+        gpu_is_eac_kernel "$base" && continue
         if nvidia_module_present "$rel"; then
             echo "nvidia: module present for kernel $rel."
         elif _gpu_kernel_headers_present "$rel"; then
@@ -342,6 +450,10 @@ gpu_nvidia_remove_drivers() {
         all+=("nvidia-$b-dkms" "nvidia-$b-utils" "lib32-nvidia-$b-utils" "nvidia-$b-settings"
               "libxnvctrl-$b" "opencl-nvidia-$b" "lib32-opencl-nvidia-$b")
     done
+    # The anti-cheat kernel's modules need their own family's userspace.
+    for b in nvidia-open nvidia-580xx; do
+        [[ "$keep" == "$b" ]] || all+=("$(gpu_eac_nvidia_package "$b")")
+    done
     local -A have=()
     _gpu_name_set have < <(_gpu_pkgs_installed)
     for p in "${all[@]}"; do
@@ -380,6 +492,18 @@ gpu_nvidia_legacy_due() {
     gpu_nvidia_legacy_offered
 }
 
+# Whether module package $2 pairs with the userspace the repositories give
+# family $1 and with the installed anti-cheat kernel.
+_gpu_eac_legacy_pairs() {
+    local user
+    user="$(gpu_eac_nvidia_userspace "$1")" || return 1
+    _gpu_version_meets "$(_gpu_repo_version "$user")" "$(_gpu_dep_version -Si "$2" "$user")" \
+        && _gpu_eac_kernel_pairs "$2"
+}
+_gpu_repo_version() {
+    LC_ALL=C pacman -Si -- "$1" 2>/dev/null | awk -v n="$1" '/^Name[ \t]*:/ { name = $3 } /^Version[ \t]*:/ && name == n { print $3; exit }'
+}
+
 # ── gpu_nvidia_install_legacy ───────────────────────────────────────────────
 # Installs the frozen branch gpu_classify_nvidia_driver picked (NVIDIA_LOCAL_PKGS)
 # from the package repositories and has DKMS build it for every installed
@@ -390,7 +514,7 @@ gpu_nvidia_legacy_due() {
 #   2  the repositories do not offer it or it could not be downloaded, and
 #      nothing was changed
 gpu_nvidia_install_legacy() {
-    local family="${NVIDIA_DRIVER_FAMILY:-none}" p rel base kernels pkgs=()
+    local family="${NVIDIA_DRIVER_FAMILY:-none}" p rel base kernels pkgs=() eac_mods=false
     if ! gpu_nvidia_legacy_offered; then
         echo "nvidia: the repositories do not offer $family, so it cannot be installed now."
         return 2
@@ -398,12 +522,27 @@ gpu_nvidia_install_legacy() {
     for p in "${NVIDIA_LOCAL_PKGS[@]}"; do
         if _gpu_pkg_in_repo "$p"; then pkgs+=("$p"); fi
     done
+    # The anti-cheat kernel's modules for the branch come in the same
+    # transaction, when they are built for the userspace and the kernel that
+    # will be installed. Never DKMS for that kernel.
+    while read -r rel base; do
+        [[ -n "$rel" ]] && gpu_is_eac_kernel "$base" || continue
+        p="$(gpu_eac_nvidia_package "$family")" || p=""
+        if [[ -n "$p" ]] && _gpu_pkg_in_repo "$p" && _gpu_eac_legacy_pairs "$family" "$p"; then
+            pkgs+=("$p")
+            eac_mods=true
+        else
+            note_failure "nvidia: kernel $rel has no NVIDIA driver built for $family yet, so the card has no driver on that kernel."
+        fi
+        break
+    done < <(gpu_installed_kernels)
     # Downloaded before anything comes off: a machine that cannot fetch the
     # branch keeps whatever driver it has.
     if ! _gpu_pacman -Sw --noconfirm "${pkgs[@]}"; then
         echo "nvidia: $family could not be downloaded."
         return 2
     fi
+    [[ "$eac_mods" == true ]] && _gpu_eac_drop_headers
     gpu_nvidia_remove_drivers "$family" || echo "nvidia: could not remove the NVIDIA driver $family replaces."
     gpu_nvidia_kernel_toolchain || echo "nvidia: could not install all of the DKMS toolchain."
     if _gpu_pacman -S --needed --noconfirm "${pkgs[@]}" egl-wayland; then

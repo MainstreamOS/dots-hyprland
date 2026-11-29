@@ -175,6 +175,12 @@ mkdir -p "$MAC_MODULES_DIR/7.3.5-1-mainstream"; echo mainstream > "$MAC_MODULES_
 kernel 7.2.0-1-custom linux-custom
 chk wl-skips "$(mac_wl_packages 2>/dev/null)" "broadcom-wl-dkms dkms linux-t2-headers"
 chk wl-skips-says "$(mac_wl_packages 2>&1 >/dev/null)" "mac-config: no linux-custom-headers in the repositories"
+# The anti-cheat kernel never gets headers, even where a repository still has them.
+rm -rf "$MAC_MODULES_DIR"; FIX_REPO+=" mainstream-performance-eac-headers linux-mainstream-performance-eac-headers"
+kernel 7.3.6-1-mainstream mainstream; kernel 7.3.6-1-mainstream-performance-eac mainstream-performance-eac
+chk wl-no-eac-headers "$(mac_wl_packages)" "broadcom-wl-dkms dkms mainstream-headers"
+rm -rf "$MAC_MODULES_DIR"; kernel 7.3.6-1-mainstream-performance-eac linux-mainstream-performance-eac
+chk wl-eac-only "$(mac_wl_packages)" "broadcom-wl-dkms dkms"
 unset MAC_MODULES_DIR
 
 # 12. Whether the kernel drives the T2, read off t2bce_core in its module tree:
