@@ -24,6 +24,19 @@ _gpu_pkg_in_repo() { pacman -Si -- "$1" >/dev/null 2>&1; }
 # pacman -Q also answers for a package that only provides the name, and
 # nvidia-open-dkms provides nvidia-open.
 _gpu_pkg_installed() { [[ "$(pacman -Qq -- "$1" 2>/dev/null)" == "$1" ]]; }
+# The same two questions for many names in one query: the names a repository
+# carries, and every installed package by its own name.
+_gpu_pkgs_in_repo() {
+    (( $# > 0 )) || return 0
+    { LC_ALL=C pacman -Si -- "$@" 2>/dev/null || true; } | sed -n 's/^Name[[:space:]]*: //p'
+}
+_gpu_pkgs_installed() { pacman -Qq 2>/dev/null || true; }
+# Fills the associative array named $1 with the names read from stdin.
+_gpu_name_set() {
+    local -n _set="$1"
+    local n
+    while read -r n; do [[ -z "$n" ]] || _set[$n]=1; done
+}
 # Headers of another version leave no build tree under this release, so the
 # tree is asked for rather than the package.
 _gpu_kernel_headers_present() { [[ -e "/usr/lib/modules/$1/build" ]]; }
@@ -44,13 +57,23 @@ _gpu_keep_dkms_log() {
 # kernel that is not there. A kernel no repository carries cannot ride, so its
 # headers are only taken when it has none.
 gpu_nvidia_kernel_toolchain() {
-    local rel base hdr g rc=0 groups=() all=()
+    local rel base hdr g rc=0 groups=() all=() bases=() names=()
+    local -A repo=() have=()
     while read -r rel base; do
         [[ -n "$rel" ]] || continue
+        bases+=("$base")
+        names+=("$base" "$base-headers")
+    done < <(gpu_installed_kernels)
+    if (( ${#bases[@]} > 0 )); then
+        _gpu_name_set repo < <(_gpu_pkgs_in_repo "${names[@]}")
+        _gpu_name_set have < <(_gpu_pkgs_installed)
+    fi
+    for base in "${bases[@]}"; do
         hdr="$base-headers"
-        if _gpu_pkg_in_repo "$base" && _gpu_pkg_in_repo "$hdr"; then
+        if [[ -n "$base" && -n "${repo[$base]:-}" ]]; then
+            [[ -n "${repo[$hdr]:-}" ]] || continue
             g="$base $hdr"
-        elif ! _gpu_pkg_in_repo "$base" && ! _gpu_pkg_installed "$hdr" && _gpu_pkg_in_repo "$hdr"; then
+        elif [[ -z "${have[$hdr]:-}" && -n "${repo[$hdr]:-}" ]]; then
             g="$hdr"
         else
             continue
@@ -59,7 +82,7 @@ gpu_nvidia_kernel_toolchain() {
         groups+=("$g")
         # shellcheck disable=SC2206
         all+=($g)
-    done < <(gpu_installed_kernels)
+    done
     if _gpu_pacman -S --needed --noconfirm "${all[@]}" dkms; then
         return 0
     fi
@@ -319,8 +342,10 @@ gpu_nvidia_remove_drivers() {
         all+=("nvidia-$b-dkms" "nvidia-$b-utils" "lib32-nvidia-$b-utils" "nvidia-$b-settings"
               "libxnvctrl-$b" "opencl-nvidia-$b" "lib32-opencl-nvidia-$b")
     done
+    local -A have=()
+    _gpu_name_set have < <(_gpu_pkgs_installed)
     for p in "${all[@]}"; do
-        if _gpu_pkg_installed "$p"; then present+=("$p"); fi
+        [[ -z "${have[$p]:-}" ]] || present+=("$p")
     done
     (( ${#present[@]} > 0 )) || return 0
     echo "nvidia: removing ${present[*]}."

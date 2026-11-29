@@ -80,9 +80,16 @@ GPU_LOG_DIR="$TMP/log"; STOCK=7.3.5-arch1-1
 # Queries only. nvidia-open-dkms provides nvidia-open, and pacman -Q answers a
 # provided name with the provider, as the real one does.
 pacman() {
+    local p rc=0
     case "$1" in
-        -Si) [[ "$2" == -- ]] && shift; in_set "$2" "$REPO" ;;
-        -Q|-Qq)
+        -Si)
+            shift; [[ "$1" == -- ]] && shift
+            for p in "$@"; do
+                if in_set "$p" "$REPO"; then printf 'Name            : %s\n' "$p"; else rc=1; fi
+            done
+            return "$rc" ;;
+        -Qq) [[ $# -gt 1 ]] || { for p in $INSTALLED; do echo "$p"; done; return 0; } ;&
+        -Q)
             [[ "$2" == -- ]] && shift
             if in_set "$2" "$INSTALLED"; then echo "$2"
             elif [[ "$2" == nvidia-open ]] && in_set nvidia-open-dkms "$INSTALLED"; then echo nvidia-open-dkms
