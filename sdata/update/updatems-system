@@ -790,7 +790,10 @@ _eac_drop_headers
 GPU_INSTALL_LIB_SRC="$REPO_DIR/sdata/lib/gpu-driver-install.sh"
 NV_PENDING="${GPU_NVIDIA_PENDING:-/var/lib/mainstream/nvidia-driver-pending}"
 NV_OFFERED="${GPU_NVIDIA_OFFERED:-/var/lib/mainstream/nvidia-580xx-offered}"
-KERNELS_HELPER="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
+# The clone's copy first, for the same reason as the rename step above.
+KERNELS_HELPER="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
+_src_ok "$KERNELS_HELPER" && _src_ok "${KERNELS_HELPER%/*}/helper-common.sh" \
+    || KERNELS_HELPER="${MAINSTREAM_KERNELS_HELPER:-/usr/lib/mainstream/mainstream-kernels}"
 # Every kernel that lacks the module is noted already; the one the computer starts
 # must have it. The Kernel page's helper is sourced in a subshell for the kernel the
 # boot menu starts and for pointing it elsewhere, since its own command would wait
