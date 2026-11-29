@@ -39,10 +39,28 @@ function script(address, workspace, anchor, direction, x, y) {
             end
             if cursor then hl.dispatch(hl.dsp.cursor.move({x = cursor.x, y = cursor.y})) end
         end
-        focus(w)
-        if hl.get_active_window() ~= w then
-            print("overview-placement-focus-pending")
-            return
+        -- Focusing a tiled window under a fullscreen one ends that fullscreen, so leave it unfocused
+        -- where the destination's insertion point does not depend on the focus or cursor it sets.
+        local fs = w.workspace and w.workspace.fullscreen_window
+        local quiet = false
+        if not w.floating and fs ~= nil and fs ~= w and fs.fullscreen == 2 and fs.fullscreen_handler ~= "scrolling"
+            and Workspace.selector(w.workspace) ~= destination and Workspace.same(previousWorkspace, w.workspace)
+            and previous ~= nil and previous.mapped and Workspace.same(previous.workspace, w.workspace) then
+            local target = hl.get_workspace(destination)
+            local layout = target and target.tiled_layout
+            -- A workspace that does not exist yet is created on the focused monitor.
+            local activeMonitor = hl.get_active_monitor()
+            local onOwnMonitor = activeMonitor ~= nil and w.monitor ~= nil and activeMonitor.id == w.monitor.id
+            quiet = (target == nil and onOwnMonitor) or (target ~= nil and target.is_empty) or layout == "scrolling"
+                or layout == "monocle"
+                or (layout == "dwindle" and a ~= nil and a.mapped and a ~= w and Workspace.same(a.workspace, target))
+        end
+        if not quiet then
+            focus(w)
+            if hl.get_active_window() ~= w then
+                print("overview-placement-focus-pending")
+                return
+            end
         end
         if Workspace.selector(w.workspace) ~= destination then
             hl.dispatch(hl.dsp.window.move({workspace = destination, follow = false, window = selector}))
