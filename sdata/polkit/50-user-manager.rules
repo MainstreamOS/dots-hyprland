@@ -1,18 +1,25 @@
-// Account changes, drive mounts, app removal and resizing the EFI partition
-// keep an administrator's authentication for a few minutes (auth_admin_keep
-// in their policies), and polkit keeps it for the whole session it was typed
+// Account changes, drive mounts, app removal, resizing the EFI partition,
+// kernels, Secure Boot, sharing, gaming tuning and the Wi-Fi country keep an
+// administrator's authentication for a few minutes (auth_admin_keep in their
+// policies), and polkit keeps it for the whole session it was typed
 // in. Typed into a standard account's session, to change that account's
 // picture or mount a drive say, it would let the account run the same helper
 // with arguments of its own meanwhile, and make itself an administrator, so
-// only an administrator's own session keeps it.
+// only an administrator's own session keeps it. Remote and inactive sessions get
+// what each policy says for them.
 polkit.addRule(function(action, subject) {
     var kept = [
         "org.mainstreamos.user-manager",
         "org.mainstreamos.disk-mounter",
         "org.mainstreamos.app-remover",
-        "org.mainstreamos.efi-resize"
+        "org.mainstreamos.efi-resize",
+        "org.mainstreamos.kernels",
+        "org.mainstreamos.system-security",
+        "org.mainstreamos.file-sharing",
+        "org.mainstreamos.gaming-tuning",
+        "org.mainstreamos.wifi-country"
     ];
-    if (kept.indexOf(action.id) >= 0 && !subject.isInGroup("wheel")) {
+    if (kept.indexOf(action.id) >= 0 && subject.local && subject.active && !subject.isInGroup("wheel")) {
         return polkit.Result.AUTH_ADMIN;
     }
 });
