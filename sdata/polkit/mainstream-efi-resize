@@ -898,8 +898,10 @@ retire_old_esp() {
         done
         # The loaders go before the menu, so an interruption never leaves a loader that has no menu.
         rm -rf -- "$o/EFI/limine"
-        rm -f -- "$o/limine.conf" "$o/limine.conf.old"
+        rm -f -- "$o/limine.conf" "$o/limine.conf.old" "$o/limine.conf.new"
         find "$o/EFI/Linux" -maxdepth 1 -type f \( "${ours[@]}" \) -delete 2>/dev/null
+        # Staging a killed boot file copy left behind.
+        rm -rf -- "$o/.~tmp~" "$o/EFI/Linux/.~tmp~" "$o/EFI/BOOT/.~tmp~"
         [[ -z "$mid" ]] || rm -rf -- "$o/$mid"
         # systemd writes these two at every start; left behind they would count as someone else's files.
         rm -f -- "$o/loader/random-seed" "$o/loader/boot-secret-mixin"
@@ -962,8 +964,9 @@ delete_boot_entries() {
 # one after such an update. Snapshot copies of boot images stay behind, as the old partition is the
 # small one. Runs from a boot hook, under the boot lock its caller holds, and never fails that caller.
 mirror_old_esp() {
-    local mp old guid uuid loader boot_id misses dev old_dev o mid rc=0
-    local -a ours=(--include='/EFI/' --include='/EFI/limine/' --include='/EFI/limine/**'
+    local mp old guid uuid loader boot_id misses dev old_dev o mid d new_menu rc=0
+    local -A had=()
+    local -a scan deep stage ours=(--include='/EFI/' --include='/EFI/limine/' --include='/EFI/limine/**'
         --include='/EFI/Linux/' --include='/EFI/Linux/mainstream_*.efi'
         --include='/EFI/Linux/mainstream.efi' --include='/EFI/Linux/mainstream-*.efi')
     read_retire_state || return 0
@@ -980,22 +983,52 @@ mirror_old_esp() {
     # Nothing of Mainstream's there means nothing that could be started out of step.
     if [[ -f "$o/limine.conf" && -d "$o/EFI/limine" ]]; then
         mid="$(tr -d '[:space:]' < /etc/machine-id 2>/dev/null || true)"
-        [[ ! "${mid,,}" =~ ^[0-9a-f]{32}$ ]] || ours+=(--include="/EFI/Linux/${mid,,}_*.efi")
+        # Without UKIs the kernels and initramfs live in the machine id's folder, which the menu
+        # pins by hash; its snapshot copies stay behind like the others.
+        [[ ! "${mid,,}" =~ ^[0-9a-f]{32}$ ]] || ours=(--exclude="/${mid,,}/limine_history/"
+            "${ours[@]}" --include="/EFI/Linux/${mid,,}_*.efi"
+            --include="/${mid,,}/" --include="/${mid,,}/**")
         # The default loader path can hold another system's loader.
+        # Staging is cleared only where the copy below writes: other systems' folders stay as they are.
+        stage=("$o/.~tmp~" "$o/EFI/Linux/.~tmp~")
+        scan=("$o/EFI/limine" "$o/EFI/Linux")
+        deep=("$o/EFI/limine")
         if grep -aq 'Limine [0-9]' -- "$o/EFI/BOOT/BOOTX64.EFI" 2>/dev/null; then
             ours+=(--include='/EFI/BOOT/' --include='/EFI/BOOT/BOOTX64.EFI')
+            stage+=("$o/EFI/BOOT/.~tmp~")
+            scan+=("$o/EFI/BOOT")
         fi
-        # The menu goes last and only after its images, so the old partition is never left with
-        # a menu that names images it does not hold.
-        if rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delete \
-                "${ours[@]}" --exclude='*' "$mp/" "$o/" >/dev/null 2>&1 \
-            && { cmp -s -- "$mp/limine.conf" "$o/limine.conf" \
-                || { cp -f -- "$mp/limine.conf" "$o/limine.conf.new" \
-                    && mv -f -- "$o/limine.conf.new" "$o/limine.conf"; }; } \
+        if [[ "${mid,,}" =~ ^[0-9a-f]{32}$ ]]; then
+            scan+=("$o/${mid,,}")
+            deep+=("$o/${mid,,}")
+        fi
+        # A run that was killed leaves its staging behind, and the copy below never removes it.
+        rm -f -- "$o/limine.conf.new"
+        rm -rf -- "${stage[@]}"
+        find "${deep[@]}" -type d -name '.~tmp~' -prune -exec rm -rf -- {} + 2>/dev/null || true
+        while IFS= read -r -d '' d; do had[$d]=1; done < <(find "${scan[@]}" -type d -print0 2>/dev/null)
+        # The new menu is written beside the old one first, so its room is taken before any image
+        # changes, and it replaces the old one only after its images are in place: the old partition
+        # never has a menu that names images it does not hold. Files are written in .~tmp~ and
+        # changed files and deletions wait in .~tmp~ folders, so a copy that runs out of room or is
+        # killed leaves the old set whole.
+        new_menu=0
+        cmp -s -- "$mp/limine.conf" "$o/limine.conf" || new_menu=1
+        if { (( ! new_menu )) || cp -f -- "$mp/limine.conf" "$o/limine.conf.new"; } \
+            && mkdir -- "$o/.~tmp~" \
+            && rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delay-updates \
+                --delete-delay --temp-dir="$o/.~tmp~" "${ours[@]}" --exclude='*' "$mp/" "$o/" \
+                >/dev/null 2>&1 \
+            && { (( ! new_menu )) || mv -f -- "$o/limine.conf.new" "$o/limine.conf"; } \
             && sync -f -- "$o"; then
-            :
+            rmdir -- "$o/.~tmp~" 2>/dev/null || true
         else
             rm -f -- "$o/limine.conf.new"
+            rm -rf -- "${stage[@]}"
+            find "${deep[@]}" -type d -name '.~tmp~' -prune -exec rm -rf -- {} + 2>/dev/null || true
+            while IFS= read -r -d '' d; do
+                [[ -n "${had[$d]:-}" ]] || rmdir -- "$d" 2>/dev/null || true
+            done < <(find "${scan[@]}" -depth -type d -print0 2>/dev/null)
             mirror_note "The boot files on the old EFI partition ${old_dev} could not be updated; it may be full. Until the next restart, start this computer only from the new EFI partition."
         fi
     fi
