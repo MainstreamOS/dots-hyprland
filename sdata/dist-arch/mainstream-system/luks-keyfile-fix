@@ -30,6 +30,16 @@ umask 077
 # translate it.
 export LC_ALL=C
 
+HELPER_NAME=luks-keyfile-fix
+_here=${BASH_SOURCE[0]}
+[[ $_here == */* ]] || _here=./$_here
+# shellcheck source=helper-common.sh
+source "${_here%/*}/helper-common.sh" || {
+    echo "[luks-keyfile-fix] ERROR: helper-common.sh is missing beside it"
+    exit 1
+}
+unset _here
+
 ROOT=${MAINSTREAM_LUKS_ROOT:-}
 KEY_IN_IMAGE=/crypto_keyfile.bin
 KEYFILE=$ROOT$KEY_IN_IMAGE
@@ -116,21 +126,6 @@ limine_confs() {
     return 0
 }
 
-# A setting as limine-mkinitcpio sees it, the last file read winning.
-limine_setting() {
-    local key=$1 f line val=""
-    while IFS= read -r f; do
-        while IFS= read -r line || [[ -n $line ]]; do
-            [[ $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
-            [[ ${BASH_REMATCH[1]} == "$key" ]] || continue
-            val=${BASH_REMATCH[2]}
-            val=${val%\"}
-            val=${val#\"}
-        done <"$f"
-    done < <(limine_confs)
-    printf '%s' "$val"
-}
-
 # The file systems findmnt lists on a path, which is what limine-mkinitcpio
 # judges the partition by. A configured path is only a directory until the
 # partition is mounted on it, and an image written there would never reach
@@ -152,7 +147,7 @@ builds_ukis() {
 # limine-mkinitcpio reads the first line of a configured path, or the whole
 # list when it looks for the partition itself, so it refuses the partition
 # either way and the boot image could not be rebuilt.
-find_esp() {
+find_uki_esp() {
     local p types auto=""
     p=$(limine_setting ESP_PATH)
     if [[ -n ${p// /} ]]; then
@@ -191,21 +186,16 @@ uses_ukis() {
 # after its package, which pkgbase records: linux, or linux-t2 on a MacBook
 # with the T2 kernel.
 built_images() {
-    local f name fallback
+    local f name fallback img
     fallback=$(limine_setting MKINITCPIO_FALLBACK)
     for f in "$ROOT"/usr/lib/modules/*/pkgbase; do
         [[ -f $f ]] || continue
         read -r name <"$f" || [[ -n $name ]] || continue
         name=${name// /}
         [[ -n $name ]] || continue
-        # A kernel whose name starts with the prefix keeps its name alone (mainstream.efi).
-        if [[ $name == "$PREFIX"* ]]; then
-            echo "$ESP/EFI/Linux/$name.efi"
-            [[ $fallback == yes || $fallback == "$name" ]] && echo "$ESP/EFI/Linux/$name-fallback.efi"
-        else
-            echo "$ESP/EFI/Linux/${PREFIX}_$name.efi"
-            [[ $fallback == yes || $fallback == "$name" ]] && echo "$ESP/EFI/Linux/${PREFIX}_$name-fallback.efi"
-        fi
+        img=$ESP/EFI/Linux/$(uki_file_name "$PREFIX" "$name")
+        echo "$img"
+        [[ $fallback == yes || $fallback == "$name" ]] && echo "${img%.efi}-fallback.efi"
     done | sort -u
 }
 
@@ -515,7 +505,7 @@ esac
 # Where the image stays on the encrypted disk, as with GRUB and an encrypted
 # /boot, the key belongs in it and spares a second passphrase.
 builds_ukis || finish "This machine does not boot a UKI from the EFI system partition; nothing to do."
-find_esp
+find_uki_esp
 case $? in
     1) fail "the EFI system partition is not mounted; trying again at the next boot." ;;
     2) fail "the EFI system partition at $ESP is mounted through an automount, which limine-mkinitcpio refuses to build the boot image on; trying again at the next boot." ;;

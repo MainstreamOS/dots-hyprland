@@ -52,6 +52,17 @@ fi
 
 ROOT_MOUNT="${ROOT:-/}"
 
+HELPER_NAME=mainstream-kernels
+# Found beside this file, so the update's clone sources its own copy.
+_here=${BASH_SOURCE[0]}
+[[ $_here == */* ]] || _here=./$_here
+# shellcheck source=helper-common.sh
+source "${_here%/*}/helper-common.sh" || {
+    printf '%s: helper-common.sh is missing beside it\n' "$HELPER_NAME" >&2
+    return 1 2>/dev/null || exit 1
+}
+unset _here
+
 LIMINE_DEFAULT="$ROOT/etc/default/limine"
 LOG_DIR="$ROOT/var/log/mainstream"
 LOG="$LOG_DIR/mainstream-kernels.log"
@@ -71,10 +82,11 @@ GPU_INSTALL_LIB="$ROOT/usr/local/lib/gpu-driver-install.sh"
 
 VERBS=(install remove next)
 STANDARD_KERNEL=linux
+MAINSTREAM_KERNEL=mainstream
 PERFORMANCE_KERNEL=mainstream-performance
 EAC_KERNEL=mainstream-performance-eac
 # The kernels Settings offers.
-MAINSTREAM_KERNELS=(mainstream "$PERFORMANCE_KERNEL" "$EAC_KERNEL")
+MAINSTREAM_KERNELS=("$MAINSTREAM_KERNEL" "$PERFORMANCE_KERNEL" "$EAC_KERNEL")
 # Every Mainstream kernel as old:new package name. A system keeps the old packages
 # until an update swaps them, and an older Settings or setup still uses the old names.
 RENAMED_KERNELS=(
@@ -88,39 +100,6 @@ ROOT_SUBVOL=""
 ESP=""
 ENTRY=""
 ENTRY_ATTRS=""
-
-log() {
-    local msg=$*
-    [[ -L $LOG ]] && return 0
-    [[ -d $LOG_DIR ]] || mkdir -p -m 755 -- "$LOG_DIR" 2>/dev/null || return 0
-    printf '%s %s\n' "$(date '+%F %T')" "${msg//[[:cntrl:]]/?}" >>"$LOG" 2>/dev/null || true
-}
-
-die() {  # $1 = exit code, $2... = message
-    local code=$1 msg
-    shift
-    msg=$*
-    log "failed ($code): $msg"
-    printf 'mainstream-kernels: %s\n' "${msg//[[:cntrl:]]/?}" >&2
-    exit "$code"
-}
-
-refuse_symlinks() {
-    local p
-    for p in "$@"; do
-        [[ -L $p ]] && die 1 "refusing to work through symlink $p"
-    done
-    return 0
-}
-
-is_one_of() {  # $1 = word, $2... = the words it may be
-    local word=$1 w
-    shift
-    for w in "$@"; do
-        [[ $w == "$word" ]] && return 0
-    done
-    return 1
-}
 
 # A kernel's name today, whichever of its names $1 is.
 kernel_name() {
@@ -151,81 +130,6 @@ is_mainstream_kernel() {
     name=$(kernel_name "$1")
     for pair in "${RENAMED_KERNELS[@]}"; do
         [[ $name == "${pair#*:}" ]] && return 0
-    done
-    return 1
-}
-
-detect_root_info() {
-    local src="" fstype=""
-    read -r src fstype < <(findmnt -n -o SOURCE,FSTYPE "$ROOT_MOUNT" 2>/dev/null | head -n1) || true
-    ROOT_SUBVOL=""
-    if [[ $src == *\[*\] ]]; then
-        ROOT_SUBVOL=${src#*\[}
-        ROOT_SUBVOL=${ROOT_SUBVOL%\]}
-    fi
-    ROOT_FSTYPE="$fstype"
-}
-
-# A snapshot started from the boot menu runs on the read-only snapshot itself or on an
-# overlay above it; packages changed there do not last, while the EFI partition and
-# the firmware keep the change.
-require_installed_system() {
-    detect_root_info
-    if [[ $ROOT_FSTYPE == overlay || $ROOT_SUBVOL =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]]; then
-        die 3 "started from a snapshot; restart into the installed system first"
-    fi
-}
-
-# The boot image and the menu entry of a kernel are made by these tools' package hooks.
-require_limine_tools() {
-    local tool
-    for tool in limine-update limine-mkinitcpio limine-enroll-config; do
-        command -v "$tool" >/dev/null 2>&1 || \
-            die 3 "this system does not use Mainstream's Limine boot tools ($tool is missing)"
-    done
-}
-
-limine_setting() {
-    local key=$1 f line val=""
-    for f in "$ROOT"/usr/share/limine-entry-tool.d/*.conf \
-             "$ROOT/etc/limine-entry-tool.conf" \
-             "$ROOT"/etc/limine-entry-tool.d/*.conf \
-             "$LIMINE_DEFAULT"; do
-        [[ -f $f ]] || continue
-        while IFS= read -r line || [[ -n $line ]]; do
-            [[ $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
-            [[ ${BASH_REMATCH[1]} == "$key" ]] || continue
-            val=${BASH_REMATCH[2]}
-            val=${val%\"}
-            val=${val#\"}
-        done <"$f"
-    done
-    printf '%s' "$val"
-}
-
-find_esp() {
-    ESP=""
-    local p cfg
-    cfg=$(limine_setting ESP_PATH)
-    if [[ -n ${cfg// /} ]]; then
-        if [[ -d "$ROOT$cfg" ]]; then
-            ESP="$ROOT$cfg"
-            return 0
-        fi
-    fi
-    for p in /boot/efi /efi /boot /limine; do
-        [[ -d "$ROOT$p" ]] || continue
-        if [[ -z $ROOT ]]; then
-            if [[ $(findmnt -no FSTYPE -M "$p" 2>/dev/null | head -n1) == vfat ]]; then
-                ESP="$p"
-                return 0
-            fi
-        else
-            if [[ -d "$ROOT$p/EFI" || -f "$ROOT$p/limine.conf" ]]; then
-                ESP="$ROOT$p"
-                return 0
-            fi
-        fi
     done
     return 1
 }
@@ -274,9 +178,9 @@ running_kernel() {
     fi
     if [[ -z $base ]]; then
         case $rel in
-            *-mainstream-performance-eac) base=mainstream-performance-eac ;;
-            *-mainstream-performance) base=$PERFORMANCE_KERNEL ;;
-            *-mainstream) base=mainstream ;;
+            *-"$EAC_KERNEL") base=$EAC_KERNEL ;;
+            *-"$PERFORMANCE_KERNEL") base=$PERFORMANCE_KERNEL ;;
+            *-"$MAINSTREAM_KERNEL") base=$MAINSTREAM_KERNEL ;;
             *-arch[0-9]*) base=$STANDARD_KERNEL ;;
         esac
     fi
@@ -287,30 +191,24 @@ running_kernel() {
 # kernel image and the name of the package that owns it.
 installed_kernels() {
     local d base
-    for d in "$MODULES_DIR"/*/; do
-        [[ -f "${d}vmlinuz" && -r "${d}pkgbase" ]] || continue
-        base=""
-        IFS= read -r base <"${d}pkgbase" || true
+    while IFS=$'\t' read -r d base; do
         [[ -n $base ]] && printf '%s\n' "$base"
-    done
+    done < <(kernel_trees)
     return 0
 }
 
 kernel_has_nvidia_module() {  # $1 = kernel package
     local d base f
-    for d in "$MODULES_DIR"/*/; do
-        [[ -f "${d}vmlinuz" && -r "${d}pkgbase" ]] || continue
-        base=""
-        IFS= read -r base <"${d}pkgbase" || true
+    while IFS=$'\t' read -r d base; do
         [[ $base == "$1" ]] || continue
-        for f in "${d}"updates/dkms/nvidia.ko* "${d}"extramodules/nvidia.ko* \
-                 "${d}"kernel/drivers/video/nvidia.ko*; do
+        for f in "$d"/updates/dkms/nvidia.ko* "$d"/extramodules/nvidia.ko* \
+                 "$d"/kernel/drivers/video/nvidia.ko*; do
             # The anti-cheat kernel loads only modules signed with its own key, which
             # a DKMS build never is.
-            [[ $1 == "$EAC_KERNEL" && $f == "${d}"updates/dkms/* ]] && continue
+            [[ $1 == "$EAC_KERNEL" && $f == "$d"/updates/dkms/* ]] && continue
             [[ -f $f ]] && return 0
         done
-    done
+    done < <(kernel_trees)
     return 1
 }
 
@@ -390,16 +288,6 @@ require_esp_room() {
     log "EFI partition: $((avail / 1048576)) MiB free, $(((need + 1048575) / 1048576)) MiB needed"
 }
 
-# Four bytes of attributes, then the entry's path in the menu, ended by a zero byte.
-read_last_entry() {
-    ENTRY=""
-    ENTRY_ATTRS=""
-    [[ -f $LAST_ENTRY_VAR && ! -L $LAST_ENTRY_VAR ]] || return 1
-    ENTRY=$(tail -c +5 -- "$LAST_ENTRY_VAR" 2>/dev/null | tr -d '\0') || return 1
-    ENTRY_ATTRS=$(head -c 4 -- "$LAST_ENTRY_VAR" 2>/dev/null | od -An -tx1) || return 1
-    [[ -n $ENTRY && $ENTRY_ATTRS =~ ^(\ [0-9a-f]{2}){4}$ ]]
-}
-
 # Whether the recorded entry is a kernel of the installed system, which is the only
 # kind of entry whose place in the menu says where another kernel's entry is.
 entry_is_installed_kernel() {
@@ -408,17 +296,6 @@ entry_is_installed_kernel() {
     # shellcheck disable=SC2046
     is_one_of "$(kernel_name "${ENTRY##*/}")" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" \
         || is_one_of "${ENTRY##*/}" $(installed_kernels)
-}
-
-# efivarfs marks its files immutable and takes a variable in one write.
-write_last_entry() {  # $1 = the entry's path in the menu
-    local new=$1 got
-    chattr -i -- "$LAST_ENTRY_VAR" 2>/dev/null || true
-    # shellcheck disable=SC2059
-    { printf "${ENTRY_ATTRS// /\\x}"; printf '%s\0' "$new"; } \
-        | dd of="$LAST_ENTRY_VAR" bs=4096 iflag=fullblock status=none 2>/dev/null || return 1
-    got=$(tail -c +5 -- "$LAST_ENTRY_VAR" 2>/dev/null | tr -d '\0') || return 1
-    [[ $got == "$new" ]]
 }
 
 # The kernel the boot menu goes to once $1 is removed: the first left of the
@@ -432,7 +309,7 @@ fallback_kernel() {  # $1 = the removed kernel
         [[ -n $k && $k != "$1" ]] && left+=("$k")
     done < <(installed_kernels)
     (( ${#left[@]} )) || return 1
-    for want in "$PERFORMANCE_KERNEL" mainstream "$STANDARD_KERNEL"; do
+    for want in "$PERFORMANCE_KERNEL" "$MAINSTREAM_KERNEL" "$STANDARD_KERNEL"; do
         for k in "${left[@]}"; do
             [[ $(kernel_name "$k") == "$want" ]] && ! is_one_of "$k" "${order[@]}" && order+=("$k")
         done
@@ -533,15 +410,24 @@ nvidia_modules_for_all_kernels() {
 # returns 1 when a step failed.
 BOOT_ORDER_MOVED=()
 migrate_renamed_kernels() {
-    local pair old new rc=0
+    local pair old new name rc=0
+    local -A installed=() bootable=()
     BOOT_ORDER_MOVED=()
+    # Read once: no step below installs or removes a package or a module tree.
+    for pair in "${RENAMED_KERNELS[@]}"; do
+        for name in "${pair%%:*}" "${pair#*:}"; do
+            pkg_installed "$name" && installed[$name]=1
+        done
+    done
+    while IFS= read -r name; do
+        [[ -n $name ]] && bootable[$name]=1
+    done < <(installed_kernels)
     for pair in "${RENAMED_KERNELS[@]}"; do
         old=${pair%%:*} new=${pair#*:}
         # Half way, with the old package still in place, everything stays as it is.
-        pkg_installed "$old" && continue
-        pkg_installed "$new" || continue
-        # shellcheck disable=SC2046
-        is_one_of "$new" $(installed_kernels) || continue
+        [[ -n ${installed[$old]:-} ]] && continue
+        [[ -n ${installed[$new]:-} ]] || continue
+        [[ -n ${bootable[$new]:-} ]] || continue
         # On a Limine system nothing moves before the new package has its entry, so no
         # setting names an entry the menu lacks and the kernel never drops off it.
         if find_esp && [[ -f $ESP/limine.conf ]] && ! menu_has_entry "$ESP/limine.conf" "$new" ""; then
@@ -565,17 +451,6 @@ migrate_renamed_kernels() {
         migrate_other_loaders "$old" "$new" || rc=1
     done
     return "$rc"
-}
-
-# The name limine-entry-tool gives a kernel's boot image in EFI/Linux: the prefix
-# (CUSTOM_UKI_NAME, or the machine ID) and the kernel's name, unless the name already
-# starts with the prefix, as mainstream and mainstream-performance do.
-uki_file_name() {  # $1 = prefix, $2 = kernel entry name
-    if [[ $2 == "$1"* ]]; then
-        printf '%s.efi' "$2"
-    else
-        printf '%s_%s.efi' "$1" "$2"
-    fi
 }
 
 # Whether $2 is kernel $1's name in a boot file's name: alone or with -fallback after
@@ -638,7 +513,7 @@ migrate_last_entry() {  # $1 = old name, $2 = new name
 # A preset for a package that is gone fails mkinitcpio -P as a whole. Its file names
 # follow the package's name, and the kernel copy it names is made if missing.
 migrate_preset() {  # $1 = old name, $2 = new name
-    local dir="$ROOT/etc/mkinitcpio.d" from to tmp kver rel d
+    local dir="$ROOT/etc/mkinitcpio.d" from to tmp kver rel d base
     from="$dir/$1.preset"
     to="$dir/$2.preset"
     [[ -f $from && ! -L $from ]] || return 0
@@ -658,11 +533,11 @@ migrate_preset() {  # $1 = old name, $2 = new name
     printf '%s is now %s\n' "${from#"$ROOT"}" "${to#"$ROOT"}"
     kver=$(sed -nE "s/^[[:space:]]*ALL_kver=[\"']?([^\"']*)[\"']?[[:space:]]*$/\\1/p" "$to" | tail -n1)
     [[ $kver == /boot/* && ! -e $ROOT$kver ]] || return 0
-    for d in "$MODULES_DIR"/*/; do
-        [[ -f "${d}vmlinuz" && -r "${d}pkgbase" && $(<"${d}pkgbase") == "$2" ]] && rel=$d
-    done
+    while IFS=$'\t' read -r d base; do
+        [[ $base == "$2" ]] && rel=$d
+    done < <(kernel_trees)
     [[ -n ${rel:-} ]] || return 0
-    if ! cp -- "${rel}vmlinuz" "$ROOT$kver"; then
+    if ! cp -- "$rel/vmlinuz" "$ROOT$kver"; then
         log "migrate: could not copy the $2 kernel to $kver"
         return 1
     fi
@@ -844,14 +719,18 @@ migrate_other_loaders() {  # $1 = old name, $2 = new name
 
 # ── Subcommands ──────────────────────────────────────────────────────────────
 
+# Refuses a kernel this helper does not handle.
+want_kernel() {  # $1 = kernel by today's name, $2 = what was asked of it
+    is_one_of "$1" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" || \
+        die 2 "not a kernel that can be $2 here"
+}
+
 cmd_install() {
     (( $# == 1 )) || die 2 "usage: install <kernel>"
     local kernel pkg
     kernel=$(kernel_name "$1")
-    is_one_of "$kernel" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" || \
-        die 2 "not a kernel that can be installed here"
+    want_kernel "$kernel" installed
 
-    require_installed_system
     require_limine_tools
     if is_one_of "$kernel" "$PERFORMANCE_KERNEL" "$EAC_KERNEL" && ! cpu_runs_performance_kernel; then
         die 5 "this processor cannot run $kernel, which needs AVX2 and the rest of x86-64-v3"
@@ -885,10 +764,8 @@ cmd_remove() {
     local kernel pkg other others=0 was_next=0 parent="" fallback
     local -a pkgs
     kernel=$(kernel_name "$1")
-    is_one_of "$kernel" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" || \
-        die 2 "not a kernel that can be removed here"
+    want_kernel "$kernel" removed
 
-    require_installed_system
     require_limine_tools
     pkg=$(installed_package "$kernel") || die 8 "$kernel is not installed"
     [[ $(kernel_name "$(running_kernel)") != "$kernel" ]] || \
@@ -943,9 +820,9 @@ cmd_next() {
     (( $# == 1 )) || die 2 "usage: next <kernel>"
     local kernel pkg="" target other have_module=0
     kernel=$(kernel_name "$1")
-    is_one_of "$kernel" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" || \
-        die 2 "not a kernel that can be chosen here"
+    want_kernel "$kernel" chosen
 
+    # Also here: the update calls this function itself, past main.
     require_installed_system
     # Its boot menu entry is named after the package as installed.
     pkg=$(installed_package "$kernel") && is_one_of "$pkg" $(installed_kernels) || \
@@ -991,7 +868,7 @@ cmd_migrate() {
         return 0
     fi
     detect_root_info
-    [[ $ROOT_FSTYPE == overlay || $ROOT_SUBVOL =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]] && return 0
+    [[ $ROOT_FSTYPE == overlay ]] || on_snapshot && return 0
     if ! try_lock 9 "$LOCK_FILE" || ! try_lock 8 "$SECURITY_LOCK" || ! try_lock 7 "$UPDATE_LOCK"; then
         log "migrate: another change or an update is running, so this run is left to it"
         return 0
@@ -1005,20 +882,22 @@ cmd_migrate() {
     return 0
 }
 
-try_lock() {  # $1 = file descriptor, $2 = lock file; fails when it is held
-    { eval "exec $1>>\"\$2\""; } 2>/dev/null || return 1
+# Returns 1 when the lock is held and 2 when its file cannot be opened.
+try_lock() {  # $1 = file descriptor, $2 = lock file
+    # In braces: a redirection on a bare exec stays for the rest of the run, and every
+    # reason printed after it would be lost.
+    { eval "exec $1>>\"\$2\""; } 2>/dev/null || return 2
     flock -n "$1" || return 1
+    # Held by this shell alone: a child that outlives it must not keep the lock.
     { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec "$1"; } 2>/dev/null || true
 }
 
 take_lock() {  # $1 = file descriptor, $2 = lock file, $3 = what holds it
-    local fd=$1 file=$2
-    # In braces: a redirection on a bare exec stays for the rest of the run, and every
-    # reason printed after it would be lost.
-    { eval "exec $fd>>\"\$file\""; } 2>/dev/null || die 1 "could not open lock file $file"
-    flock -n "$fd" || die 10 "$3 is still running; try again when it has finished"
-    # Held by this shell alone: a child that outlives it must not keep the lock.
-    { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec "$fd"; } 2>/dev/null || true
+    try_lock "$1" "$2"
+    case $? in
+        1) die 10 "$3 is still running; try again when it has finished" ;;
+        2) die 1 "could not open lock file $2" ;;
+    esac
 }
 
 main() {

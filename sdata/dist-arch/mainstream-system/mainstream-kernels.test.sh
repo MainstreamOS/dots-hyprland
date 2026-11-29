@@ -138,6 +138,14 @@ check "PKGBUILD installs the helper where the policy names it" \
     grep -q 'install -Dm755 "$srcdir/mainstream-kernels" *"$pkgdir/usr/lib/mainstream/mainstream-kernels"' "$PKGBUILD_FILE"
 check "PKGBUILD installs the policy among the polkit actions" \
     grep -q '"$pkgdir/usr/share/polkit-1/actions/org.mainstreamos.kernels.policy"' "$PKGBUILD_FILE"
+check "bash -n helper-common.sh" bash -n "$SCRIPT_DIR/helper-common.sh"
+check "PKGBUILD lists the shared helper code" grep -qx '  helper-common.sh' "$PKGBUILD_FILE"
+check "PKGBUILD installs it beside the helpers that source it" \
+    grep -q 'install -Dm644 "$srcdir/helper-common.sh" *"$pkgdir/usr/lib/mainstream/helper-common.sh"' "$PKGBUILD_FILE"
+# The update sources a helper from its clone and from /usr/lib/mainstream, and a test
+# may run it from its own directory: each finds the code beside itself.
+check "the helper runs from its own directory by a bare name" \
+    bash -c 'cd "$1" && MAINSTREAM_KERNELS_TEST_ROOT=/nonexistent bash mainstream-kernels bogus 2>&1 | grep -q "^mainstream-kernels: usage:"' _ "$SCRIPT_DIR"
 
 # Every field the probe may print and what each may hold. A field that is missing, or
 # one that is not listed here, fails.

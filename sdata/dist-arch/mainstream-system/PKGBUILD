@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=43
+pkgrel=44
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -85,6 +85,7 @@ source=(
   paccache-uninstalled.conf
   mainstream-hardware-quirks
   system-security
+  helper-common.sh
   org.mainstreamos.system-security.policy
   mainstream-kernels
   org.mainstreamos.kernels.policy
@@ -106,7 +107,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -203,6 +204,7 @@ package() {
       "$pkgdir/usr/lib/systemd/system/paccache.service.d/50-mainstream-uninstalled.conf"
 
   install -Dm755 "$srcdir/system-security"               "$pkgdir/usr/lib/mainstream/system-security"
+  install -Dm644 "$srcdir/helper-common.sh"              "$pkgdir/usr/lib/mainstream/helper-common.sh"
   install -Dm755 "$srcdir/limine-signed-copies"          "$pkgdir/usr/lib/mainstream/limine-signed-copies"
   ln -s /usr/lib/mainstream/limine-signed-copies "$pkgdir/etc/boot/hooks/post.d/95-mainstream-limine-copies"
   install -Dm755 "$srcdir/efi-old-partition-hook"        "$pkgdir/etc/boot/hooks/post.d/96-mainstream-efi-old"

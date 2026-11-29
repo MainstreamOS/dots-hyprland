@@ -11,6 +11,12 @@
 #                                    startup by mainstream-secure-boot-restore.service)
 #   sb-after-restore                (run by limine-restore-auto inside the snapshot
 #                                    session once a snapshot has been restored)
+#   ac-setup                        the anti-cheat start, set up or brought up to date
+#   ac-start                        restart into the anti-cheat start once
+#   ac-remove
+#   ac-refresh                      (run by the boot tools' hook after a rebuild, and
+#                                    by the pacman hook when the anti-cheat start's
+#                                    systemd-boot changes)
 #
 # No subcommand takes an argument or a secret.
 #
@@ -42,6 +48,17 @@ fi
 
 ROOT_MOUNT="${ROOT:-/}"
 
+HELPER_NAME=system-security
+# Found beside this file, wherever it runs from.
+_here=${BASH_SOURCE[0]}
+[[ $_here == */* ]] || _here=./$_here
+# shellcheck source=helper-common.sh
+source "${_here%/*}/helper-common.sh" || {
+    printf '%s: helper-common.sh is missing beside it\n' "$HELPER_NAME" >&2
+    return 1 2>/dev/null || exit 1
+}
+unset _here
+
 LIMINE_DEFAULT="$ROOT/etc/default/limine"
 FSTAB="$ROOT/etc/fstab"
 STATE_DIR="$ROOT/var/lib/mainstream"
@@ -51,6 +68,7 @@ LOG="$LOG_DIR/system-security.log"
 LOCK_DIR="$ROOT/run/lock"
 LOCK_FILE="$LOCK_DIR/mainstream-system-security.lock"
 EFIVARS_DIR="$ROOT/sys/firmware/efi/efivars"
+SETUP_MODE_VAR="$EFIVARS_DIR/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 PROC_MOUNTS="$ROOT/proc/mounts"
 SBCTL_DIR="$ROOT/var/lib/sbctl"
 SBCTL_DB_KEY="$SBCTL_DIR/keys/db/db.key"
@@ -104,30 +122,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log() {
-    local msg=$*
-    [[ -L $LOG ]] && return 0
-    [[ -d $LOG_DIR ]] || mkdir -p -m 755 -- "$LOG_DIR" 2>/dev/null || return 0
-    printf '%s %s\n' "$(date '+%F %T')" "${msg//[[:cntrl:]]/?}" >>"$LOG" 2>/dev/null || true
-}
-
-die() {  # $1 = exit code, $2... = message
-    local code=$1 msg
-    shift
-    msg=$*
-    log "failed ($code): $msg"
-    printf 'system-security: %s\n' "${msg//[[:cntrl:]]/?}" >&2
-    exit "$code"
-}
-
-refuse_symlinks() {
-    local p
-    for p in "$@"; do
-        [[ -L $p ]] && die 1 "refusing to work through symlink $p"
-    done
-    return 0
-}
-
 # Called with its content on stdin from a process substitution, never at the end of a
 # pipe: there it would run in a subshell and a failed write would not stop the helper.
 atomic_write() {  # $1 = target path, $2 = mode
@@ -158,80 +152,8 @@ read_efivar_flag() {
     [[ $val == "1" ]]
 }
 
-# A snapshot started from the boot menu runs on the read-only snapshot itself or on an
-# overlay above it; nothing changed there lasts, while the firmware and the EFI partition
-# keep the change.
-require_installed_system() {
-    detect_root_info
-    if [[ $ROOT_FSTYPE == overlay || $ROOT_SUBVOL =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]]; then
-        die 3 "started from a snapshot; restart into the installed system first"
-    fi
-}
-
-require_limine_tools() {
-    local tool
-    for tool in limine-update limine-mkinitcpio limine-enroll-config; do
-        command -v "$tool" >/dev/null 2>&1 || \
-            die 3 "this system does not use Mainstream's Limine boot tools ($tool is missing)"
-    done
-}
-
-detect_root_info() {
-    local src="" fstype="" fsuuid=""
-    read -r src fstype fsuuid < <(findmnt -n -o SOURCE,FSTYPE,UUID "$ROOT_MOUNT" 2>/dev/null | head -n1) || true
-    ROOT_DEV="${src%%\[*}"
-    ROOT_SUBVOL=""
-    if [[ $src == *\[*\] ]]; then
-        ROOT_SUBVOL=${src#*\[}
-        ROOT_SUBVOL=${ROOT_SUBVOL%\]}
-    fi
-    ROOT_FSTYPE="$fstype"
-    ROOT_FS_UUID="$fsuuid"
-}
-
-limine_setting() {
-    local key=$1 f line val=""
-    for f in "$ROOT"/usr/share/limine-entry-tool.d/*.conf \
-             "$ROOT/etc/limine-entry-tool.conf" \
-             "$ROOT"/etc/limine-entry-tool.d/*.conf \
-             "$LIMINE_DEFAULT"; do
-        [[ -f $f ]] || continue
-        while IFS= read -r line || [[ -n $line ]]; do
-            [[ $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
-            [[ ${BASH_REMATCH[1]} == "$key" ]] || continue
-            val=${BASH_REMATCH[2]}
-            val=${val%\"}
-            val=${val#\"}
-        done <"$f"
-    done
-    printf '%s' "$val"
-}
-
-find_esp() {
-    ESP=""
-    local p cfg
-    cfg=$(limine_setting ESP_PATH)
-    if [[ -n ${cfg// /} ]]; then
-        if [[ -d "$ROOT$cfg" ]]; then
-            ESP="$ROOT$cfg"
-            return 0
-        fi
-    fi
-    for p in /boot/efi /efi /boot /limine; do
-        [[ -d "$ROOT$p" ]] || continue
-        if [[ -z $ROOT ]]; then
-            if [[ $(findmnt -no FSTYPE -M "$p" 2>/dev/null | head -n1) == vfat ]]; then
-                ESP="$p"
-                return 0
-            fi
-        else
-            if [[ -d "$ROOT$p/EFI" || -f "$ROOT$p/limine.conf" ]]; then
-                ESP="$ROOT$p"
-                return 0
-            fi
-        fi
-    done
-    return 1
+require_uefi() {  # $1 = the reason, when another than Secure Boot's
+    [[ -d $EFIVARS_DIR ]] || die 3 "${1:-Secure Boot requires UEFI firmware (system is in legacy BIOS mode)}"
 }
 
 has_sbctl() {
@@ -437,14 +359,11 @@ mark_keys_kept() {
 # The release of the installed anti-cheat kernel, or nothing.
 ac_kernel_release() {
     local d base
-    for d in "$MODULES_DIR"/*/; do
-        [[ -f "${d}vmlinuz" && -r "${d}pkgbase" ]] || continue
-        IFS= read -r base <"${d}pkgbase" || true
+    while IFS=$'\t' read -r d base; do
         [[ $base == "$AC_KERNEL" ]] || continue
-        d=${d%/}
         printf '%s' "${d##*/}"
         return 0
-    done
+    done < <(kernel_trees)
     return 1
 }
 
@@ -611,13 +530,7 @@ cmd_status_sync() {
         --argjson antiCheatReady "$ac_ready" \
         --argjson antiCheatCaEnrolled "$ac_ca" \
         --arg lastSynced "$synced_at" \
-        '{
-            sbctlKeysExist: $sbctlKeysExist,
-            sbctlVerified: $sbctlVerified,
-            antiCheatReady: $antiCheatReady,
-            antiCheatCaEnrolled: $antiCheatCaEnrolled,
-            lastSynced: $lastSynced
-        }') || die 1 "could not build the security state"
+        '$ARGS.named') || die 1 "could not build the security state"
     atomic_write "$STATE_FILE" 644 <<<"$state"
 
     log "status-sync: sbctlKeys=$sb_keys sbctlVerified=$sb_verified"
@@ -627,8 +540,8 @@ cmd_sb_enable() {
     (( $# == 0 )) || die 2 "usage: sb-enable"
     refuse_symlinks "$LIMINE_DEFAULT" "$STATE_FILE" "$LOG"
 
-    [[ -d $EFIVARS_DIR ]] || die 3 "Secure Boot requires UEFI firmware (system is in legacy BIOS mode)"
-    read_efivar_flag "$EFIVARS_DIR/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c" || \
+    require_uefi
+    read_efivar_flag "$SETUP_MODE_VAR" || \
         die 3 "UEFI is not in Setup Mode; reboot to UEFI firmware setup and clear Secure Boot keys first"
     require_installed_system
     require_limine_tools
@@ -657,19 +570,19 @@ cmd_sb_enable() {
     # Last, once every file the firmware will check is signed: keys enrolled over
     # unsigned files would leave a system that the firmware refuses to start.
     log "sb-enable: enrolling Secure Boot keys"
-    local vendor
+    local vendor enrolled=0
     vendor=$(cat "$ROOT/sys/class/dmi/id/board_vendor" 2>/dev/null || true)
     # ASUS and Gigabyte boards can end up with duplicate keys and a Secure Boot
     # Violation when their built-in keys are enrolled too (CachyOS's eac-setup).
     if [[ ${vendor,,} =~ asus|gigabyte ]]; then
         log "sb-enable: ${vendor} board, so its built-in keys are left out"
-        sbctl enroll-keys --microsoft >>"$LOG" 2>&1 || \
-            die 1 "sbctl failed to enroll Secure Boot keys into firmware"
-    elif ! sbctl enroll-keys --microsoft --firmware-builtin >>"$LOG" 2>&1; then
+    elif sbctl enroll-keys --microsoft --firmware-builtin >>"$LOG" 2>&1; then
+        enrolled=1
+    else
         log "sb-enable: --firmware-builtin enrollment failed; falling back to --microsoft"
-        sbctl enroll-keys --microsoft >>"$LOG" 2>&1 || \
-            die 1 "sbctl failed to enroll Secure Boot keys into firmware"
     fi
+    (( enrolled )) || sbctl enroll-keys --microsoft >>"$LOG" 2>&1 || \
+        die 1 "sbctl failed to enroll Secure Boot keys into firmware"
 
     mark_keys_kept
     cmd_status_sync
@@ -683,7 +596,7 @@ cmd_sb_restore() {
     (( $# == 0 )) || die 2 "usage: sb-restore"
     refuse_symlinks "$LIMINE_DEFAULT" "$FSTAB" "$STATE_FILE" "$LOG"
 
-    [[ -d $EFIVARS_DIR ]] || die 3 "Secure Boot requires UEFI firmware (system is in legacy BIOS mode)"
+    require_uefi
     require_installed_system
     require_limine_tools
     has_sbctl || die 3 "sbctl is not installed"
@@ -786,10 +699,9 @@ cmd_sb_after_restore() {
         log "sb-after-restore: signing was never set up on this machine; nothing to do"
         return 0
     fi
-    [[ -d $EFIVARS_DIR ]] || die 3 "Secure Boot requires UEFI firmware (system is in legacy BIOS mode)"
+    require_uefi
     detect_root_info
-    [[ $ROOT_SUBVOL =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]] || \
-        die 3 "not started from a snapshot; nothing was restored"
+    on_snapshot || die 3 "not started from a snapshot; nothing was restored"
     find_esp || die 1 "could not find the EFI partition"
 
     if carry_signing_into_restored_root; then
@@ -822,10 +734,10 @@ cmd_ac_setup() {
     (( $# == 0 )) || die 2 "usage: ac-setup"
     refuse_symlinks "$STATE_FILE" "$LOG"
 
-    [[ -d $EFIVARS_DIR ]] || die 3 "the anti-cheat start requires UEFI firmware"
+    require_uefi "the anti-cheat start requires UEFI firmware"
     require_installed_system
     has_sbctl && sbctl_has_keys || die 3 "set up Secure Boot first"
-    read_efivar_flag "$EFIVARS_DIR/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c" && \
+    read_efivar_flag "$SETUP_MODE_VAR" && \
         die 3 "the firmware is in Setup Mode; enroll the Secure Boot keys first"
     ac_kernel_release >/dev/null || die 3 "install the anti-cheat kernel first"
     find_esp || die 1 "could not find the EFI partition"
@@ -931,10 +843,7 @@ main() {
     mkdir -p -m 755 -- "$LOG_DIR" "$LOCK_DIR" 2>/dev/null || true
     log "invoked: $verb (uid=${PKEXEC_UID:-$EUID})"
 
-    for v in "${VERBS[@]}"; do
-        [[ $v == "$verb" ]] && known=1
-    done
-    (( known )) || die 2 "usage: system-security $(IFS='|'; printf '%s' "${VERBS[*]}")"
+    is_one_of "$verb" "${VERBS[@]}" || die 2 "usage: system-security $(IFS='|'; printf '%s' "${VERBS[*]}")"
 
     # In braces: a redirection on a bare exec stays for the rest of the run, and every
     # reason printed after it would be lost. ac-refresh runs from the boot tools' hook,
