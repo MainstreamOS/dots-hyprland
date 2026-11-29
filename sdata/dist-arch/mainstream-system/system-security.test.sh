@@ -1291,6 +1291,8 @@ check "ac-refresh after the kernel is removed succeeds" run_helper ac-refresh
 refute "and takes the start off the EFI partition" test -e "$AC_ON_ESP"
 check "with its entry, its loader.conf and its firmware entry" \
     test ! -e "$AC_ENTRY_FILE" -a ! -e "$ESP_T/loader/loader.conf" -a ! -s "$T_STATE/efi_entries"
+assert_jq "$(<"$STATE_JSON")" '.antiCheatReady == false and .antiCheatCaEnrolled == true' \
+    "and the state records the start as gone, so Settings stops offering it"
 : >"$T_STATE/calls.log"
 check "ac-refresh where nothing is set up does nothing" run_helper ac-refresh
 check "not even a build" test ! -s "$T_STATE/calls.log"

@@ -837,6 +837,7 @@ cmd_ac_refresh() {
     if [[ $(pacman -Qq -- "$AC_KERNEL" 2>/dev/null) != "$AC_KERNEL" ]]; then
         log "ac-refresh: the anti-cheat kernel is gone, so its start is removed"
         ac_remove_files || die 1 "the anti-cheat start could not be removed"
+        cmd_status_sync
         return 0
     fi
     ac_kernel_release >/dev/null || return 0
