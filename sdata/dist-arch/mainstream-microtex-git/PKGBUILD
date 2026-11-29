@@ -3,7 +3,7 @@ groups=(mainstream)
 pkgname=mainstream-microtex-git
 _pkgname=MicroTeX
 pkgver=r494.0e3707f
-pkgrel=5
+pkgrel=6
 pkgdesc='MicroTeX for Mainstream OS dotfiles.'
 provides=('illogical-impulse-microtex-git')
 replaces=('illogical-impulse-microtex-git')
@@ -22,17 +22,16 @@ depends=(
   glibc
   gtkmm3
   libgtkmm-3.0.so
-  gtksourceviewmm
   'tinyxml2>=11'
   'tinyxml2<12'
 )
 makedepends=("git" "cmake")
-source=("git+${url}.git")
-sha256sums=("SKIP")
+source=("git+${url}.git" "no-gtksourceviewmm.patch")
+sha256sums=("SKIP" "7b7acb1ad6fbdf048ca44f4a2570df2d0051f3d0eef13fc0e9659804811a34b6")
 
 prepare() {
   cd $_pkgname
-  sed -i 's/gtksourceviewmm-3.0/gtksourceviewmm-4.0/' CMakeLists.txt
+  patch -Np1 -i "$srcdir/no-gtksourceviewmm.patch"
 }
 
 build() {
