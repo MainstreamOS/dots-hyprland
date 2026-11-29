@@ -368,7 +368,8 @@ entry_is_installed_kernel() {
 
 # Whether the recorded entry sits directly in this system's top-level entry, so another
 # system's kernel on a shared EFI partition is never taken for one of ours. Without a
-# menu to read there is nothing to tell them apart by.
+# menu to read there is nothing to tell them apart by. Limine starts the first entry
+# a remembered path names, so a title another entry above carries is not ours.
 entry_in_own_block() {
     local parent=${ENTRY%/*} title esc
     find_esp && [[ -f $ESP/limine.conf ]] || return 0
@@ -382,7 +383,8 @@ entry_in_own_block() {
 }
 
 # The titles of this system's top-level entries, by menu_has_entry's rule, except that
-# with no machine ID only the entry named after TARGET_OS_NAME is this system's.
+# with no machine ID only the entry named after TARGET_OS_NAME is this system's. A title
+# counts only where its first top-level entry is this system's.
 own_menu_titles() {  # $1 = limine.conf
     local machine
     machine=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || machine=""
@@ -390,7 +392,8 @@ own_menu_titles() {  # $1 = limine.conf
     MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk '
         BEGIN { id = ENVIRON["MENU_ID"]; os = ENVIRON["MENU_OS"] }
         function done() {
-            if (open && (mine || (!other && (os == "" || title == os)))) print title
+            if (open && !(title in seen) && (mine || (!other && (os == "" || title == os)))) print title
+            if (open) seen[title] = 1
             open = 0; mine = 0; other = 0
         }
         /^\/[^\/]/ {
@@ -628,6 +631,7 @@ migrate_last_entry() {  # $1 = old name, $2 = new name
     [[ $ENTRY != */Snapshots/* ]] || return 0
     name=${ENTRY##*/}
     names_kernel "$1" "$name" || return 0
+    entry_in_own_block || return 0
     if ! write_last_entry "${ENTRY%/*}/$2${name#"$1"}"; then
         log "migrate: could not point the firmware's boot record at $2"
         return 1

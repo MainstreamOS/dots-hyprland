@@ -1792,6 +1792,17 @@ printf '/+A/B\n    comment: machine-id=%s\n    //linux\n' "$ESP_UUID" >"$T_CONF"
 write_entry_var "$T_VAR" 'A\/B/linux'
 check "next takes this system's entry with a slash in its title as the menu writes it" run_helper next "$PLAIN"
 check "and keeps that escaped parent" entry_var_is "$T_VAR" "A\\/B/$PLAIN"
+# Limine starts the first top-level entry a remembered path names, so the same title
+# is this system's only where its first entry is.
+printf '/+Mainstream OS\\\\\n    comment: machine-id=%s\n    //linux\n/+Mainstream OS\\\\\n    comment: machine-id=%s\n    //linux\n' \
+    ffffffffffffffffffffffffffffffff "$ESP_UUID" >"$T_CONF"
+write_entry_var "$T_VAR" "$MENU_PARENT/linux"
+expect_rc 9 "next refuses a title whose first entry is another system's" run_helper next "$PLAIN"
+check "that record is unchanged" entry_var_is "$T_VAR" "$MENU_PARENT/linux"
+printf '/+Mainstream OS\\\\\n    comment: machine-id=%s\n    //linux\n/+Mainstream OS\\\\\n    comment: machine-id=%s\n    //linux\n' \
+    "$ESP_UUID" ffffffffffffffffffffffffffffffff >"$T_CONF"
+check "next succeeds where this system's entry comes first under the shared title" run_helper next "$PLAIN"
+check "and writes that entry" entry_var_is "$T_VAR" "$MENU_PARENT/$PLAIN"
 rm -f "$T_ROOT/etc/machine-id"
 # remove leaves another system's record alone too.
 printf '/+Mainstream OS\\\\\n    //linux\n    //%s\n/Arch Linux\n    //%s\n' "$PLAIN" "$PLAIN" >"$T_CONF"
@@ -2188,6 +2199,14 @@ m_swap_plain hooks
 write_entry_var "$T_VAR" "$MENU_PARENT/$OLD_PLAIN-fallback"
 migrate >/dev/null
 check "a record of the old fallback entry names today's fallback entry" entry_var_is "$T_VAR" "$MENU_PARENT/$PLAIN-fallback"
+# Another system's record of an entry named like the old kernel stays.
+m_old_system
+m_swap_plain hooks
+write_entry_var "$T_VAR" "Windows/$OLD_PLAIN"
+out=$(migrate) && rc=0 || rc=$?
+assert_eq "$rc" "0" "a system whose boot record names another system's entry migrates"
+check "and leaves that record alone" entry_var_is "$T_VAR" "Windows/$OLD_PLAIN"
+refute "and says nothing about it" grep -q "boot record" <<<"$out"
 
 # Today's package has no entry yet: nothing moves, so no setting names a missing entry
 # and the kernel keeps the entry it has.
