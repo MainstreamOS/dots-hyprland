@@ -628,35 +628,66 @@ saved_build() {
         || printf 'null\n'
 }
 
-write_cutover_state() {
-    local mp="$1" old="$2" new="$3" uuid="$4" loader="$5" action="${6:-finish}" dir tmp build
-    dir="$(dirname -- "$CUTOVER_STATE")"
-    mkdir -p "$dir"
-    build="$(saved_build)"
-    tmp="$(mktemp "$dir/efi-resize.XXXXXX")"
-    jq -nc --arg mount "$mp" --arg old "$old" --arg new "$new" --arg uuid "$uuid" --arg loader "$loader" --arg action "$action" \
-        --argjson build "$build" \
-        '{mount:$mount, old:$old, new:$new, uuid:$uuid, loader:$loader, action:$action, build:$build}' > "$tmp"
-    # Flushed before it takes its name, so a power cut never leaves an empty record behind.
-    sync -- "$tmp"
-    mv -f -- "$tmp" "$CUTOVER_STATE"
-    # Nothing can delete the verified replacement once the record might be durable.
+# Replaces the record $1 with the JSON $2. It is flushed before it takes its name, so a power cut
+# never leaves an empty record behind; the function named in $3 runs as soon as it has the name.
+write_state() {
+    local dir tmp
+    dir="$(dirname -- "$1")"
+    tmp="$(mktemp "$dir/efi-resize.XXXXXX")" || return 1
+    if printf '%s\n' "$2" > "$tmp" && sync -- "$tmp" && mv -f -- "$tmp" "$1"; then
+        [[ -z "${3:-}" ]] || "$3"
+        sync -f -- "$dir" && return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+# Fills the array named $1 with the fields the jq expressions $3 pick from the record $2, each as
+# `jq -r` prints it. Fails when the record cannot be read or one of the fields is null or false.
+read_state_fields() {
+    local -n _fields="$1"
+    local _i
+    mapfile -d '' -t _fields < <(jq --raw-output0 \
+        "[$3] | if any(.[]; . == null or . == false) then empty else (length | tostring), .[] end" \
+        "$2" 2>/dev/null || true)
+    [[ "${_fields[0]:-}" == "$(( ${#_fields[@]} - 1 ))" ]] || return 1
+    _fields=("${_fields[@]:1}")
+    # As a command substitution would, each field loses its trailing newlines.
+    for _i in "${!_fields[@]}"; do
+        _fields[_i]="${_fields[_i]%"${_fields[_i]##*[!$'\n']}"}"
+    done
+}
+
+valid_esp_mount() {
+    [[ "$1" == /boot || "$1" == /boot/efi || "$1" == /efi || ( -n "$MOUNT_OVERRIDE" && "$1" == "$MOUNT_OVERRIDE" ) ]]
+}
+
+# Nothing can delete the verified replacement once the record might be durable.
+keep_replacement() {
     ROLLBACK_DISK=""
     ROLLBACK_BTRFS_MNT=""
     ROLLBACK_BOOT_ENTRY=""
-    sync -f -- "$dir"
+}
+
+write_cutover_state() {
+    local mp="$1" old="$2" new="$3" uuid="$4" loader="$5" action="${6:-finish}" build json
+    mkdir -p "$(dirname -- "$CUTOVER_STATE")"
+    build="$(saved_build)"
+    json="$(jq -nc --arg mount "$mp" --arg old "$old" --arg new "$new" --arg uuid "$uuid" --arg loader "$loader" --arg action "$action" \
+        --argjson build "$build" \
+        '{mount:$mount, old:$old, new:$new, uuid:$uuid, loader:$loader, action:$action, build:$build}')"
+    write_state "$CUTOVER_STATE" "$json" keep_replacement
     # From here the build is a switch to finish, never something to undo.
     rm -f -- "$BUILD_STATE"
 }
 
 # Fills the caller's fields from the record.
 read_cutover_state() {
-    mp="$(jq -er '.mount' "$CUTOVER_STATE" 2>/dev/null)" && old="$(jq -er '.old' "$CUTOVER_STATE")" \
-        && guid="$(jq -er '.new' "$CUTOVER_STATE")" && uuid="$(jq -er '.uuid' "$CUTOVER_STATE")" \
-        && loader="$(jq -er '.loader' "$CUTOVER_STATE")" && action="$(jq -er '.action // "finish"' "$CUTOVER_STATE")" \
+    local -a f
+    read_state_fields f "$CUTOVER_STATE" '.mount, .old, .new, .uuid, .loader, (.action // "finish")' \
         || die_json "The EFI resize record cannot be read. Boot updates are paused."
-    [[ "$mp" == /boot || "$mp" == /boot/efi || "$mp" == /efi || ( -n "$MOUNT_OVERRIDE" && "$mp" == "$MOUNT_OVERRIDE" ) ]] \
-        || die_json "The EFI resize record has an invalid mount path."
+    mp="${f[0]}" old="${f[1]}" guid="${f[2]}" uuid="${f[3]}" loader="${f[4]}" action="${f[5]}"
+    valid_esp_mount "$mp" || die_json "The EFI resize record has an invalid mount path."
     [[ "$guid" =~ ^[[:xdigit:]-]+$ && "$old" =~ ^[[:xdigit:]-]+$ && "$uuid" =~ ^[[:xdigit:]-]+$ ]] \
         || die_json "The EFI resize record has an invalid partition identifier."
     [[ "$guid" != "$old" && ( "$action" == finish || "$action" == cancel ) ]] \
@@ -668,33 +699,26 @@ read_cutover_state() {
 # the switch needs; $6 counts the starts that came from another partition. The record is stamped
 # with the running start, which is the one that finished the switch or the one last counted.
 write_retire_state() {
-    local dir tmp boot build
-    dir="$(dirname -- "$RETIRE_STATE")"
+    local boot build json
     boot="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
     build="$(saved_build)"
-    tmp="$(mktemp "$dir/efi-resize.XXXXXX")" || return 1
-    if jq -nc --arg mount "$1" --arg old "$2" --arg new "$3" --arg uuid "$4" --arg loader "$5" \
-            --arg boot "$boot" --argjson misses "${6:-0}" --argjson build "$build" \
-            '{mount:$mount, old:$old, new:$new, uuid:$uuid, loader:$loader, boot_id:$boot, misses:$misses, build:$build}' > "$tmp" \
-        && sync -- "$tmp" && mv -f -- "$tmp" "$RETIRE_STATE" && sync -f -- "$dir"; then
-        return 0
-    fi
-    rm -f -- "$tmp"
-    return 1
+    json="$(jq -nc --arg mount "$1" --arg old "$2" --arg new "$3" --arg uuid "$4" --arg loader "$5" \
+        --arg boot "$boot" --argjson misses "${6:-0}" --argjson build "$build" \
+        '{mount:$mount, old:$old, new:$new, uuid:$uuid, loader:$loader, boot_id:$boot, misses:$misses, build:$build}')" \
+        || return 1
+    write_state "$RETIRE_STATE" "$json"
 }
 
 # Fills the caller's fields from the record of a waiting retirement. A record without the fields
 # an undo needs leaves them empty.
 read_retire_state() {
-    mp="$(jq -er '.mount' "$RETIRE_STATE" 2>/dev/null)" && old="$(jq -er '.old' "$RETIRE_STATE" 2>/dev/null)" \
-        && guid="$(jq -er '.new' "$RETIRE_STATE" 2>/dev/null)" || return 1
-    [[ "$mp" == /boot || "$mp" == /boot/efi || "$mp" == /efi || ( -n "$MOUNT_OVERRIDE" && "$mp" == "$MOUNT_OVERRIDE" ) ]] \
-        || return 1
+    local -a f
+    read_state_fields f "$RETIRE_STATE" \
+        '.mount, .old, .new, (.uuid // ""), (.loader // ""), (.boot_id // ""), (.misses // 0)' || return 1
+    mp="${f[0]}" old="${f[1]}" guid="${f[2]}"
+    valid_esp_mount "$mp" || return 1
     [[ "$guid" =~ ^[[:xdigit:]-]+$ && "$old" =~ ^[[:xdigit:]-]+$ && "${guid,,}" != "${old,,}" ]] || return 1
-    uuid="$(jq -r '.uuid // ""' "$RETIRE_STATE" 2>/dev/null || true)"
-    loader="$(jq -r '.loader // ""' "$RETIRE_STATE" 2>/dev/null || true)"
-    boot_id="$(jq -r '.boot_id // ""' "$RETIRE_STATE" 2>/dev/null || true)"
-    misses="$(jq -r '.misses // 0' "$RETIRE_STATE" 2>/dev/null || true)"
+    uuid="${f[3]}" loader="${f[4]}" boot_id="${f[5]}" misses="${f[6]}"
     [[ "$uuid" =~ ^[[:xdigit:]-]+$ && -n "$loader" ]] || uuid="" loader=""
     [[ "$misses" =~ ^[0-9]+$ ]] || misses=0
 }
@@ -822,14 +846,16 @@ hand_over_esp_id() {
 # logged.
 retire_old_esp() {
     local mp="$1" old="$2" dev="$3" guid="$4"
-    local old_dev o f name mid foreign=0 left="" entries num="" tries
+    local old_dev o f name mid foreign=0 left="" rc=0
     # A kernel whose name starts with the prefix keeps its name alone (mainstream.efi).
     local -a ours=(-iname 'mainstream_*.efi' -o -iname 'mainstream.efi' -o -iname 'mainstream-*.efi')
     emit_progress "retire" 96 "Retiring the old EFI partition..."
-    old_dev="$(blkid -t "PARTUUID=$old" -o device 2>/dev/null || true)"
-    if [[ ! -b "$old_dev" || "$old_dev" == "$dev" ]] || ! is_esp_partition "$old_dev" \
-        || findmnt -n -S "$old_dev" >/dev/null 2>&1; then
+    mount_old_esp "$old" "$dev" || rc=$?
+    if (( rc == 1 )); then
         log_note "The old EFI partition could not be identified or is mounted, so it was left as it is."
+        return 0
+    elif (( rc != 0 )); then
+        log_note "The old EFI partition ${old_dev} could not be mounted, so it was left as it is."
         return 0
     fi
     mid="$(tr -d '[:space:]' < /etc/machine-id 2>/dev/null || true)"
@@ -839,14 +865,6 @@ retire_old_esp() {
     else
         mid=""
     fi
-    mkdir -p /run/mainstream 2>/dev/null || true
-    o="$(mktemp -d /run/mainstream/old-esp.XXXXXX 2>/dev/null || true)"
-    if [[ -z "$o" ]] || ! mount -t vfat -o umask=0077 "$old_dev" "$o" 2>/dev/null; then
-        [[ -z "$o" ]] || rmdir "$o" 2>/dev/null || true
-        log_note "The old EFI partition ${old_dev} could not be mounted, so it was left as it is."
-        return 0
-    fi
-    TMP_ESP_MNT="$o"
 
     # Another system's boot images beside Mainstream's mean the loader and its menu are shared.
     for f in "$o"/*; do
@@ -869,13 +887,8 @@ retire_old_esp() {
         log_note "Another system keeps boot images on the old EFI partition ${old_dev}, so Mainstream's loader there was left in place."
     else
         if ! nvram_skipped; then
-            for (( tries = 0; tries < 4; tries++ )); do
-                entries="$(efibootmgr -v 2>/dev/null || true)"
-                num="$(boot_entry_for "$entries" "$old" '\EFI\limine\' || true)"
-                [[ -n "$num" ]] || break
-                efibootmgr -q -b "$num" -B >/dev/null 2>&1 || true
-            done
-            [[ -z "$num" ]] || log_note "The firmware kept a boot entry for the old EFI partition ${old_dev}."
+            delete_boot_entries "$old" '\EFI\limine\' \
+                || log_note "The firmware kept a boot entry for the old EFI partition ${old_dev}."
         fi
         # The fallback loader goes only when it is a copy of Mainstream's loader.
         for f in "$o"/EFI/limine/* /usr/share/limine/BOOTX64.EFI; do
@@ -913,12 +926,43 @@ retire_old_esp() {
     hand_over_esp_id "$mp" "$old_dev" "$dev" "$guid"
 }
 
+# Mounts the old partition, with partition id $1, in a folder of its own and sets the caller's
+# old_dev and o. Returns 1 when it is $2, is not an EFI partition or is mounted, and 2 when it
+# cannot be mounted.
+mount_old_esp() {
+    old_dev="$(blkid -t "PARTUUID=$1" -o device 2>/dev/null || true)"
+    if [[ ! -b "$old_dev" || "$old_dev" == "$2" ]] || ! is_esp_partition "$old_dev" \
+        || findmnt -n -S "$old_dev" >/dev/null 2>&1; then
+        return 1
+    fi
+    mkdir -p /run/mainstream 2>/dev/null || true
+    o="$(mktemp -d /run/mainstream/old-esp.XXXXXX 2>/dev/null || true)"
+    if [[ -z "$o" ]] || ! mount -t vfat -o umask=0077 "$old_dev" "$o" 2>/dev/null; then
+        [[ -z "$o" ]] || rmdir "$o" 2>/dev/null || true
+        return 2
+    fi
+    TMP_ESP_MNT="$o"
+}
+
+# Removes the firmware entries that start the loader $2 from partition id $1, trying four times.
+# Fails when one may be left.
+delete_boot_entries() {
+    local entries num tries
+    for (( tries = 0; tries < 4; tries++ )); do
+        entries="$(efibootmgr -v 2>/dev/null || true)"
+        num="$(boot_entry_for "$entries" "$1" "$2" || true)"
+        [[ -n "$num" ]] || return 0
+        efibootmgr -q -b "$num" -B >/dev/null 2>&1 || true
+    done
+    return 1
+}
+
 # While the old partition waits to be retired the firmware may still start it, and boot updates
 # only reach the one in use. This copies Mainstream's loaders, boot images and menu over to the old
 # one after such an update. Snapshot copies of boot images stay behind, as the old partition is the
 # small one. Runs from a boot hook, under the boot lock its caller holds, and never fails that caller.
 mirror_old_esp() {
-    local mp old guid uuid loader boot_id misses dev old_dev o mid problem=""
+    local mp old guid uuid loader boot_id misses dev old_dev o mid rc=0
     local -a ours=(--include='/EFI/' --include='/EFI/limine/' --include='/EFI/limine/**'
         --include='/EFI/Linux/' --include='/EFI/Linux/mainstream_*.efi'
         --include='/EFI/Linux/mainstream.efi' --include='/EFI/Linux/mainstream-*.efi')
@@ -926,21 +970,13 @@ mirror_old_esp() {
     exec 8>>"$RESIZE_LOCK" && flock -s -n 8 || return 0
     dev="$(blkid -t "PARTUUID=$guid" -o device 2>/dev/null || true)"
     [[ -b "$dev" && "$(esp_mount_source "$mp")" == "$dev" && -f "$mp/limine.conf" ]] || return 0
-    old_dev="$(blkid -t "PARTUUID=$old" -o device 2>/dev/null || true)"
-    mkdir -p /run/mainstream 2>/dev/null || true
-    if [[ ! -b "$old_dev" || "$old_dev" == "$dev" ]] || ! is_esp_partition "$old_dev" \
-        || findmnt -n -S "$old_dev" >/dev/null 2>&1; then
-        problem="could not be identified or is mounted"
-    elif ! o="$(mktemp -d /run/mainstream/old-esp.XXXXXX 2>/dev/null)" \
-        || ! mount -t vfat -o umask=0077 "$old_dev" "$o" 2>/dev/null; then
-        [[ -z "${o:-}" ]] || rmdir "$o" 2>/dev/null || true
-        problem="could not be mounted"
-    fi
-    if [[ -n "$problem" ]]; then
+    mount_old_esp "$old" "$dev" || rc=$?
+    if (( rc != 0 )); then
+        local problem="could not be mounted"
+        (( rc != 1 )) || problem="could not be identified or is mounted"
         mirror_note "The old EFI partition ${problem}, so its boot files were not updated. Until the next restart, start this computer only from the new EFI partition."
         return 0
     fi
-    TMP_ESP_MNT="$o"
     # Nothing of Mainstream's there means nothing that could be started out of step.
     if [[ -f "$o/limine.conf" && -d "$o/EFI/limine" ]]; then
         mid="$(tr -d '[:space:]' < /etc/machine-id 2>/dev/null || true)"
@@ -1070,7 +1106,7 @@ finish_cutover() {
 # the replacement's loader files before allowing boot updates.
 cancel_cutover() {
     local mp old guid uuid loader action old_dev old_uuid new_dev current rc entries num original_source named
-    local boot_id misses build tmp disk ours=0
+    local boot_id misses build disk ours=0
     if [[ -e "$CUTOVER_STATE" ]]; then
         read_cutover_state
     else
@@ -1146,10 +1182,7 @@ cancel_cutover() {
     build=null
     (( ! ours )) || build="$(saved_build)"
     if [[ "$build" != null ]]; then
-        tmp="$(mktemp "$(dirname -- "$BUILD_STATE")/efi-resize.XXXXXX")"
-        printf '%s\n' "$build" > "$tmp"
-        sync -- "$tmp"
-        mv -f -- "$tmp" "$BUILD_STATE"
+        write_state "$BUILD_STATE" "$build"
     else
         rm -f -- "$BUILD_STATE"
     fi
@@ -1325,7 +1358,7 @@ part_in_use() {
 # Records what is about to be built, before the first write to the disk, so a run that dies before
 # the switch is recorded can be undone later. $4 is the partition being shrunk, when there is one.
 write_build_state() {
-    local partn="$1" start="$2" size="$3" tail="${4:-}" disk_id tail_id="" tstart=0 tsize=0 dir tmp
+    local partn="$1" start="$2" size="$3" tail="${4:-}" disk_id tail_id="" tstart=0 tsize=0 json
     disk_id="$(awk '$1 == "label-id:" { print toupper($2); exit }' "$SFDISK_BACKUP")"
     [[ "$disk_id" =~ ^[[:xdigit:]-]+$ ]] \
         || die_json "The partition table on ${ESP_DISK} has no identifier; nothing was changed."
@@ -1336,17 +1369,13 @@ write_build_state() {
         tstart="$TAIL_START_SEC"
         tsize="$TAIL_SIZE_SEC"
     fi
-    dir="$(dirname -- "$BUILD_STATE")"
-    mkdir -p "$dir"
-    tmp="$(mktemp "$dir/efi-resize.XXXXXX")"
-    jq -nc --arg disk "$ESP_DISK" --arg disk_id "$disk_id" --argjson sector "$SECTOR_SIZE" \
+    mkdir -p "$(dirname -- "$BUILD_STATE")"
+    json="$(jq -nc --arg disk "$ESP_DISK" --arg disk_id "$disk_id" --argjson sector "$SECTOR_SIZE" \
         --argjson partn "$partn" --argjson start "$start" --argjson size "$size" \
         --arg tail "$tail_id" --argjson tail_start "$tstart" --argjson tail_size "$tsize" \
         '{disk:$disk, disk_id:$disk_id, sector:$sector, partn:$partn, start:$start, size:$size,
-          tail:$tail, tail_start:$tail_start, tail_size:$tail_size}' > "$tmp"
-    sync -- "$tmp"
-    mv -f -- "$tmp" "$BUILD_STATE"
-    sync -f -- "$dir"
+          tail:$tail, tail_start:$tail_start, tail_size:$tail_size}')"
+    write_state "$BUILD_STATE" "$json"
     BUILD_STATE_WRITTEN=1
 }
 
@@ -1374,16 +1403,15 @@ build_verdict() {
 # exactly where it was planned and nothing uses it; anything else is left for a check by hand.
 undo_interrupted_build() {
     local disk disk_id sector partn nstart nsize tail_id tstart tsize dump
-    local state="" new_node="" new_id="" tail_node="" mnt="" backup restored entries num tries stray
+    local state="" new_node="" new_id="" tail_node="" mnt="" backup restored stray
+    local -a f
     local manual="An EFI resize was interrupted and could not be undone automatically; nothing was changed. Check the partitions by hand, then remove ${BUILD_STATE}."
 
     [[ ! -e "$CUTOVER_STATE" ]] || return 0
-    disk="$(jq -er '.disk' "$BUILD_STATE" 2>/dev/null)" && disk_id="$(jq -er '.disk_id' "$BUILD_STATE")" \
-        && sector="$(jq -er '.sector' "$BUILD_STATE")" && partn="$(jq -er '.partn' "$BUILD_STATE")" \
-        && nstart="$(jq -er '.start' "$BUILD_STATE")" && nsize="$(jq -er '.size' "$BUILD_STATE")" \
-        && tail_id="$(jq -er '.tail' "$BUILD_STATE")" && tstart="$(jq -er '.tail_start' "$BUILD_STATE")" \
-        && tsize="$(jq -er '.tail_size' "$BUILD_STATE")" \
+    read_state_fields f "$BUILD_STATE" '.disk, .disk_id, .sector, .partn, .start, .size, .tail, .tail_start, .tail_size' \
         || die_json "$manual"
+    disk="${f[0]}" disk_id="${f[1]}" sector="${f[2]}" partn="${f[3]}" nstart="${f[4]}" nsize="${f[5]}"
+    tail_id="${f[6]}" tstart="${f[7]}" tsize="${f[8]}"
     [[ "$disk" == /dev/* && "$disk_id" =~ ^[[:xdigit:]-]+$ && "$sector" =~ ^[1-9][0-9]*$ \
         && "$partn" =~ ^[1-9][0-9]*$ && "$nstart" =~ ^[1-9][0-9]*$ && "$nsize" =~ ^[1-9][0-9]*$ \
         && "$tstart" =~ ^[0-9]+$ && "$tsize" =~ ^[0-9]+$ \
@@ -1426,14 +1454,7 @@ undo_interrupted_build() {
         fi
 
         emit_progress "undo" 3 "Removing the partition an interrupted EFI resize left behind..."
-        if ! nvram_skipped; then
-            for (( tries = 0; tries < 4; tries++ )); do
-                entries="$(efibootmgr -v 2>/dev/null || true)"
-                num="$(boot_entry_for "$entries" "$new_id" "" || true)"
-                [[ -n "$num" ]] || break
-                efibootmgr -q -b "$num" -B >/dev/null 2>&1 || true
-            done
-        fi
+        nvram_skipped || delete_boot_entries "$new_id" "" || true
         mkdir -p -m 0700 "$BACKUP_BASE"
         backup="$(mktemp "$BACKUP_BASE/sfdisk-backup.XXXXXX")"
         printf '%s\n' "$dump" > "$backup"
