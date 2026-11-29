@@ -163,6 +163,8 @@ ContentPage {
             if (exitCode === 0 || exitCode === 90) {
                 root.restoreNeedsSecureBootOff = (exitCode === 90);
                 root.restoreSuccess = true;
+            } else if (exitCode === 91) {
+                root.outputText += "\n" + Translation.tr("The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again.");
             } else {
                 root.outputText += "\n" + Translation.tr("Restore finished with exit code %1.").arg(exitCode);
             }

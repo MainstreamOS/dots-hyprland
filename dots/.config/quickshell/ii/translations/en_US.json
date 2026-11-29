@@ -3674,5 +3674,6 @@
   "Another package change is running, so the anti-cheat kernel's headers are removed at the next update": "Another package change is running, so the anti-cheat kernel's headers are removed at the next update",
   "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...": "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...",
   "The anti-cheat kernel's headers are removed": "The anti-cheat kernel's headers are removed",
-  "The anti-cheat kernel's headers stay, since another package needs them": "The anti-cheat kernel's headers stay, since another package needs them"
+  "The anti-cheat kernel's headers stay, since another package needs them": "The anti-cheat kernel's headers stay, since another package needs them",
+  "The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again.": "The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again."
 }
