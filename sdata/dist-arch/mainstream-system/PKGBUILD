@@ -83,6 +83,7 @@ source=(
   mainstream-file-sharing-keep.service
   50-mainstream-nvpcr.conf
   paccache-uninstalled.conf
+  hibernate-resume-supported.conf
   mainstream-hardware-quirks
   system-security
   helper-common.sh
@@ -107,7 +108,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -202,6 +203,8 @@ package() {
   done
   install -Dm644 "$srcdir/paccache-uninstalled.conf" \
       "$pkgdir/usr/lib/systemd/system/paccache.service.d/50-mainstream-uninstalled.conf"
+  install -Dm644 "$srcdir/hibernate-resume-supported.conf" \
+      "$pkgdir/usr/lib/systemd/system/systemd-hibernate-resume.service.d/50-mainstream-supported.conf"
 
   install -Dm755 "$srcdir/system-security"               "$pkgdir/usr/lib/mainstream/system-security"
   install -Dm644 "$srcdir/helper-common.sh"              "$pkgdir/usr/lib/mainstream/helper-common.sh"

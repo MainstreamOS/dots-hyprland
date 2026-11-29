@@ -140,6 +140,10 @@ check "PKGBUILD installs the policy among the polkit actions" \
     grep -q '"$pkgdir/usr/share/polkit-1/actions/org.mainstreamos.kernels.policy"' "$PKGBUILD_FILE"
 check "bash -n helper-common.sh" bash -n "$SCRIPT_DIR/helper-common.sh"
 check "PKGBUILD lists the shared helper code" grep -qx '  helper-common.sh' "$PKGBUILD_FILE"
+check "PKGBUILD installs the hibernation-resume drop-in" \
+    grep -q 'install -Dm644 "$srcdir/hibernate-resume-supported.conf" *\\$' "$PKGBUILD_FILE"
+check "the drop-in skips resume on a kernel without hibernation" \
+    grep -qx 'ConditionPathExists=/sys/power/resume' "$SCRIPT_DIR/hibernate-resume-supported.conf"
 check "PKGBUILD installs it beside the helpers that source it" \
     grep -q 'install -Dm644 "$srcdir/helper-common.sh" *"$pkgdir/usr/lib/mainstream/helper-common.sh"' "$PKGBUILD_FILE"
 # The update sources a helper from its clone and from /usr/lib/mainstream, and a test
