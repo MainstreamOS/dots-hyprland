@@ -34,14 +34,14 @@ ColumnLayout {
     spacing: 2
     enabled: root.available
 
-    Rectangle {
+    GroupedRowBackground {
+        index: 0
+        count: root.detailVisible ? 2 : 1
+        outerRadius: Appearance.rounding.normal
+        innerRadius: root.joinRadius
         Layout.fillWidth: true
         implicitHeight: mainColumn.implicitHeight + root.padding * 2
         color: Appearance.colors.colLayer1
-        topLeftRadius: Appearance.rounding.normal
-        topRightRadius: Appearance.rounding.normal
-        bottomLeftRadius: root.detailVisible ? root.joinRadius : Appearance.rounding.normal
-        bottomRightRadius: root.detailVisible ? root.joinRadius : Appearance.rounding.normal
 
         ColumnLayout {
             id: mainColumn
@@ -101,15 +101,15 @@ ColumnLayout {
         }
     }
 
-    Rectangle {
+    GroupedRowBackground {
+        index: 1
+        count: 2
+        outerRadius: Appearance.rounding.normal
+        innerRadius: root.joinRadius
         visible: root.detailVisible
         Layout.fillWidth: true
         implicitHeight: detailColumn.implicitHeight + root.padding * 2
         color: Appearance.colors.colLayer1
-        topLeftRadius: root.joinRadius
-        topRightRadius: root.joinRadius
-        bottomLeftRadius: Appearance.rounding.normal
-        bottomRightRadius: Appearance.rounding.normal
 
         ColumnLayout {
             id: detailColumn

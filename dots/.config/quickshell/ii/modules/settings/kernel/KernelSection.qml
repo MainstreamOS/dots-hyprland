@@ -16,31 +16,27 @@ ContentSection {
     // One confirmation is open at a time: "install:<kernel>" or "remove:<kernel>".
     property string openPanel: ""
 
-    // "shown" and "about" rather than "title" and "description", which the
-    // settings search would read as this section's own.
+    // "about" rather than "description", which the settings search would read
+    // as this section's own. SystemKernels.label() names each kernel.
     readonly property var cards: [
         {
             name: "linux",
             icon: "shield",
-            shown: Translation.tr("Standard"),
             about: Translation.tr("Arch's kernel, as Arch ships it.")
         },
         {
             name: "mainstream",
             icon: "developer_board",
-            shown: Translation.tr("Mainstream"),
             about: Translation.tr("Mainstream's build of the same kernel version. New installs start it by default.")
         },
         {
             name: "mainstream-performance",
             icon: "speed",
-            shown: Translation.tr("Mainstream Performance"),
             about: Translation.tr("Tuned for games and a responsive desktop.")
         },
         {
             name: "mainstream-performance-eac",
             icon: "sports_esports",
-            shown: Translation.tr("Mainstream Anti-Cheat"),
             about: Translation.tr("The performance kernel, locked down for anti-cheat games. It loads only drivers Mainstream signed, so drivers built on this computer do not load, and hibernation is off.")
         }
     ]
@@ -186,9 +182,13 @@ ContentSection {
                 return "";
             }
 
+            function busyWith(action) {
+                return SystemKernels.busyAction === action && SystemKernels.busyKernel === card.kernel;
+            }
+
             available: SystemKernels.loaded
             icon: card.modelData.icon
-            title: card.modelData.shown
+            title: SystemKernels.label(card.kernel)
             pillText: {
                 if (!SystemKernels.loaded)
                     return SystemKernels.pendingPill;
@@ -244,7 +244,7 @@ ContentSection {
 
             StyledText {
                 Layout.fillWidth: true
-                visible: SystemKernels.busyAction === "install" && SystemKernels.busyKernel === card.kernel
+                visible: card.busyWith("install")
                 wrapMode: Text.WordWrap
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
@@ -263,7 +263,7 @@ ContentSection {
                     materialIcon: "download"
                     caption: Translation.tr("Install")
                     busyCaption: Translation.tr("Installing…")
-                    busy: SystemKernels.busyAction === "install" && SystemKernels.busyKernel === card.kernel
+                    busy: card.busyWith("install")
                     enabled: SystemKernels.canChange && card.installBlocked.length === 0
                     onClicked: root.togglePanel("install:" + card.kernel)
                 }
@@ -274,7 +274,7 @@ ContentSection {
                     materialIcon: "restart_alt"
                     caption: Translation.tr("Use at next start")
                     busyCaption: Translation.tr("Saving…")
-                    busy: SystemKernels.busyAction === "next" && SystemKernels.busyKernel === card.kernel
+                    busy: card.busyWith("next")
                     enabled: SystemKernels.canChange && card.nextBlocked.length === 0
                     onClicked: SystemKernels.useNext(card.kernel)
                 }
@@ -284,7 +284,7 @@ ContentSection {
                     materialIcon: "delete"
                     caption: Translation.tr("Remove")
                     busyCaption: Translation.tr("Removing…")
-                    busy: SystemKernels.busyAction === "remove" && SystemKernels.busyKernel === card.kernel
+                    busy: card.busyWith("remove")
                     enabled: SystemKernels.canChange && card.removeBlocked.length === 0
                     onClicked: root.togglePanel("remove:" + card.kernel)
                 }
@@ -295,9 +295,9 @@ ContentSection {
                     visible: card.confirmingInstall
                     prompt: card.info.downloadBytes > 0
                         ? Translation.tr("Install the %1 kernel? The download is about %2 MB. It is added to the boot menu beside the kernels you have.")
-                            .arg(card.modelData.shown).arg(Math.max(1, Math.round(card.info.downloadBytes / 1048576)))
+                            .arg(SystemKernels.label(card.kernel)).arg(Math.max(1, Math.round(card.info.downloadBytes / 1048576)))
                         : Translation.tr("Install the %1 kernel? It is added to the boot menu beside the kernels you have.")
-                            .arg(card.modelData.shown)
+                            .arg(SystemKernels.label(card.kernel))
                     actionVariant: "primary"
                     actionIcon: "download"
                     actionText: Translation.tr("Install")
@@ -310,7 +310,7 @@ ContentSection {
                 },
                 ConfirmRow {
                     visible: card.confirmingRemove
-                    prompt: Translation.tr("Remove the %1 kernel? The other kernels stay installed.").arg(card.modelData.shown)
+                    prompt: Translation.tr("Remove the %1 kernel? The other kernels stay installed.").arg(SystemKernels.label(card.kernel))
                     actionIcon: "delete"
                     actionText: Translation.tr("Remove")
                     actionEnabled: SystemKernels.canChange && card.removeBlocked.length === 0
