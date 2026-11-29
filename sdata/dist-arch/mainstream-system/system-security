@@ -14,11 +14,11 @@
 #   ac-setup                        the anti-cheat start, set up or brought up to date
 #   ac-start                        restart into the anti-cheat start once
 #   ac-remove
-#   ac-refresh                      (run by the boot tools' hook after a rebuild, and
-#                                    by the pacman hook when the anti-cheat start's
-#                                    systemd-boot changes)
+#   ac-refresh [loader]             (run by the boot tools' hook after a rebuild, and
+#                                    with loader by the pacman hook when only the
+#                                    anti-cheat start's systemd-boot changed)
 #
-# No subcommand takes an argument or a secret.
+# No subcommand takes a secret, and only ac-refresh takes an argument.
 #
 # Exit codes:
 #   0  success
@@ -453,7 +453,7 @@ ac_write_files() {
     signed_by_mainstream_only "$AC_SDBOOT" || { log "ac: systemd-boot is not signed by Mainstream alone"; return 1; }
     options=$(ac_cmdline) || { log "ac: no root= in the system's kernel options"; return 1; }
     mkdir -p -m 755 -- "$dir" "$ESP/loader/entries" || return 1
-    cmp -s -- "$AC_SDBOOT" "$dir/systemd-bootx64.efi" || install -m 644 -- "$AC_SDBOOT" "$dir/systemd-bootx64.efi" || return 1
+    ac_copy_loader || return 1
     cmp -s -- "$MODULES_DIR/$rel/vmlinuz" "$dir/vmlinuz" || install -m 644 -- "$MODULES_DIR/$rel/vmlinuz" "$dir/vmlinuz" || return 1
     tmp="$dir/initramfs.img.new"
     if ! mkinitcpio --nopost -k "$rel" -g "$tmp" >>"$LOG" 2>&1; then
@@ -470,6 +470,18 @@ ac_write_files() {
         atomic_write "$ESP/loader/loader.conf" 644 < <(printf '%s\ndefault %s\ntimeout 0\neditor no\n' "$AC_LOADER_MARK" "$AC_ENTRY")
     fi
     sync -f "$dir" 2>/dev/null || true
+}
+
+ac_copy_loader() {
+    cmp -s -- "$AC_SDBOOT" "$ESP/$AC_DIR/systemd-bootx64.efi" || \
+        install -m 644 -- "$AC_SDBOOT" "$ESP/$AC_DIR/systemd-bootx64.efi"
+}
+
+# What a systemd-boot update changes in the start: its copy of systemd-boot alone.
+ac_write_loader() {
+    signed_by_mainstream_only "$AC_SDBOOT" || { log "ac: systemd-boot is not signed by Mainstream alone"; return 1; }
+    ac_copy_loader || return 1
+    sync -f "$ESP/$AC_DIR" 2>/dev/null || true
 }
 
 # sbctl signs every file in its list again on updates, so none of Mainstream's signed
@@ -812,9 +824,10 @@ cmd_ac_remove() {
 }
 
 # After every boot image rebuild and systemd-boot update: the copies follow the
-# installed kernel, and a kernel that is gone takes the start with it.
+# installed kernel, and a kernel that is gone takes the start with it. With loader, as
+# after a systemd-boot update alone, the initramfs stays as it is.
 cmd_ac_refresh() {
-    (( $# == 0 )) || die 2 "usage: ac-refresh"
+    (( $# == 0 )) || [[ $# == 1 && $1 == loader ]] || die 2 "usage: ac-refresh [loader]"
     find_esp || return 0
     [[ -d "$ESP/$AC_DIR" ]] || return 0
     ac_take_lock
@@ -827,12 +840,17 @@ cmd_ac_refresh() {
         return 0
     fi
     ac_kernel_release >/dev/null || return 0
+    if [[ ${1:-} == loader ]]; then
+        ac_write_loader || die 1 "the anti-cheat start's systemd-boot could not be brought up to date; see $LOG"
+        log "ac-refresh: systemd-boot brought up to date"
+        return 0
+    fi
     ac_write_files || die 1 "the anti-cheat start could not be brought up to date; see $LOG"
     log "ac-refresh: completed"
 }
 
 main() {
-    local verb=${1:-} v known=0
+    local verb=${1:-}
     (( $# )) && shift
 
     if [[ -z $ROOT && $EUID -ne 0 ]]; then

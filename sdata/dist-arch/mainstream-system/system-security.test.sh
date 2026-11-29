@@ -1245,6 +1245,37 @@ echo 1 >"$T_STATE/mkinitcpio_fail"
 expect_rc 1 "an initramfs that does not build is reported" run_helper ac-refresh
 check "and leaves the one it had" test "$(<"$AC_ON_ESP/initramfs.img")" = "initramfs for $AC_REL"
 echo 0 >"$T_STATE/mkinitcpio_fail"
+
+# A systemd-boot update alone: the pacman hook copies the loader and builds nothing.
+AC_SDBOOT_SRC="$T_ROOT/usr/lib/mainstream/anticheat/systemd-bootx64.efi"
+check "the pacman hook refreshes the loader alone" \
+    grep -qx 'Exec = /usr/lib/mainstream/system-security ac-refresh loader' "$SCRIPT_DIR/96-mainstream-anticheat.hook"
+check "and the boot tools' hook everything" \
+    grep -qx '/usr/lib/mainstream/system-security ac-refresh || exit 1' "$SCRIPT_DIR/anticheat-boot-hook"
+cp "$AC_ON_ESP/initramfs.img" "$T_STATE/initramfs.before"
+printf 'systemd-boot 2, signed by Mainstream\n' >"$AC_SDBOOT_SRC"
+: >"$T_STATE/calls.log"
+check "ac-refresh loader follows a systemd-boot update" run_helper ac-refresh loader
+check "with the new systemd-boot copied" cmp -s "$AC_SDBOOT_SRC" "$AC_ON_ESP/systemd-bootx64.efi"
+check "and no initramfs built" test "$(calls '^mkinitcpio')" = 0
+check "which stays as it was" cmp -s "$T_STATE/initramfs.before" "$AC_ON_ESP/initramfs.img"
+check "nor the kernel copied" cmp -s "$AC_MODS/vmlinuz" "$AC_ON_ESP/vmlinuz"
+printf 'systemd-boot 3, signed by Mainstream and the owner too\n' >"$AC_SDBOOT_SRC"
+expect_rc 1 "a systemd-boot that carries a second signature is refused" run_helper ac-refresh loader
+check "and the copy it had stays" grep -q 'systemd-boot 2' "$AC_ON_ESP/systemd-bootx64.efi"
+printf 'systemd-boot 2, signed by Mainstream\n' >"$AC_SDBOOT_SRC"
+expect_rc 2 "ac-refresh with another argument exits 2" run_helper ac-refresh everything
+mv "$AC_MODS" "$T_STATE/hidden-kernel"
+: >"$T_STATE/calls.log"
+check "ac-refresh loader where the kernel files cannot be seen succeeds" run_helper ac-refresh loader
+check "and changes nothing" test "$(calls '^efibootmgr --quiet\|^mkinitcpio')" = 0
+mv "$T_STATE/hidden-kernel" "$AC_MODS"
+: >"$T_STATE/installed_pkgs"
+check "ac-refresh loader after the kernel is removed succeeds" run_helper ac-refresh loader
+refute "and takes the start off the EFI partition" test -e "$AC_ON_ESP"
+echo mainstream-performance-eac >"$T_STATE/installed_pkgs"
+check "ac-refresh loader where nothing is set up succeeds" run_helper ac-refresh loader
+run_helper ac-setup
 # limine-snapper-sync runs the boot hooks where the kernels' files cannot be seen and the
 # firmware's variables cannot be written: the start stays as it is.
 mv "$AC_MODS" "$T_STATE/hidden-kernel"

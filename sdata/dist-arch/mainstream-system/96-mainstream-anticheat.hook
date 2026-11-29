@@ -7,4 +7,4 @@ Target = usr/lib/mainstream/anticheat/systemd-bootx64.efi
 [Action]
 Description = Updating the anti-cheat start's systemd-boot...
 When = PostTransaction
-Exec = /usr/lib/mainstream/system-security ac-refresh
+Exec = /usr/lib/mainstream/system-security ac-refresh loader
