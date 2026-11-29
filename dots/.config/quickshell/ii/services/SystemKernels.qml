@@ -235,6 +235,8 @@ Singleton {
             return Translation.tr("NVIDIA's driver does not load on this kernel yet.");
         case 14:
             return Translation.tr("Update the system first. This kernel's NVIDIA modules are built for another version of NVIDIA's driver than the one installed.");
+        case 15:
+            return Translation.tr("%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again.").arg(name);
         default:
             return Translation.tr("The change could not be applied.");
         }

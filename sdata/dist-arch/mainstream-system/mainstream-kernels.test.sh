@@ -138,6 +138,11 @@ check "PKGBUILD installs the helper where the policy names it" \
     grep -q 'install -Dm755 "$srcdir/mainstream-kernels" *"$pkgdir/usr/lib/mainstream/mainstream-kernels"' "$PKGBUILD_FILE"
 check "PKGBUILD installs the policy among the polkit actions" \
     grep -q '"$pkgdir/usr/share/polkit-1/actions/org.mainstreamos.kernels.policy"' "$PKGBUILD_FILE"
+# Settings has its own text for every exit code past bad usage.
+for code in $(sed -nE 's/^#   ([0-9]+) .*/\1/p' "$HELPER_SCRIPT"); do
+    (( code >= 3 )) || continue
+    check "Settings explains exit code $code" grep -qE "^ *case $code:" "$REPO_ROOT/dots/.config/quickshell/ii/services/SystemKernels.qml"
+done
 check "bash -n helper-common.sh" bash -n "$SCRIPT_DIR/helper-common.sh"
 check "PKGBUILD lists the shared helper code" grep -qx '  helper-common.sh' "$PKGBUILD_FILE"
 check "PKGBUILD installs the hibernation-resume drop-in" \
@@ -979,6 +984,8 @@ STUB_END
     cat >"$T_ROOT/usr/local/lib/gpu-driver-install.sh" <<STUB_END
 gpu_nvidia_ensure_modules() {
     echo "gpu_nvidia_ensure_modules family=\$NVIDIA_DRIVER_FAMILY sudo=[\$GPU_SUDO] refresh=\$GPU_DB_REFRESH" >>"$T_STATE/calls.log"
+    # A swap whose rollback failed: the module it was given to drop goes.
+    [[ ! -f "$T_STATE/ensure_drops" ]] || rm -f -- "\$(<"$T_STATE/ensure_drops")"
     return "\$(<"$T_STATE/ensure_rc")"
 }
 STUB_END
@@ -1373,6 +1380,102 @@ for lib in gpu-config.sh gpu-driver-install.sh; do
     check "and the kernel is installed" is_installed "$PLAIN"
     write_gpu_libs
 done
+echo false >"$T_STATE/has_nvidia"
+
+# A library that fails to load says nothing about a machine without NVIDIA's driver.
+for lib in gpu-config.sh gpu-driver-install.sh; do
+    t_reset
+    printf 'return 1\n' >>"$T_ROOT/usr/local/lib/$lib"
+    : >"$T_LOG"
+    check "install succeeds with no NVIDIA driver when $lib fails to load" run_helper install "$PLAIN"
+    check "the load failure is logged ($lib)" \
+        grep -q "install: the graphics driver libraries could not be loaded" "$T_LOG"
+    refute "and no kernel is logged as without a module ($lib)" grep -q "has no NVIDIA module" "$T_LOG"
+    t_reset
+    printf '%s\n' nvidia-open-dkms nvidia-utils >>"$T_STATE/installed"
+    : >"$T_LOG"
+    expect_rc 7 "install exits 7 when $lib fails to load, NVIDIA's driver is installed and the kernel has no module" \
+        run_helper install "$PLAIN"
+    check "the kernels without one are logged ($lib)" grep -q "install: $PLAIN has no NVIDIA module" "$T_LOG"
+    t_reset
+    printf '%s\n' nvidia-open-dkms nvidia-utils >>"$T_STATE/installed"
+    mkdir -p "$T_MODULES/7.3.5-arch1-1-mainstream/updates/dkms"
+    : >"$T_MODULES/7.3.5-arch1-1-mainstream/updates/dkms/nvidia.ko.zst"
+    check "install succeeds when $lib fails to load and the kernel has its module" run_helper install "$PLAIN"
+    write_gpu_libs
+done
+
+# The driver step must not take a module away from a kernel that had one.
+nvidia_tree() {  # $1 = release: a DKMS-built NVIDIA module in it
+    mkdir -p "$T_MODULES/$1/updates/dkms"
+    : >"$T_MODULES/$1/updates/dkms/nvidia.ko.zst"
+}
+for ensure in 1 0; do
+    t_reset
+    echo true >"$T_STATE/has_nvidia"
+    echo "$ensure" >"$T_STATE/ensure_rc"
+    nvidia_tree 7.3.5-arch1-1
+    nvidia_tree 7.3.5-1-mainstream-performance
+    printf '%s\n' "$T_MODULES/7.3.5-arch1-1/updates/dkms/nvidia.ko.zst" >"$T_STATE/ensure_drops"
+    : >"$T_LOG"
+    expect_rc 15 "install exits 15 when another kernel loses its module (driver step rc $ensure)" run_helper install "$PERF"
+    check "the kernel that lost it is logged (driver step rc $ensure)" grep -q "install: linux lost its NVIDIA module" "$T_LOG"
+    check "the new kernel stays installed (driver step rc $ensure)" is_installed "$PERF"
+done
+t_reset
+echo true >"$T_STATE/has_nvidia"
+echo 1 >"$T_STATE/ensure_rc"
+nvidia_tree 7.3.5-arch1-1
+nvidia_tree 7.3.5-1-mainstream-performance
+printf '%s\n' "$T_MODULES/7.3.5-arch1-1/updates/dkms/nvidia.ko.zst" >"$T_STATE/ensure_drops"
+check "the reason names the kernel that lost its module" \
+    grep -q "^mainstream-kernels: $PERF is installed, but linux lost the NVIDIA module it had; do not start linux" \
+        <<<"$(reason_of install "$PERF")"
+# The new kernel without its module is still exit 7, before any other loss.
+t_reset
+echo true >"$T_STATE/has_nvidia"
+nvidia_tree 7.3.5-arch1-1
+printf '%s\n' "$T_MODULES/7.3.5-arch1-1/updates/dkms/nvidia.ko.zst" >"$T_STATE/ensure_drops"
+expect_rc 7 "install exits 7 when the new kernel has no module and another lost its own" run_helper install "$PERF"
+# A kernel that keeps its module, or a package replaced under its old name, is no loss.
+rm -f "$T_STATE/ensure_drops"
+t_reset
+echo true >"$T_STATE/has_nvidia"
+nvidia_tree 7.3.5-arch1-1
+nvidia_tree 7.3.5-1-mainstream-performance
+check "install succeeds when every kernel keeps its module" run_helper install "$PERF"
+t_reset
+rm -rf "${T_MODULES:?}"/*
+: >"$T_STATE/installed"
+t_install linux linux-headers linux-mainstream linux-mainstream-headers
+nvidia_tree 7.3.5-arch1-1-mainstream
+check "install of today's package over the old one is no loss of a module" run_helper install "$PLAIN"
+# The kernel being installed is judged by its own driver step, not as another
+# kernel's loss: reinstalling one that had a module, with a driver step that succeeds.
+t_reset
+echo true >"$T_STATE/has_nvidia"
+echo 0 >"$T_STATE/ensure_rc"
+nvidia_tree 7.3.5-arch1-1
+printf '%s\n' "$T_MODULES/7.3.5-arch1-1/updates/dkms/nvidia.ko.zst" >"$T_STATE/ensure_drops"
+: >"$T_LOG"
+: >"$TMP_BASE/stderr"
+self_rc=0
+run_helper install linux 2>"$TMP_BASE/stderr" >/dev/null || self_rc=$?
+assert_eq "$self_rc" "0" "reinstalling a kernel whose own module the driver step took away is not exit 15"
+refute "and it is not logged as a lost module" grep -q "lost its NVIDIA module" "$T_LOG"
+refute "and nothing says a kernel lost its module" grep -q "lost the NVIDIA module" "$TMP_BASE/stderr"
+rm -f "$T_STATE/ensure_drops"
+# A driver step that returns 3 failed like any other, and is not a library that
+# could not be loaded.
+t_reset
+echo true >"$T_STATE/has_nvidia"
+echo 3 >"$T_STATE/ensure_rc"
+: >"$T_LOG"
+expect_rc 7 "install exits 7 when the driver step returns 3 and the new kernel has no module" run_helper install "$PERF"
+refute "that is not taken for libraries that could not be loaded" \
+    grep -q "the graphics driver libraries could not be loaded" "$T_LOG"
+check "the kernel left without a module is logged" grep -q "install: $PERF has no NVIDIA module" "$T_LOG"
+echo 0 >"$T_STATE/ensure_rc"
 echo false >"$T_STATE/has_nvidia"
 
 # Arch's kernel comes from Arch's repositories like the others come from theirs.

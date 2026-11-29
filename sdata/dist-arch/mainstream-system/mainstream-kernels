@@ -37,6 +37,8 @@
 #   13  install refused: the anti-cheat kernel cannot load the NVIDIA driver in use
 #   14  install refused: the anti-cheat kernel's NVIDIA modules are built for another
 #       version of NVIDIA's driver than the one installed; update the system first
+#   15  the kernel is installed, but another installed kernel lost the NVIDIA module
+#       it had before the install
 
 set -uo pipefail
 umask 022
@@ -242,6 +244,11 @@ nvidia_driver_family() {
         esac
     done <<<"$pkgs"
     printf '%s' "$family"
+}
+
+# Whether an NVIDIA kernel driver is installed, read without the GPU libraries.
+nvidia_driver_installed() {
+    [[ -n $(nvidia_driver_family) ]]
 }
 
 # The version of $3 that package $2 depends on exactly, from pacman $1 (-Si for the
@@ -480,7 +487,7 @@ repoint_default_entry() {  # $1 = the kernel whose entry goes, $2 = the kernel t
 # the standard kernel alone, so every installed kernel is checked for a module.
 # Returns 1 when a kernel is left without one.
 nvidia_modules_for_all_kernels() {
-    local lib
+    local lib rc=0 k
     for lib in "$GPU_LIB" "$GPU_INSTALL_LIB"; do
         if [[ ! -f $lib || -L $lib ]]; then
             log "install: ${lib#"$ROOT"} is missing, so no graphics driver step was run"
@@ -496,16 +503,22 @@ nvidia_modules_for_all_kernels() {
         GPU_SUDO=""
         GPU_DB_REFRESH=false
         # shellcheck source=/dev/null
-        source "$GPU_LIB" || exit 1
+        source "$GPU_LIB" || exit 3
         # shellcheck source=/dev/null
-        source "$GPU_INSTALL_LIB" || exit 1
+        source "$GPU_INSTALL_LIB" || exit 3
         gpu_detect || exit 0
         [[ ${HAS_NVIDIA:-false} == true ]] || exit 0
         echo "NVIDIA card found; checking the driver for every installed kernel."
         gpu_classify_nvidia_driver
-        gpu_nvidia_ensure_modules
-    ) </dev/null >>"$LOG" 2>&1 && return 0
-    local k
+        gpu_nvidia_ensure_modules || exit 1
+    ) </dev/null >>"$LOG" 2>&1 || rc=$?
+    (( rc == 0 )) && return 0
+    # Unloaded libraries say nothing about the driver: only one that is installed
+    # needs its module.
+    if (( rc == 3 )); then
+        log "install: the graphics driver libraries could not be loaded, so no graphics driver step was run"
+        nvidia_driver_installed || return 0
+    fi
     while IFS= read -r k; do
         [[ -n $k ]] && ! kernel_has_nvidia_module "$k" && log "install: $k has no NVIDIA module"
     done < <(installed_kernels)
@@ -881,6 +894,12 @@ cmd_install() {
     # kernel's own signed copy of a module aside; its NVIDIA modules come with it.
     local -a pkgs=("$pkg" "$pkg-headers")
     [[ $kernel == "$EAC_KERNEL" ]] && pkgs=("$pkg" ${modules:+"$modules"})
+    # The driver step may rebuild other kernels' modules, and none may lose one.
+    local k
+    local -a had_module=() now=() lost=()
+    while IFS= read -r k; do
+        [[ -n $k ]] && kernel_has_nvidia_module "$k" && had_module+=("$k")
+    done < <(installed_kernels)
     [[ $kernel == "$EAC_KERNEL" ]] && remove_eac_headers
     log "install: pacman -S --needed --noconfirm ${pkgs[*]}"
     pacman -S --needed --noconfirm "${pkgs[@]}" </dev/null >>"$LOG" 2>&1 || \
@@ -889,10 +908,22 @@ cmd_install() {
     [[ -z $modules ]] || pkg_installed "$modules" || \
         die 4 "$modules is not installed after the transaction; see $LOG"
 
-    # Only the new kernel decides: another kernel left without a module is no reason
-    # to call this install failed, and next refuses that kernel on its own.
+    # Another kernel that never had a module is no reason to call this install
+    # failed, and next refuses that kernel on its own.
     if ! nvidia_modules_for_all_kernels && ! kernel_has_nvidia_module "$pkg"; then
         die 7 "$kernel is installed, but the graphics driver could not be built for it; keep using the kernel you are on (see $LOG)"
+    fi
+    mapfile -t now < <(installed_kernels)
+    for k in "${had_module[@]}"; do
+        # A package replaced under its old name takes its tree along. The new kernel's
+        # own module is the driver step's to judge above.
+        [[ $k != "$pkg" ]] && is_one_of "$k" "${now[@]}" && ! kernel_has_nvidia_module "$k" || continue
+        log "install: $k lost its NVIDIA module"
+        lost+=("$k")
+    done
+    if (( ${#lost[@]} )); then
+        k=$(IFS=,; printf '%s' "${lost[*]}")
+        die 15 "$kernel is installed, but ${k//,/, } lost the NVIDIA module it had; do not start ${k//,/, } until the graphics driver is built for it again (see $LOG)"
     fi
     log "install: $pkg installed"
 }
