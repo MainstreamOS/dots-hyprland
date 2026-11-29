@@ -18,6 +18,10 @@ PROC_CPUINFO="${PROC_CPUINFO:-/proc/cpuinfo}"
 # Where the EFI partition is looked for when the Limine settings do not name it.
 ESP_CANDIDATES="${ESP_CANDIDATES:-/boot/efi /efi /boot /limine}"
 
+here=${BASH_SOURCE[0]%/*}
+[[ $here == "${BASH_SOURCE[0]}" ]] && here=.
+source "$here/common.sh"
+
 STANDARD_KERNEL=linux
 PERFORMANCE_KERNEL=mainstream-performance
 EAC_KERNEL=mainstream-performance-eac
@@ -76,19 +80,7 @@ if command -v pacman >/dev/null 2>&1 && packages=$(pacman -Qq 2>/dev/null) \
     nvidia_driver=true
 fi
 
-root_fstype=""
-root_subvol=""
-if command -v findmnt >/dev/null 2>&1; then
-    read -r root_fstype root_subvol < <(findmnt -n -o FSTYPE,FSROOT "$ROOT_MOUNT" 2>/dev/null | head -n1) || true
-fi
-
-# Why the helper would refuse to change this system, in the order it checks.
-if [[ $root_fstype == overlay || $root_subvol =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]]; then
-    unsupported_reason=snapshot
-elif ! command -v limine-update >/dev/null 2>&1 || ! command -v limine-mkinitcpio >/dev/null 2>&1 \
-        || ! command -v limine-enroll-config >/dev/null 2>&1; then
-    unsupported_reason=boot-tools
-fi
+unsupported_reason=$(boot_unsupported_reason)
 
 # The performance and anti-cheat kernels are built for x86-64-v3.
 if [[ -r $PROC_CPUINFO ]]; then
@@ -164,10 +156,7 @@ if [[ $uefi == true && -f $LAST_ENTRY_VAR && -r $LAST_ENTRY_VAR ]]; then
     fi
 fi
 
-esp=""
-if [[ -r $LIMINE_DEFAULT_CONF ]]; then
-    esp=$(awk -F= '/^[[:space:]]*ESP_PATH[[:space:]]*=/{v=$2; gsub(/^[[:space:]]*"?|"?[[:space:]]*$/, "", v); print v}' "$LIMINE_DEFAULT_CONF" 2>/dev/null | tail -n1)
-fi
+esp=$(limine_setting ESP_PATH)
 if [[ -z $esp || ! -d $esp ]]; then
     esp=""
     for candidate in $ESP_CANDIDATES; do

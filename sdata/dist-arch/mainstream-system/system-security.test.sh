@@ -182,6 +182,7 @@ probe() {  # the arguments are this run's settings, as NAME=value
         SECURITY_STATE_FILE="$S_NONE/security-state.json" \
         EFIVARS_DIR="$S_NONE/efivars" \
         LIMINE_DEFAULT_CONF="$S_NONE/limine" \
+        LIMINE_CONF_ROOT="$S_NONE" \
         TPM_VERSION_FILE="$S_NONE/tpm_version_major" \
         TPM_PCR_DIR="$S_NONE/pcr-sha256" \
         SYS_IOMMU_CLASS="$S_NONE/iommu" \

@@ -271,6 +271,7 @@ probe() {  # the arguments are this run's settings, as NAME=value
         KERNELS_HELPER="$S_NONE/mainstream-kernels" \
         EFIVARS_DIR="$S_NONE/efivars" \
         LIMINE_DEFAULT_CONF="$S_NONE/limine" \
+        LIMINE_CONF_ROOT="$S_NONE" \
         MODULES_DIR="$S_MODULES" \
         PROC_CPUINFO="$S_CPU" \
         ESP_CANDIDATES="$S_NONE/esp" \

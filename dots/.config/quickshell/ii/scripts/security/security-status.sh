@@ -27,6 +27,10 @@ MODULES_DIR="${MODULES_DIR:-/usr/lib/modules}"
 KERNEL_RELEASE="${KERNEL_RELEASE-$(uname -r 2>/dev/null)}"
 AC_KERNEL=mainstream-performance-eac
 
+here=${BASH_SOURCE[0]%/*}
+[[ $here == "${BASH_SOURCE[0]}" ]] && here=.
+source "$here/common.sh"
+
 read_efivar_flag() {
     local file=$1 val=""
     [[ -r $file ]] || return 1
@@ -102,10 +106,7 @@ fi
 
 if [[ $windows_detected == false ]]; then
     limine_candidates=()
-    esp_from_conf=""
-    if [[ -r $LIMINE_DEFAULT_CONF ]]; then
-        esp_from_conf=$(awk -F= '/^[[:space:]]*ESP_PATH[[:space:]]*=/{v=$2; gsub(/^[[:space:]]*"?|"?[[:space:]]*$/, "", v); print v}' "$LIMINE_DEFAULT_CONF" 2>/dev/null | tail -n1)
-    fi
+    esp_from_conf=$(limine_setting ESP_PATH)
     [[ -n $esp_from_conf ]] && limine_candidates+=("${esp_from_conf%/}/limine.conf")
     limine_candidates+=("/boot/efi/limine.conf" "/efi/limine.conf" "/boot/limine.conf" "/limine/limine.conf")
     for lc in "${limine_candidates[@]}"; do
@@ -114,12 +115,6 @@ if [[ $windows_detected == false ]]; then
             break
         fi
     done
-fi
-
-root_fstype=""
-root_subvol=""
-if command -v findmnt >/dev/null 2>&1; then
-    read -r root_fstype root_subvol < <(findmnt -n -o FSTYPE,FSROOT "$ROOT_MOUNT" 2>/dev/null | head -n1) || true
 fi
 
 if [[ -r $SECURITY_STATE_FILE && -f $SECURITY_STATE_FILE ]]; then
@@ -142,13 +137,7 @@ if [[ -r $SBCTL_DB_KEY || -r $SBCTL_DB_KEY_ALT ]]; then
     sbctl_keys_exist=true
 fi
 
-# Why the helper would refuse to change this system's boot setup, in the order it checks.
-if [[ $root_fstype == overlay || $root_subvol =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]]; then
-    unsupported_reason=snapshot
-elif ! command -v limine-update >/dev/null 2>&1 || ! command -v limine-mkinitcpio >/dev/null 2>&1 \
-        || ! command -v limine-enroll-config >/dev/null 2>&1; then
-    unsupported_reason=boot-tools
-fi
+unsupported_reason=$(boot_unsupported_reason)
 
 # Absent while the chip is switched off in the firmware. A TPM 1.2 reads 1.
 read_line "$TPM_VERSION_FILE"
