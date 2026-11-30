@@ -162,6 +162,11 @@ Singleton {
                 property bool inhibit: false
             }
 
+            // The power profile Game mode switched away from, or -1.
+            property JsonObject gameMode: JsonObject {
+                property int previousPowerProfile: -1
+            }
+
             // Names given to workspaces from the bar, keyed by workspace id.
             // A workspace with no entry shows its window titles as usual.
             property JsonObject workspaces: JsonObject {

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.modules.common
 import qs.services
 
@@ -15,6 +16,7 @@ QuickToggleModel {
         "animations:enabled": 0,
         "decoration:shadow:enabled": 0,
         "decoration:blur:enabled": 0,
+        "decoration:dim_inactive": 0,
         "general:gaps_in": 0,
         "general:gaps_out": 0,
         "general:border_size": 1,
@@ -36,9 +38,26 @@ QuickToggleModel {
         pendingTimeout.restart();
         if (on) {
             HyprlandConfig.setMany(root.hyprlandSettings);
+            root.raisePowerProfile();
         } else {
             HyprlandConfig.resetMany(Object.keys(root.hyprlandSettings));
+            root.restorePowerProfile();
         }
+    }
+
+    function raisePowerProfile() {
+        if (!PowerProfiles.hasPerformanceProfile || PowerProfiles.profile === PowerProfile.Performance)
+            return;
+        Persistent.states.gameMode.previousPowerProfile = PowerProfiles.profile;
+        PowerProfiles.profile = PowerProfile.Performance;
+    }
+
+    function restorePowerProfile() {
+        const previous = Persistent.states.gameMode.previousPowerProfile;
+        Persistent.states.gameMode.previousPowerProfile = -1;
+        // A profile picked by hand while Game mode was on stays.
+        if (previous >= 0 && PowerProfiles.profile === PowerProfile.Performance)
+            PowerProfiles.profile = previous;
     }
 
     FileView {
