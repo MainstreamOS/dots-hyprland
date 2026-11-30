@@ -652,6 +652,7 @@ INSTALLED="mesa vulkan-radeon"; chk_str hasdrv-none "$(has_drv)" "no"
 
 # ── orchestration: gpu_apply_autoconfig + gpu_apply_hypr_tweaks per card ─────
 OTMP="$(mktemp -d)"; export MKINITCPIO_CONF="$OTMP/mkinitcpio.conf" KERNEL_CMDLINE="$OTMP/cmdline" MODPROBE_DIR="$OTMP/modprobe.d" INITCPIO_INSTALL_DIR="$OTMP/initcpio"
+export RDNA4_SLEEP_DROPIN="$OTMP/sleep.conf.d/50-mainstream-rdna4.conf" POWER_KEY_CONF="$OTMP/logind.conf.d/10-power-key.conf" RDNA4_KEY_STAMP="$OTMP/state/rdna4-power-key"
 OHOME="$OTMP/home"; mkdir -p "$OHOME/.config/hypr/custom"; FIX_SYSVENDOR=""
 _gpu_swap_partuuid() { echo ""; }
 _gpu_systemctl() { [[ "$1" == enable ]] && ENABLED="$ENABLED ${2%.service}"; return 0; }
@@ -660,12 +661,52 @@ _gpu_systemctl() { [[ "$1" == enable ]] && ENABLED="$ENABLED ${2%.service}"; ret
 # its own fixture further down.
 _gpu_nvidia_has_driver() { return 0; }
 nvidia_module_present() { return 0; }
-oreset() { printf 'MODULES=()\nHOOKS=(base systemd plymouth autodetect kms keyboard block filesystems fsck)\n' > "$MKINITCPIO_CONF"; : > "$KERNEL_CMDLINE"; rm -rf "$MODPROBE_DIR" "$INITCPIO_INSTALL_DIR"; : > "$OHOME/.config/hypr/custom/env.lua"; : > "$OHOME/.config/hypr/custom/general.lua"; ENABLED=""; }
+oreset() { printf 'MODULES=()\nHOOKS=(base systemd plymouth autodetect kms keyboard block filesystems fsck)\n' > "$MKINITCPIO_CONF"; : > "$KERNEL_CMDLINE"; rm -rf "$MODPROBE_DIR" "$INITCPIO_INSTALL_DIR"; : > "$OHOME/.config/hypr/custom/env.lua"; : > "$OHOME/.config/hypr/custom/general.lua"; ENABLED=""; rm -rf "$OTMP/sleep.conf.d" "$OTMP/logind.conf.d" "$OTMP/state"; }
 
 oreset; FIX_LSPCI="03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 48 [Radeon RX 9070 XT] [1002:7550] (rev c0)"
 gpu_detect; gpu_apply_autoconfig; CASES=$((CASES + 1)); CL="$(cat "$KERNEL_CMDLINE")"; ML="$(grep '^MODULES=' "$MKINITCPIO_CONF")"
 chk_str rdna4-cmdline "$( [[ "$CL" == *"amdgpu.modeset=1"* && "$CL" == *"amdgpu.sg_display=0"* ]] && echo yes || echo no )" "yes"
 chk_str rdna4-modules "$( [[ "$ML" == *"amdgpu"* && "$ML" != *"nvidia"* ]] && echo yes || echo no )" "yes"
+DROPIN_BODY="$(printf '[Sleep]\nSuspendState=mem')"; SUSPEND_BODY="$(printf '[Login]\nHandlePowerKey=suspend')"; POWEROFF_BODY="$(printf '[Login]\nHandlePowerKey=poweroff')"
+present() { [[ -e "$1" ]] && echo present || echo absent; }
+chk_str rdna4-sleep-dropin "$(cat "$RDNA4_SLEEP_DROPIN" 2>/dev/null)" "$DROPIN_BODY"
+gpu_write_power_key_default; CASES=$((CASES + 1))
+chk_str rdna4-power-key "$(cat "$POWER_KEY_CONF" 2>/dev/null)" "$POWEROFF_BODY"
+chk_str rdna4-power-key-stamp "$(present "$RDNA4_KEY_STAMP")" "present"
+# Settings picks Suspend after the install: the update's one-time move leaves it.
+printf '[Login]\nHandlePowerKey=suspend\n' > "$POWER_KEY_CONF"; CASES=$((CASES + 1))
+chk_str rdna4-settings-suspend-kept "$(gpu_migrate_rdna4_power_key)$(cat "$POWER_KEY_CONF")" "$SUSPEND_BODY"
+printf '[Login]\nHandlePowerKey=hibernate\n' > "$POWER_KEY_CONF"; gpu_write_power_key_default; CASES=$((CASES + 1))
+chk_str rdna4-power-key-kept "$(cat "$POWER_KEY_CONF")" "$(printf '[Login]\nHandlePowerKey=hibernate')"
+CASES=$((CASES + 1)); chk_str rdna4-sleep-rerun "$(gpu_apply_rdna4_sleep)$(cat "$RDNA4_SLEEP_DROPIN")" "$DROPIN_BODY"
+printf '[Sleep]\nSuspendState=mem freeze\n' > "$RDNA4_SLEEP_DROPIN"; CASES=$((CASES + 1))
+chk_str rdna4-sleep-dropin-edited-kept "$(gpu_apply_rdna4_sleep)$(cat "$RDNA4_SLEEP_DROPIN")" "$(printf '[Sleep]\nSuspendState=mem freeze')"
+# An install from before: setup's suspend moves to power off once, then never again.
+rm -f "$RDNA4_KEY_STAMP"; printf '[Login]\nHandlePowerKey=suspend\n' > "$POWER_KEY_CONF"; CASES=$((CASES + 1))
+chk_str rdna4-migrate "$(gpu_migrate_rdna4_power_key)" "moved"
+chk_str rdna4-migrate-body "$(cat "$POWER_KEY_CONF")" "$POWEROFF_BODY"
+chk_str rdna4-migrate-stamp "$(present "$RDNA4_KEY_STAMP")" "present"
+printf '[Login]\nHandlePowerKey=suspend\n' > "$POWER_KEY_CONF"; CASES=$((CASES + 1))
+chk_str rdna4-migrate-once "$(gpu_migrate_rdna4_power_key)$(cat "$POWER_KEY_CONF")" "$SUSPEND_BODY"
+# The card swapped for an older one: the drop-in goes, one the owner edited stays.
+gpu_rdna4_sleep_dropin > "$RDNA4_SLEEP_DROPIN"
+FIX_LSPCI="03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 22 [Radeon RX 6700 XT] [1002:73df] (rev c1)"
+gpu_detect; CASES=$((CASES + 1))
+chk_str rdna2-sleep-dropin-removed "$(gpu_apply_rdna4_sleep)$(present "$RDNA4_SLEEP_DROPIN")" "removedabsent"
+printf '[Sleep]\nSuspendState=mem freeze\n' > "$RDNA4_SLEEP_DROPIN"; CASES=$((CASES + 1))
+chk_str rdna2-sleep-dropin-edited-kept "$(gpu_apply_rdna4_sleep)$(cat "$RDNA4_SLEEP_DROPIN")" "$(printf '[Sleep]\nSuspendState=mem freeze')"
+rm -f "$RDNA4_KEY_STAMP"; printf '[Login]\nHandlePowerKey=suspend\n' > "$POWER_KEY_CONF"; CASES=$((CASES + 1))
+chk_str rdna2-no-migrate "$(gpu_migrate_rdna4_power_key)$(cat "$POWER_KEY_CONF")$(present "$RDNA4_KEY_STAMP")" "${SUSPEND_BODY}absent"
+oreset; gpu_apply_autoconfig; gpu_write_power_key_default; CASES=$((CASES + 1))
+chk_str rdna2-no-sleep-dropin "$(present "$RDNA4_SLEEP_DROPIN")" "absent"
+chk_str rdna2-power-key "$(cat "$POWER_KEY_CONF")" "$SUSPEND_BODY"
+chk_str rdna2-power-key-no-stamp "$(present "$RDNA4_KEY_STAMP")" "absent"
+# An RX 9000 beside an Intel iGPU is still an RX 9000.
+oreset; FIX_LSPCI="00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake-S GT1 [UHD Graphics 770] [8086:a780] (rev 04)
+03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 48 [Radeon RX 9070 XT] [1002:7550] (rev c0)"
+gpu_detect; gpu_apply_autoconfig; gpu_write_power_key_default; CASES=$((CASES + 1))
+chk_str hybrid-rdna4-sleep-dropin "$(present "$RDNA4_SLEEP_DROPIN")" "present"
+chk_str hybrid-rdna4-power-key "$(cat "$POWER_KEY_CONF")" "$POWEROFF_BODY"
 
 oreset; FIX_LSPCI="01:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Caicos [Radeon HD 6450] [1002:6760] (rev 81)"
 gpu_detect; gpu_apply_autoconfig; CASES=$((CASES + 1)); CL="$(cat "$KERNEL_CMDLINE")"; ML="$(grep '^MODULES=' "$MKINITCPIO_CONF")"

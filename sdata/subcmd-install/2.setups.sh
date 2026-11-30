@@ -65,14 +65,8 @@ function setup_power_key_polkit(){
   x sudo chmod 755 /usr/local/bin/power-key-helper
   x sudo cp "${REPO_ROOT}/sdata/polkit/org.illogicalimpulse.power-key.policy" /usr/share/polkit-1/actions/
   x sudo cp "${REPO_ROOT}/sdata/polkit/50-power-key.rules" /usr/share/polkit-1/rules.d/
-  # Create default logind drop-in if it doesn't exist yet
-  if [[ ! -f "/etc/systemd/logind.conf.d/10-power-key.conf" ]]; then
-    x sudo mkdir -p /etc/systemd/logind.conf.d
-    x sudo tee /etc/systemd/logind.conf.d/10-power-key.conf > /dev/null << 'EOF'
-[Login]
-HandlePowerKey=suspend
-EOF
-  fi
+  gpu_detect >/dev/null 2>&1 || true
+  x gpu_write_power_key_default
 }
 
 function setup_disk_mounter(){

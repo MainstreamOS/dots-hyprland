@@ -725,6 +725,33 @@ if [[ -r "$GPU_LIB_SRC" && ! -e "$NVML_STAMP" ]]; then
     fi
 fi
 
+# RX 9000 cards often never wake from sleep (gpu-config.sh): the sleep drop-in follows
+# the card on every update, and the power button moves off suspend once.
+_rdna4_sleep_guards() {
+    local did
+    gpu_detect >/dev/null 2>&1 || true
+    if ! did="$(gpu_apply_rdna4_sleep)"; then
+        warn "$(t "Could not update the sleep setting for the RX 9000 graphics card")"
+        RC=1
+    elif [[ $did == written ]]; then
+        ok "$(t "RX 9000 graphics: a sleep that fails now leaves the desktop running")"
+    elif [[ $did == removed ]]; then
+        ok "$(t "Removed the RX 9000 sleep setting now that the card is gone")"
+    fi
+    if ! did="$(gpu_migrate_rdna4_power_key)"; then
+        warn "$(t "Could not change the power button setting")"
+        RC=1
+    elif [[ $did == moved ]]; then
+        systemctl kill -s HUP systemd-logind 2>/dev/null || true
+        ok "$(t "RX 9000 graphics often do not wake from sleep, so the power button now shuts down. Settings > Power can change it back.")"
+    fi
+}
+if _src_ok "$GPU_LIB_SRC"; then
+    # shellcheck source=/dev/null
+    source "$GPU_LIB_SRC"
+    _rdna4_sleep_guards
+fi
+
 # ── Renamed kernel packages ────────────────────────────────────────────────
 # Mainstream's kernels lost their linux- prefix (linux-mainstream is mainstream). The
 # package update swaps them like a kernel update, and the settings and other boot

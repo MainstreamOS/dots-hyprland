@@ -264,6 +264,9 @@ gpu_classify_nvidia_driver() {
 #   MODPROBE_DIR    default /etc/modprobe.d
 #   FSTAB_FILE      default /etc/fstab            (read only, for the resume= swap)
 #   NO_HIBERNATE_DROPIN default /etc/systemd/sleep.conf.d/50-mainstream-no-hibernate.conf (read only)
+#   RDNA4_SLEEP_DROPIN  default /etc/systemd/sleep.conf.d/50-mainstream-rdna4.conf
+#   POWER_KEY_CONF  default /etc/systemd/logind.conf.d/10-power-key.conf
+#   RDNA4_KEY_STAMP default /var/lib/mainstream/rdna4-power-key
 # Write stdin to a file at its canonical path, honoring GPU_SUDO + creating dirs.
 _gpu_write_file() {
     local dest="$1" mode="${2:-644}" tmp
@@ -1158,9 +1161,61 @@ gpu_apply_autoconfig() {
             cmdline_args+=("resume=PARTUUID=$swap_partuuid")
         fi
     fi
+    gpu_apply_rdna4_sleep >/dev/null
     if (( ${#cmdline_args[@]} > 0 )); then
         cmdline_upsert "${cmdline_args[@]}"
     fi
+}
+
+# ── RDNA4 sleep ─────────────────────────────────────────────────────────────
+# RX 9000 cards often never wake from sleep. systemd retries a failed deep
+# sleep as s2idle, which these cards do not wake from either, so suspend is
+# limited to mem there. An owner's edit stays; the drop-in goes with the card.
+_gpu_rdna4_dropin()    { printf '%s' "${RDNA4_SLEEP_DROPIN:-/etc/systemd/sleep.conf.d/50-mainstream-rdna4.conf}"; }
+_gpu_power_key_conf()  { printf '%s' "${POWER_KEY_CONF:-/etc/systemd/logind.conf.d/10-power-key.conf}"; }
+_gpu_rdna4_key_stamp() { printf '%s' "${RDNA4_KEY_STAMP:-/var/lib/mainstream/rdna4-power-key}"; }
+gpu_rdna4_sleep_dropin() { printf '[Sleep]\nSuspendState=mem\n'; }
+# Prints "written" or "removed" when it changed the drop-in.
+gpu_apply_rdna4_sleep() {
+    local dropin; dropin="$(_gpu_rdna4_dropin)"
+    if [[ ${IS_RDNA4:-false} == true ]]; then
+        [[ -e "$dropin" || -L "$dropin" ]] && return 0
+        gpu_rdna4_sleep_dropin | _gpu_write_file "$dropin"
+        [[ -e "$dropin" ]] || return 1
+        echo written
+    elif [[ -f "$dropin" && "$(cat "$dropin")" == "$(gpu_rdna4_sleep_dropin)" ]]; then
+        ${GPU_SUDO:-} rm -f "$dropin" || return 1
+        echo removed
+    fi
+}
+
+# The power button's first setting, which Settings owns from then on. On an
+# RX 9000 card it shuts down, since a suspend there often never wakes, and the
+# stamp keeps the update's one-time move below off this machine.
+gpu_write_power_key_default() {
+    local conf stamp action=suspend
+    conf="$(_gpu_power_key_conf)" stamp="$(_gpu_rdna4_key_stamp)"
+    [[ -e "$conf" ]] && return 0
+    [[ ${IS_RDNA4:-false} == true ]] && action=poweroff
+    printf '[Login]\nHandlePowerKey=%s\n' "$action" | _gpu_write_file "$conf"
+    [[ -e "$conf" ]] || return 1
+    [[ $action == poweroff ]] || return 0
+    : | _gpu_write_file "$stamp"
+}
+
+# Installs from before: on an RX 9000, a power button still on the suspend setup
+# used to write moves to power off, once. Settings writes the same text for
+# Suspend, so the stamp stops it from ever happening again. Prints "moved".
+gpu_migrate_rdna4_power_key() {
+    local conf stamp
+    conf="$(_gpu_power_key_conf)" stamp="$(_gpu_rdna4_key_stamp)"
+    [[ ${IS_RDNA4:-false} == true && ! -e "$stamp" ]] || return 0
+    if [[ "$(cat "$conf" 2>/dev/null)" == $'[Login]\nHandlePowerKey=suspend' ]]; then
+        printf '[Login]\nHandlePowerKey=poweroff\n' | _gpu_write_file "$conf"
+        [[ "$(cat "$conf" 2>/dev/null)" == $'[Login]\nHandlePowerKey=poweroff' ]] || return 1
+        echo moved
+    fi
+    : | _gpu_write_file "$stamp"
 }
 
 # ── gpu_apply_hypr_tweaks <user_home> ───────────────────────────────────────

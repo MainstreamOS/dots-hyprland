@@ -3676,5 +3676,10 @@
   "The anti-cheat kernel's headers are removed": "The anti-cheat kernel's headers are removed",
   "The anti-cheat kernel's headers stay, since another package needs them": "The anti-cheat kernel's headers stay, since another package needs them",
   "The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again.": "The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again.",
-  "%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again.": "%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again."
+  "%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again.": "%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again.",
+  "Could not update the sleep setting for the RX 9000 graphics card": "Could not update the sleep setting for the RX 9000 graphics card",
+  "RX 9000 graphics: a sleep that fails now leaves the desktop running": "RX 9000 graphics: a sleep that fails now leaves the desktop running",
+  "Removed the RX 9000 sleep setting now that the card is gone": "Removed the RX 9000 sleep setting now that the card is gone",
+  "RX 9000 graphics often do not wake from sleep, so the power button now shuts down. Settings > Power can change it back.": "RX 9000 graphics often do not wake from sleep, so the power button now shuts down. Settings > Power can change it back.",
+  "Could not change the power button setting": "Could not change the power button setting"
 }
