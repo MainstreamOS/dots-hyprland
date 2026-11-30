@@ -371,9 +371,20 @@ git checkout "$REPO_BRANCH" 2>/dev/null || git checkout -B "$REPO_BRANCH" "origi
 # they apply the tag after it.
 BASE_REF="$APPLIED_TAG"
 case "$APPLIED_TAG" in 1.0.3|1.0.4) BASE_REF="1.0.2" ;; esac
+# An Edge marker names the commit it applied, which is not a tag.
+BASE_COMMIT=""
+if [[ "$BASE_REF" =~ ^edge-([0-9a-f]{7,})$ ]]; then
+    BASE_COMMIT=$(git rev-parse -q --verify "${BASH_REMATCH[1]}^{commit}" 2>/dev/null)
+elif [[ -n "$BASE_REF" ]]; then
+    BASE_COMMIT=$(git rev-parse -q --verify "refs/tags/$BASE_REF^{commit}" 2>/dev/null)
+fi
 EXTRA_ARGS=()
-if [[ -n "$BASE_REF" ]] && git rev-parse --verify "refs/tags/$BASE_REF" >/dev/null 2>&1; then
-    git reset --hard "refs/tags/$BASE_REF" >/dev/null || true
+if [[ -n "$BASE_COMMIT" ]]; then
+    git reset --hard "$BASE_COMMIT" >/dev/null || true
+    # Re-applying what is already applied leaves an empty hop, which applies nothing.
+    if [[ $FORCE -eq 1 && "$BASE_COMMIT" == "$(git rev-parse -q --verify "$TARGET_REF^{commit}" 2>/dev/null)" ]]; then
+        EXTRA_ARGS+=(--force)
+    fi
 else
     # With no base to park on, the jump below can land exactly where the
     # clone already sits, leaving exp-update an empty hop to read: it

@@ -1254,8 +1254,8 @@ exp_base_load() {
 # Where this update starts from. EXP_RANGE_BASE is the one earlier commit the
 # changed files are read against, when there is one to trust. A forced run
 # without one counts a file as untouched when any earlier release shipped it
-# as is; with one, as on every Edge update, a file kept at an older release
-# is backed up before it is replaced.
+# as is; with one, a file kept at an older release is backed up before it is
+# replaced.
 exp_base_init() {
   local head prev
   EXP_BASE_SPEC="" EXP_RANGE_BASE=""

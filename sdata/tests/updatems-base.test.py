@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Runs updatems against a local origin and records the hop and the arguments it hands
+exp-update, which a stand-in ./setup in the fixture clone writes down."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+UPDATEMS = ROOT / 'sdata/update/updatems'
+
+SETUP = '''#!/usr/bin/env bash
+{ echo "ARGS $*"; echo "PREV $(git rev-parse -q --verify 'HEAD@{1}^{commit}')"; echo "HEAD $(git rev-parse HEAD)"; } >>"$UPDATEMS_TEST_LOG"
+'''
+STUBS = {
+    'pacman': '[[ "$1 $2" == "-Qq mainstream-system" ]]',
+    'sudo': 'echo "sudo is a stub" >&2; exit 1',
+    'pkexec': 'echo "pkexec is a stub" >&2; exit 1',
+    'run0': 'echo "run0 is a stub" >&2; exit 1',
+    'qs': 'exit 1',
+    'hyprctl': 'exit 1',
+    'systemctl': 'exit 0',
+}
+
+
+class Fixture:
+    """An origin with commits A, B and C (A tagged 1.0.2 and 2.0.0, B tagged 2.1.0 annotated),
+    and a clone parked on the commit its marker says was applied."""
+
+    def __init__(self, tmp):
+        self.tmp = Path(tmp)
+        self.log = self.tmp / 'setup.log'
+        home = self.tmp / 'home'
+        stubs = self.tmp / 'stubs'
+        for d in (home, stubs, self.tmp / 'run'):
+            d.mkdir()
+        for name, body in STUBS.items():
+            (stubs / name).write_text(f'#!/usr/bin/env bash\n{body}\n')
+            (stubs / name).chmod(0o755)
+        self.env = {
+            'HOME': str(home), 'PATH': f'{stubs}:/usr/bin:/bin', 'LANG': 'C.UTF-8',
+            'XDG_RUNTIME_DIR': str(self.tmp / 'run'), 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1',
+            'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t',
+            'UPDATEMS_TEST_LOG': str(self.log),
+            'MAINSTREAM_DOTFILES_DIR': str(self.tmp / 'clone'),
+            'MAINSTREAM_DOTFILES_REPO': str(self.tmp / 'origin.git'),
+        }
+        work = self.tmp / 'work'
+        self.git('init', '-q', '-b', 'mainstream', str(work))
+        (work / 'setup').write_text(SETUP)
+        (work / 'setup').chmod(0o755)
+        (work / 'dots/.config').mkdir(parents=True)
+        self.commits = {}
+        for name, change in (('A', 'a1'), ('B', 'a2'), ('C', 'a3')):
+            (work / 'dots/.config/a.conf').write_text(change + '\n')
+            self.git('-C', str(work), 'add', '-A')
+            self.git('-C', str(work), 'commit', '-q', '-m', name)
+            self.commits[name] = self.git('-C', str(work), 'rev-parse', 'HEAD').strip()
+        self.git('-C', str(work), 'tag', '1.0.2', self.commits['A'])
+        self.git('-C', str(work), 'tag', '2.0.0', self.commits['A'])
+        self.git('-C', str(work), 'tag', '-a', '-m', '2.1.0', '2.1.0', self.commits['B'])
+        self.git('clone', '-q', '--bare', str(work), str(self.tmp / 'origin.git'))
+        self.git('clone', '-q', '--branch', 'mainstream', str(self.tmp / 'origin.git'), str(self.tmp / 'clone'))
+
+    def git(self, *args):
+        return subprocess.run(['git', *args], check=True, capture_output=True, text=True, env=self.env).stdout
+
+    def short(self, name, length=None):
+        """The commit's short name: at a given length, or as updatems writes it."""
+        if length:
+            return self.commits[name][:length]
+        return self.git('-C', self.env['MAINSTREAM_DOTFILES_DIR'], 'rev-parse', '--short', self.commits[name]).strip()
+
+    def run(self, applied, marker, *flags):
+        """Parks the clone on the applied commit, writes the marker, runs updatems; returns
+        (exp-update arguments, hop start, hop end, what it warned, the marker after)."""
+        clone = self.tmp / 'clone'
+        self.git('-C', str(clone), 'reset', '-q', '--hard', self.commits[applied])
+        (clone / '.updatems-applied-tag').write_text(marker + '\n')
+        self.log.unlink(missing_ok=True)
+        out = subprocess.run(['bash', str(UPDATEMS), *flags], capture_output=True, text=True, env=self.env, timeout=60)
+        if out.returncode != 0:
+            raise AssertionError(f'updatems exited {out.returncode}:\n{out.stdout}\n{out.stderr}')
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        record = dict(line.split(' ', 1) if ' ' in line else (line, '') for line in lines)
+        names = {sha: name for name, sha in self.commits.items()}
+        return (record.get('ARGS', '').split(), names.get(record.get('PREV')), names.get(record.get('HEAD')),
+                out.stderr, (clone / '.updatems-applied-tag').read_text().strip())
+
+
+class UpdatemsBaseTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.f = Fixture(self._tmp.name)
+        self.base_args = ['exp-update', '--skip-notice', '--non-interactive', '--default-choice', 'backup', '-p']
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_edge_hop_starts_at_the_applied_commit(self):
+        args, prev, head, warned, marker = self.f.run('A', f'edge-{self.f.short("A")}', '--edge')
+        self.assertEqual(args, self.base_args)
+        self.assertEqual((prev, head), ('A', 'C'))
+        self.assertNotIn('No usable base ref', warned)
+        self.assertEqual(marker, f'edge-{self.f.short("C")}')
+
+    def test_edge_marker_of_another_length_resolves(self):
+        for length in (7, 12, 40):
+            with self.subTest(length=length):
+                args, prev, head, _, _ = self.f.run('B', f'edge-{self.f.short("B", length)}', '--edge')
+                self.assertEqual((args, prev, head), (self.base_args, 'B', 'C'))
+
+    def test_edge_marker_the_clone_lacks_compares_the_whole_tree(self):
+        args, _, head, warned, _ = self.f.run('B', 'edge-0123456789', '--edge')
+        self.assertEqual(args, self.base_args + ['--force'])
+        self.assertEqual(head, 'C')
+        self.assertIn('No usable base ref (edge-0123456789)', warned)
+
+    def test_turning_edge_off_hops_from_the_edge_commit_to_the_release(self):
+        args, prev, head, warned, marker = self.f.run('C', f'edge-{self.f.short("C")}')
+        self.assertEqual((args, prev, head, marker), (self.base_args, 'C', 'B', '2.1.0'))
+        self.assertNotIn('No usable base ref', warned)
+
+    def test_release_hop_starts_at_the_applied_tag(self):
+        args, prev, head, _, marker = self.f.run('A', '2.0.0')
+        self.assertEqual((args, prev, head, marker), (self.base_args, 'A', 'B', '2.1.0'))
+
+    def test_truncated_1_0_3_hop_starts_at_1_0_2(self):
+        args, prev, head, _, _ = self.f.run('B', '1.0.3')
+        self.assertEqual((args, prev, head), (self.base_args, 'A', 'B'))
+
+    def test_unknown_tag_compares_the_whole_tree(self):
+        args, _, head, warned, _ = self.f.run('A', '1.9.9')
+        self.assertEqual((args, head), (self.base_args + ['--force'], 'B'))
+        self.assertIn('No usable base ref (1.9.9)', warned)
+
+    def test_force_at_the_applied_release_reapplies(self):
+        args, prev, head, _, _ = self.f.run('B', '2.1.0', '--force')
+        self.assertEqual((args, prev, head), (self.base_args + ['--force'], 'B', 'B'))
+
+    def test_force_at_the_applied_edge_commit_reapplies(self):
+        args, prev, head, _, _ = self.f.run('C', f'edge-{self.f.short("C")}', '--edge', '--force')
+        self.assertEqual((args, prev, head), (self.base_args + ['--force'], 'C', 'C'))
+
+    def test_force_to_a_newer_release_keeps_the_hop(self):
+        args, prev, head, _, _ = self.f.run('A', '2.0.0', '--force')
+        self.assertEqual((args, prev, head), (self.base_args, 'A', 'B'))
+
+    def test_already_applied_runs_nothing(self):
+        args, _, _, _, _ = self.f.run('C', f'edge-{self.f.short("C")}', '--edge')
+        self.assertEqual(args, [])
+
+
+if __name__ == '__main__': unittest.main()

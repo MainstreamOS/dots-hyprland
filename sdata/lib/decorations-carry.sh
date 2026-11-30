@@ -72,7 +72,7 @@ deco_carry_begin() {
   rev=$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD@{1}^{commit}' 2>/dev/null) || return 0
   revs+=("$rev")
   # A forced run's HEAD@{1} is trusted when it is an earlier commit of this
-  # branch, as on every Edge update, where it is the last applied one. When it
+  # branch, which is where the last update left the clone. When it
   # is not, it is only where the clone happened to sit: the branch tip after a
   # fresh clone, or a later commit after a downgrade. Then every earlier
   # release is compared as well, and a value is the user's only when none of
