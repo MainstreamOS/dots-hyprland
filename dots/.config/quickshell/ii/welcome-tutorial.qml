@@ -9577,7 +9577,7 @@ readonly property var drawerApps: root.drawerApps
                             materialIcon: "help"
                             mainText: Translation.tr("Docs")
                             onClicked: {
-                                Qt.openUrlExternally("https://mainstreamos.org/#desktop")
+                                Qt.openUrlExternally("https://mainstreamos.org/docs#desktop")
                             }
                         }
                         RippleButtonWithIcon {

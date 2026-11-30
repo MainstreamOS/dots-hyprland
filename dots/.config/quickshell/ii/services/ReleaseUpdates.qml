@@ -235,7 +235,7 @@ Singleton {
     }
 
     function openChangelog() {
-        Quickshell.execDetached(["xdg-open", "https://mainstreamos.org/#changelog"]);
+        Quickshell.execDetached(["xdg-open", "https://mainstreamos.org/docs#changelog"]);
     }
 
     // notify-send prints the chosen action's name and only exits once the

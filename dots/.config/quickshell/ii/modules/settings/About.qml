@@ -182,7 +182,7 @@ ContentPage {
             RippleButtonWithIcon {
                 materialIcon: "auto_stories"
                 mainText: Translation.tr("Documentation")
-                onClicked: Qt.openUrlExternally("https://mainstreamos.org/#desktop")
+                onClicked: Qt.openUrlExternally("https://mainstreamos.org/docs#desktop")
             }
             RippleButtonWithIcon {
                 materialIcon: "adjust"

@@ -33,7 +33,7 @@ Mainstream OS is a rolling-release operating system built on Arch Linux, paired 
 
 - **Initial acknowledgment:** Within 72 hours
 - **Triage & status update:** Within 7 days
-- **Fix & disclosure:** Coordinated disclosure once a patched release or signed package update is published. Security releases are marked with the **Security** badge in the [Changelog](https://mainstreamos.org/#changelog) and surface an immediate red update indicator in the desktop bar.
+- **Fix & disclosure:** Coordinated disclosure once a patched release or signed package update is published. Security releases are marked with the **Security** badge in the [Changelog](https://mainstreamos.org/docs#changelog) and surface an immediate red update indicator in the desktop bar.
 
 ## Build, Package & Update Integrity
 
@@ -41,4 +41,4 @@ Mainstream OS is a rolling-release operating system built on Arch Linux, paired 
 - **Verified upstream sources:** Packages built in [`MainstreamOS/packages`](https://github.com/MainstreamOS/packages) verify upstream source checksums (`sha256sums` / `b2sums`) and upstream PGP signatures (`validpgpkeys`) before compilation, and every output package and database is signed with the Mainstream signing key (`D644 BEB9 C1B7 668E 3A6C 16DA 8D56 7345 B265 848E`, published at [`https://mainstreamos.org/mainstream.pub`](https://mainstreamos.org/mainstream.pub)).
 - **Snapshot-backed updates:** Updates through **Settings → Update** (`mainstream-update-helper`) take automatic Btrfs snapshots via Snapper before and after package transactions so any update can be rolled back from the Limine boot menu.
 
-For a full overview of Mainstream's default firewall rules, ISO verification steps, and repository model, see the [Security documentation on mainstreamos.org](https://mainstreamos.org/#security).
+For a full overview of Mainstream's default firewall rules, ISO verification steps, and repository model, see the [Security documentation on mainstreamos.org](https://mainstreamos.org/docs#security).

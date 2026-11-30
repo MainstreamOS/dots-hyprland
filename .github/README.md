@@ -3,7 +3,7 @@
 ![](https://img.shields.io/github/last-commit/MainstreamOS/dots-hyprland/mainstream?style=for-the-badge&color=8ad7eb&logo=git&logoColor=D9E0EE&labelColor=1E202B)
 ![](https://img.shields.io/github/repo-size/MainstreamOS/dots-hyprland?color=86dbce&label=SIZE&logo=protondrive&style=for-the-badge&logoColor=D9E0EE&labelColor=1E202B)
 ![](https://img.shields.io/badge/license-GPLv3-86dbd7?style=for-the-badge&labelColor=1E202B)
-<a href="https://mainstreamos.org"><img src="https://img.shields.io/badge/docs-mainstreamos.org-86dbc0?style=for-the-badge&labelColor=1E202B" alt="Documentation"></a>
+<a href="https://mainstreamos.org/docs"><img src="https://img.shields.io/badge/docs-mainstreamos.org-86dbc0?style=for-the-badge&labelColor=1E202B" alt="Documentation"></a>
 
 </div>
 
@@ -19,7 +19,7 @@ The shell — the bar, the side panels, the search box — is a lean, heavily mo
 
 ## Install
 
-- **The OS (recommended)** — [Download the ISO](https://mainstreamos.org/download) (x86_64 · 3.1 GB), flash it to a USB drive, boot and click through. Dual-boot, full-disk encryption and your own partition layout are all set up during the install itself. An experimental [legacy-NVIDIA edition](https://mainstreamos.org/#legacy-nvidia) (4.5 GB) covers older NVIDIA cards, back to the GeForce 400 series, and an experimental [MacBook edition](https://mainstreamos.org/#intel-macs) (3.0 GB) covers Intel Macs with Apple's T2 chip.
+- **The OS (recommended)** — [Download the ISO](https://mainstreamos.org/download) (x86_64 · 3.1 GB), flash it to a USB drive, boot and click through. Dual-boot, full-disk encryption and your own partition layout are all set up during the install itself. An experimental [legacy-NVIDIA edition](https://mainstreamos.org/docs#legacy-nvidia) (4.5 GB) covers older NVIDIA cards, back to the GeForce 400 series, and an experimental [MacBook edition](https://mainstreamos.org/docs#intel-macs) (3.0 GB) covers Intel Macs with Apple's T2 chip.
 - **On an existing Arch install** — one command, about 10 minutes:
 
   ```bash
@@ -35,10 +35,10 @@ The shell — the bar, the side panels, the search box — is a lean, heavily mo
   bash <(curl -fsSL https://mainstreamos.org/install.sh) --edge         # the mainstream branch, ahead of any release
   ```
 
-  See [all the options](https://mainstreamos.org/#install-script).
+  See [all the options](https://mainstreamos.org/docs#install-script).
 - Once you're in, the Welcome app walks you through setting up your desktop and apps. `Super` + `Tab` opens the keybind list and `Super` + `T` opens a terminal.
 
-See the [install guides](https://mainstreamos.org/#install-iso) for details.
+See the [install guides](https://mainstreamos.org/docs#install-iso) for details.
 
 ## Features
 
@@ -141,7 +141,7 @@ See the [install guides](https://mainstreamos.org/#install-iso) for details.
 Mainstream separates **rolling system packages**, **numbered desktop releases**, and **installation media**:
 
 - **System packages (rolling)**: Arch Linux (`core`, `extra`, `multilib`) and the signed [`[mainstream]`](https://github.com/MainstreamOS/packages) repository update continuously. You never need to reinstall when a new release comes out.
-- **Mainstream desktop & tooling (`MAJOR.MINOR.PATCH`)**: The shell, Settings app, and system helpers ship as numbered releases through **Settings → Update** (and the [Changelog](https://mainstreamos.org/#changelog)):
+- **Mainstream desktop & tooling (`MAJOR.MINOR.PATCH`)**: The shell, Settings app, and system helpers ship as numbered releases through **Settings → Update** (and the [Changelog](https://mainstreamos.org/docs#changelog)):
   - **`MAJOR` (`4.0.0`)**: Major shell redesigns, architectural milestones, or config migrations (applied automatically during update).
   - **`MINOR` (`4.1.0`)**: New features, settings pages, or visual modes that stay compatible with your existing setup.
   - **`PATCH` (`4.0.1`)**: Bug fixes, security fixes, and polish.
@@ -151,7 +151,7 @@ Mainstream separates **rolling system packages**, **numbered desktop releases**,
 ## Support
 
 - [Discord](https://discord.gg/WJ3AUK5Aqd) — live help and community
-- [Documentation](https://mainstreamos.org) — install guides, every settings page, creative setup, and the security model
+- [Documentation](https://mainstreamos.org/docs) — install guides, every settings page, creative setup, and the security model
 - [Issues](https://github.com/MainstreamOS/dots-hyprland/issues) for bugs, [Discussions](https://github.com/MainstreamOS/dots-hyprland/discussions) or the [Mainstream Discord](https://discord.gg/WJ3AUK5Aqd) for questions and ideas
 - [Security policy](SECURITY.md) — supported versions and how to report a security vulnerability privately
 

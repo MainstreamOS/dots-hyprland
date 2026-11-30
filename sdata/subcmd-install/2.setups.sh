@@ -1541,7 +1541,7 @@ DOCUMENTATION_URL="https://mainstreamos.org/docs"
 SUPPORT_URL="https://github.com/MainstreamOS/dots-hyprland/discussions"
 BUG_REPORT_URL="https://github.com/MainstreamOS/dots-hyprland/issues"
 PRIVACY_POLICY_URL="https://mainstreamos.org/privacy"
-DONATE_URL="https://mainstreamos.org/donate"
+DONATE_URL="https://mainstreamos.org/docs#donate"
 LOGO=mainstream-logo
 EOF
 }
