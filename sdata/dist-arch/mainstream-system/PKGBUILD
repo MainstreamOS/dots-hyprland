@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=45
+pkgrel=46
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -101,6 +101,7 @@ source=(
   efi-old-partition-hook
   mglru.tmpfiles
   memory.sysctl
+  udisks2-mount-options.conf
 )
 sha256sums=(
   SKIP SKIP SKIP
@@ -108,7 +109,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -144,6 +145,7 @@ package() {
   install -Dm644 "$srcdir/mainstream.preset"             "$pkgdir/usr/lib/systemd/system-preset/80-mainstream.preset"
   install -Dm644 "$srcdir/hyprbars.conf"                 "$pkgdir/usr/share/mainstream/hyprbars.conf"
   install -Dm644 "$srcdir/scrolloverview.conf"           "$pkgdir/usr/share/mainstream/scrolloverview.conf"
+  install -Dm644 "$srcdir/udisks2-mount-options.conf"    "$pkgdir/usr/share/mainstream/udisks2-mount-options.conf"
   install -Dm755 "$srcdir/wallpaper-portal"              "$pkgdir/usr/lib/mainstream/wallpaper-portal"
   install -Dm644 "$srcdir/mainstream.portal"             "$pkgdir/usr/share/xdg-desktop-portal/portals/mainstream.portal"
   install -Dm644 "$srcdir/org.freedesktop.impl.portal.desktop.mainstream.service" \

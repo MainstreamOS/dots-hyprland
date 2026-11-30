@@ -156,6 +156,12 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
         [ -e "/usr/local/bin/$n-status-notify" ] || ln -sf "/usr/bin/$n-status-notify" "/usr/local/bin/$n-status-notify"
     done
     _fix_plugin_configs
+    # The file manager tries ntfs-3g first for NTFS drives. Once, by the release
+    # that brings it, and never over a file of the owner's, so removing it sticks.
+    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-46)" -lt 0 ]; then
+        [ -e /etc/udisks2/mount_options.conf ] || [ -L /etc/udisks2/mount_options.conf ] \
+            || install -Dm644 /usr/share/mainstream/udisks2-mount-options.conf /etc/udisks2/mount_options.conf
+    fi
     _refresh_plugin_refs
     _drop_preset_uki
     _limine_hash_prompt
