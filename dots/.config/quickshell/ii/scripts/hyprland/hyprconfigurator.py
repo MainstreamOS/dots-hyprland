@@ -1,5 +1,6 @@
 #!/usr/bin/env -S\_/bin/sh\_-c\_"source\_\$(eval\_echo\_\$ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate&&exec\_python\_-E\_"\$0"\_"\$@""
 import argparse
+import fcntl
 import re
 import os
 import subprocess
@@ -46,6 +47,16 @@ def generate_config_line(key, value):
     return f'hl.config({{{nested_structure}}})\n'
 
 def edit_hyprland_config(file_path, set_args, reset_args, live_eval=False):
+    # Several shell features rewrite this file at once; without the lock the last writer drops
+    # the others' edits. It is held through the apply, so Hyprland gets them in order.
+    path = os.path.abspath(file_path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _edit_hyprland_config(file_path, set_args, reset_args, live_eval)
+
+
+def _edit_hyprland_config(file_path, set_args, reset_args, live_eval):
     if os.path.exists(file_path):
         with open(file_path, 'r') as file:
             lines = file.readlines()
