@@ -63,7 +63,7 @@ ContentSection {
         color: Appearance.colors.colSubtext
         font.pixelSize: Appearance.font.pixelSize.smaller
         wrapMode: Text.WordWrap
-        text: Translation.tr("Anti-cheat games need Secure Boot turned on. Setting it up here adds your own signing keys alongside Microsoft's, so Mainstream keeps starting, and Windows and hardware that rely on Microsoft's keys keep working.")
+        text: Translation.tr("Anti-cheat games require Secure Boot. Setting it up here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.")
     }
 
     ColumnLayout {
@@ -75,14 +75,14 @@ ContentSection {
             Layout.fillWidth: true
             visible: SystemSecurity.closeRefused
             materialIcon: "lock"
-            text: Translation.tr("Settings stays open until the change in progress finishes.")
+            text: Translation.tr("Settings will stay open until this finishes.")
         }
 
         NoticeBox {
             Layout.fillWidth: true
             visible: SystemSecurity.probeFailed
             materialIcon: "sync_problem"
-            text: Translation.tr("Security status could not be read. Try Refresh.")
+            text: Translation.tr("Couldn't read security status. Try refreshing.")
 
             Item {
                 Layout.fillWidth: true
@@ -158,7 +158,7 @@ ContentSection {
             case "enrolled":
                 return Translation.tr("Keys enrolled");
             case "restorable":
-                return Translation.tr("Keys kept");
+                return Translation.tr("Keys saved");
             default:
                 return Translation.tr("Disabled");
             }
@@ -179,19 +179,19 @@ ContentSection {
             case "loading":
                 return SystemSecurity.probeFailed ? "" : Translation.tr("Reading UEFI firmware state…");
             case "legacy":
-                return Translation.tr("Secure Boot requires UEFI firmware and is not available in Legacy BIOS mode.");
+                return Translation.tr("Secure Boot requires UEFI firmware and isn't available in Legacy BIOS mode.");
             case "enabled":
                 if (SystemSecurity.sbctlVerified)
                     return Translation.tr("Boot files verified");
                 if (SystemSecurity.sbctlKeysExist)
-                    return Translation.tr("Keys enrolled, signed status not checked");
+                    return Translation.tr("Keys enrolled (boot files not verified)");
                 return Translation.tr("Firmware keys active");
             case "setup":
                 return Translation.tr("The firmware is in Setup Mode and ready to enroll your keys.");
             case "enrolled":
                 return Translation.tr("Your signing keys are enrolled. Turn on Secure Boot in UEFI setup to finish.");
             case "restorable":
-                return Translation.tr("This system was restored from before Secure Boot was set up. Its signing keys were kept, so signing can be set up again without clearing anything in UEFI setup.");
+                return Translation.tr("This system was restored from a snapshot taken before Secure Boot was set up. Your signing keys are still saved, so you can restore signing here without clearing keys in UEFI setup.");
             default:
                 return Translation.tr("Clear the existing Secure Boot keys in UEFI setup to enter Setup Mode before enrolling.");
             }
@@ -204,8 +204,8 @@ ContentSection {
             visible: secureBootCard.keysMissing
             materialIcon: "warning"
             text: SystemSecurity.signingKeysKept
-                ? Translation.tr("Secure Boot is on, but this system was restored from before it was set up and is not signing its boot files. Its signing keys were kept: set up signing again now, before a system update leaves it unable to start.")
-                : Translation.tr("Secure Boot is on, but this system no longer has its signing keys. This happens after restoring an older snapshot. A system update could leave it unable to start: turn Secure Boot off in UEFI setup, or clear its keys there and set it up again.")
+                ? Translation.tr("Secure Boot is on, but this restored system isn't signing its boot files. Your keys are still saved; restore signing now before a future update prevents your PC from booting.")
+                : Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
         }
 
         StyledText {
@@ -214,7 +214,7 @@ ContentSection {
             wrapMode: Text.WordWrap
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
-            text: Translation.tr("Snapshots taken before Secure Boot was set up cannot be started from the boot menu while it is on.")
+            text: Translation.tr("Snapshots taken before Secure Boot was enabled can't boot while Secure Boot is turned on.")
         }
 
         Flow {
@@ -227,8 +227,8 @@ ContentSection {
                 visible: secureBootCard.canRestoreSigning
                 variant: "primary"
                 materialIcon: "key"
-                caption: Translation.tr("Set up signing again")
-                busyCaption: Translation.tr("Setting up signing…")
+                caption: Translation.tr("Restore signing")
+                busyCaption: Translation.tr("Restoring signing…")
                 busy: SystemSecurity.busyAction === "sb-restore"
                 enabled: SystemSecurity.canChangeBoot
                 onClicked: SystemSecurity.restoreSigning()
@@ -238,7 +238,7 @@ ContentSection {
                 visible: root.secureBootState === "enrolled"
                 variant: "primary"
                 materialIcon: "restart_alt"
-                caption: Translation.tr("Reboot to UEFI Setup")
+                caption: Translation.tr("Restart to UEFI setup")
                 enabled: !SystemSecurity.busy
                 onClicked: root.togglePanel("firmware-reboot")
             }
@@ -273,7 +273,7 @@ ContentSection {
                         wrapMode: Text.WordWrap
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
-                        text: Translation.tr("Restart into UEFI setup, open the Secure Boot settings, and clear or delete the Secure Boot keys to enter Setup Mode.")
+                        text: Translation.tr("Restart into UEFI setup, open Secure Boot settings, and clear or delete the Secure Boot keys to enter Setup Mode.")
                     }
                 }
 
@@ -289,23 +289,23 @@ ContentSection {
                         wrapMode: Text.WordWrap
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
-                        text: Translation.tr("Start Mainstream again and come back here to create and enroll your signing keys.")
+                        text: Translation.tr("Boot back into Mainstream and return here to create and enroll your signing keys.")
                     }
                 }
 
                 ActionButton {
                     visible: !secureBootCard.confirmingReboot
                     materialIcon: "restart_alt"
-                    caption: Translation.tr("Reboot to UEFI Setup")
+                    caption: Translation.tr("Restart to UEFI setup")
                     enabled: !SystemSecurity.busy && !SystemKernels.busy && SystemSecurity.unsupportedReason === ""
                     onClicked: root.togglePanel("firmware-reboot")
                 }
             },
             ConfirmRow {
                 visible: secureBootCard.confirmingReboot
-                prompt: Translation.tr("Restart this computer into UEFI setup now? Save any open work first.")
+                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
                 actionIcon: "restart_alt"
-                actionText: Translation.tr("Reboot now")
+                actionText: Translation.tr("Restart now")
                 actionEnabled: !SystemSecurity.busy && !SystemKernels.busy
                 onCanceled: root.closePanel()
                 onConfirmed: {
@@ -323,7 +323,7 @@ ContentSection {
                     wrapMode: Text.WordWrap
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnLayer1
-                    text: Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and the manufacturer's keys, locks the boot menu against changes, and signs your boot files.")
+                    text: Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files.")
                 }
 
                 ActionButton {
@@ -340,8 +340,8 @@ ContentSection {
                 ConfirmRow {
                     visible: secureBootCard.confirmingEnable
                     prompt: SystemSecurity.windowsDetected
-                        ? Translation.tr("Create signing keys and enroll them in this computer's firmware? Boot files are signed and checked first. BitLocker will ask for its recovery key the next time Windows starts unless it is paused: pause it in Windows or have the 48-digit key ready.")
-                        : Translation.tr("Create signing keys and enroll them in this computer's firmware? Boot files are signed and checked first.")
+                        ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                        : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.")
                     actionVariant: "primary"
                     actionIcon: "verified_user"
                     actionText: Translation.tr("Create and enroll")

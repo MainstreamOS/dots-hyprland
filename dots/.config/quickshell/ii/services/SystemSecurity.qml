@@ -181,46 +181,46 @@ Singleton {
     // exit code picks the sentence shown.
     function failureText(action, code) {
         if (code === 4)
-            return Translation.tr("A required package could not be installed. Check your internet connection and try again.");
+            return Translation.tr("Couldn't install a required package. Check your internet connection and try again.");
         if (code === 3 && action === "sb-restore" && root.unsupportedText.length === 0)
-            return Translation.tr("This system's signing keys could not be found. Turn Secure Boot off in UEFI setup, or clear its keys there and set it up again.");
+            return Translation.tr("Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.");
         if (code === 3) {
             return root.unsupportedText.length > 0
                 ? root.unsupportedText
-                : Translation.tr("This computer does not meet the requirements for that right now.");
+                : Translation.tr("Your system doesn't meet the requirements for this action right now.");
         }
         switch (action) {
         case "sb-enable":
-            return Translation.tr("Could not create and enroll Secure Boot keys.");
+            return Translation.tr("Couldn't create and enroll Secure Boot keys.");
         case "sb-sign":
-            return Translation.tr("Could not re-sign boot files.");
+            return Translation.tr("Couldn't re-sign boot files.");
         case "sb-restore":
-            return Translation.tr("Could not set up signing again.");
+            return Translation.tr("Couldn't restore signing.");
         case "ac-setup":
             return code === 6
-                ? Translation.tr("The boot partition does not have room for the anti-cheat start.")
-                : Translation.tr("Could not set up the anti-cheat start.");
+                ? Translation.tr("Not enough free space on the boot partition to set up Anti-Cheat mode.")
+                : Translation.tr("Couldn't set up Anti-Cheat mode.");
         case "ac-start":
-            return Translation.tr("Could not restart into the anti-cheat start.");
+            return Translation.tr("Couldn't restart into Anti-Cheat mode.");
         case "ac-remove":
-            return Translation.tr("Could not remove the anti-cheat start.");
+            return Translation.tr("Couldn't remove Anti-Cheat mode.");
         default:
-            return Translation.tr("The change could not be applied.");
+            return Translation.tr("Couldn't apply the change.");
         }
     }
 
     function successSummary(action) {
         switch (action) {
         case "sb-enable":
-            return Translation.tr("Secure Boot keys enrolled and boot files signed. Restart and turn on Secure Boot in UEFI setup if it is not on already.");
+            return Translation.tr("Secure Boot keys enrolled and boot files signed. Restart and turn on Secure Boot in UEFI setup if it isn't on already.");
         case "sb-sign":
             return Translation.tr("Boot files re-signed and verified.");
         case "sb-restore":
-            return Translation.tr("Signing is set up again, and the boot files are signed and verified.");
+            return Translation.tr("Signing restored. Boot files are signed and verified.");
         case "ac-setup":
-            return Translation.tr("The anti-cheat start is set up. Restart into it before playing a protected game.");
+            return Translation.tr("Anti-Cheat mode is ready. Restart into it before launching a protected game.");
         case "ac-remove":
-            return Translation.tr("The anti-cheat start was removed.");
+            return Translation.tr("Anti-Cheat mode removed.");
         default:
             return "";
         }

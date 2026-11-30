@@ -297,7 +297,7 @@ ContentPage {
             root.outputText += "\n\n" + Translation.tr("Update finished with exit code %1.").arg(exitCode);
         }
         if (root.resolveNoSpace)
-            root.outputText += "\n" + Translation.tr("DaVinci Resolve was not updated because there is not enough free disk space to build the new version. Free some space in your home folder, then run the update again. The version you have keeps working.");
+            root.outputText += "\n" + Translation.tr("DaVinci Resolve wasn't updated because there isn't enough free disk space to build the new version. Free up space in your home folder, then run the update again. Your current version will keep working.");
         if (root.bootBroken)
             root.outputText += "\n\n" + root.bootBrokenText();
         if (root.rebootRequired)
@@ -1167,7 +1167,7 @@ ContentPage {
                     checked: root.flagSkipResolve
                     onCheckedChanged: Config.options.updates.advanced.skipResolve = checked
                     StyledToolTip {
-                        text: Translation.tr("Leave DaVinci Resolve as it is when updating. It is built on this computer from Blackmagic's download, so a new version means an 11 GB download and a long build. Turn this on to update it yourself instead.")
+                        text: Translation.tr("Skip DaVinci Resolve during system updates. Updating it requires an ~11 GB download from Blackmagic and a long local build. Turn this on if you'd rather update it manually.")
                     }
                 }
                 ConfigSwitch {

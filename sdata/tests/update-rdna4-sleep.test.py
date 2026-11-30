@@ -82,7 +82,7 @@ class Rdna4SleepStepTests(unittest.TestCase):
         self.assertTrue(m.stamp.exists())
         self.assertEqual(m.hups(), 'systemctl kill -s HUP systemd-logind\n')
         self.assertEqual(len(said), 2)
-        self.assertTrue(all(line.startswith('OK RX 9000 graphics') for line in said))
+        self.assertTrue(all(line.startswith('OK RX 9000 ') for line in said))
         # A second update finds nothing to do and says nothing.
         self.assertEqual(m.run(), ([], 'RC=0'))
         self.assertEqual(m.hups(), 'systemctl kill -s HUP systemd-logind\n')
@@ -118,7 +118,7 @@ class Rdna4SleepStepTests(unittest.TestCase):
         m.write(m.key, SUSPEND)
         said, rc = m.run()
         self.assertIsNone(m.read(m.dropin))
-        self.assertEqual(said, ['OK Removed the RX 9000 sleep setting now that the card is gone'])
+        self.assertEqual(said, ['OK Removed the RX 9000 sleep workaround (no RX 9000 GPU detected)'])
         self.assertEqual(m.read(m.key), SUSPEND)
         self.assertFalse(m.stamp.exists())
         self.assertEqual(rc, 'RC=0')
@@ -131,7 +131,7 @@ class Rdna4SleepStepTests(unittest.TestCase):
         said, rc = m.run()
         self.assertEqual(m.read(m.key), SUSPEND)
         self.assertEqual(m.hups(), '')
-        self.assertEqual((said, rc), (['OK RX 9000 graphics: a sleep that fails now leaves the desktop running'], 'RC=0'))
+        self.assertEqual((said, rc), (['OK RX 9000 graphics: failed sleep will now return to the desktop instead of hanging'], 'RC=0'))
 
     def test_a_new_install_on_another_card_keeps_suspend(self):
         m = self.machine(RDNA2)
@@ -170,7 +170,7 @@ class Rdna4SleepStepTests(unittest.TestCase):
             m.key.parent.chmod(0o755)
             m.key.chmod(0o644)
         self.assertEqual(rc, 'RC=1')
-        self.assertIn('WARN Could not change the power button setting', said)
+        self.assertIn("WARN Couldn't change the power button setting", said)
         self.assertFalse(m.stamp.exists())
         self.assertEqual(m.read(m.key), SUSPEND)
         m.run()
@@ -185,7 +185,7 @@ class Rdna4SleepStepTests(unittest.TestCase):
         finally:
             m.dropin.parent.chmod(0o755)
         self.assertEqual(rc, 'RC=1')
-        self.assertIn('WARN Could not update the sleep setting for the RX 9000 graphics card', said)
+        self.assertIn("WARN Couldn't update the sleep setting for the RX 9000 graphics card", said)
         self.assertIsNone(m.read(m.dropin))
 
 

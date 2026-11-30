@@ -615,8 +615,8 @@ cmd_sb_restore() {
     if [[ -f $SBCTL_DB_KEY ]]; then
         die 3 "this system already has its signing keys"
     fi
-    attach_keys_subvolume kept || die 3 "no kept signing keys were found"
-    sbctl_has_keys || die 1 "the kept signing keys could not be read"
+    attach_keys_subvolume kept || die 3 "no backed-up signing keys were found"
+    sbctl_has_keys || die 1 "the backed-up signing keys could not be read"
 
     set_limine_default_kv ENABLE_ENROLL_LIMINE_CONFIG yes
     sign_and_verify
@@ -777,7 +777,7 @@ cmd_ac_setup() {
         log "ac-setup: adding the Mainstream OS Secure Boot CA to the firmware's db"
         mkdir -p -m 700 -- "$SBCTL_DIR/keys/custom/db" || die 1 "could not create sbctl's custom key folder"
         install -m 644 -- "$AC_CA_DER" "$SBCTL_DIR/keys/custom/db/mainstream-secure-boot-ca.der" || \
-            die 1 "could not hand the certificate to sbctl"
+            die 1 "could not import the certificate into sbctl"
         sbctl enroll-keys --append --partial db --custom --ignore-immutable >>"$LOG" 2>&1 || \
             die 1 "the firmware did not accept the Mainstream OS certificate"
         ac_ca_enrolled || die 1 "the Mainstream OS certificate is not in the firmware's db after enrolling it"
@@ -816,7 +816,7 @@ cmd_ac_start() {
             chattr -i -- "$name" 2>/dev/null || true
             rm -f -- "$name" 2>>"$LOG" || log "ac-start: the boot loader's one-shot entry could not be removed"
         fi
-        die 1 "the restart did not start"
+        die 1 "failed to initiate reboot"
     fi
 }
 

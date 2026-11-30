@@ -331,14 +331,14 @@ eac_nvidia_holds() {
                 _pkg_installed "$k-headers" && hold+=("$k-headers")
             done < <(_unversioned_kernel_deps "$r")
         done
-        echo ">>> $(t "The NVIDIA driver waits for the anti-cheat kernel's matching modules, so it keeps its version in this update.")"
-        [[ -z "$kernels" ]] || echo ">>> $(t "The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.")"
+        echo ">>> $(t "Holding back the NVIDIA driver in this update until matching Anti-Cheat kernel modules are available.")"
+        [[ -z "$kernels" ]] || echo ">>> $(t "Also holding back the standard kernel so it stays in sync with the NVIDIA driver.")"
     fi
     if [[ -n "$need_offered" ]] && ! _version_meets "$after" "$need_offered"; then
         for k in mainstream-performance-eac mainstream-performance-eac-headers "$mods"; do
             [[ "$(pacman -Qq -- "$k" 2>/dev/null)" == "$k" ]] && hold+=("$k")
         done
-        echo ">>> $(t "The anti-cheat kernel waits for the NVIDIA driver its modules are built for, so it keeps its version in this update.")"
+        echo ">>> $(t "Holding back the Anti-Cheat kernel in this update until the matching NVIDIA driver is available.")"
     fi
     local -A seen=()
     for k in "${hold[@]}"; do
@@ -371,7 +371,7 @@ if [[ ",${root_mount%% *}," == *,ro,* ]]; then
             grep -qxF -e "$_k" -e "linux-$_k" /usr/lib/modules/*/pkgbase 2>/dev/null && { kernel_entry="$_k"; break; }
         done
         [[ -n "$kernel_entry" ]] || kernel_entry="$(cat /usr/lib/modules/*/pkgbase 2>/dev/null | head -n 1)"
-        echo ">>> $(tf "It was started from a snapshot in the boot menu, which is always read-only. To get back to your normal system, reboot and in the boot menu choose the entry named \"%s\", the one sitting right underneath the Mainstream OS list. If you booted the snapshot to recover from a bad update, make it permanent first: Settings > Recovery > Restore Snapshot, then reboot into that \"%s\" entry and run the update again." "${kernel_entry:-linux}" "${kernel_entry:-linux}")"
+        echo ">>> $(tf "You're booted into a read-only snapshot from the boot menu. To return to your normal system, reboot and choose \"%s\" right below the Mainstream OS list. If you booted this snapshot to recover from a bad update, make it permanent first in Settings > Recovery > Restore Snapshot, then reboot into \"%s\" and run the update again." "${kernel_entry:-linux}" "${kernel_entry:-linux}")"
     else
         echo ">>> $(t "The filesystem took itself read-only, which it does after an error. Reboot, then run the update again. If it happens again, the disk needs checking: Settings > Recovery, or from a terminal \"sudo dmesg | grep -i btrfs\" shows what went wrong.")"
     fi
@@ -576,7 +576,7 @@ held_packages_notice() {
     echo ""
     echo ">>> $(tf "Nothing was changed. The update is blocked by packages that are held back from updating on this computer: %s" "${blocking//$'\n'/ }")"
     echo "   $(tf "All packages held back here: %s" "${held[*]}")"
-    echo "   $(t "Holds are set on the IgnorePkg or IgnoreGroup line of /etc/pacman.conf. Remove the ones you no longer need, together with the packages that belong with them, then run the update again.")"
+    echo "   $(t "Held packages are listed under IgnorePkg or IgnoreGroup in /etc/pacman.conf. Remove the ones you no longer need (along with any related packages), then run the update again.")"
 }
 
 # ── 0. Boot menu, before anything can rebuild the boot image ────────────────
@@ -966,7 +966,7 @@ else
     _rs_installed=$(jq -r '.installed // empty' <<<"$_rs_json" 2>/dev/null)
     _rs_latest=$(jq -r '.latest // empty' <<<"$_rs_json" 2>/dev/null)
     if [[ "$_rs_check" -eq 10 ]]; then
-        echo "── $(tf "Updating DaVinci Resolve from %s to %s. It downloads about 11 GB from Blackmagic and builds on this computer, which takes a while." "$_rs_installed" "$_rs_latest")"
+        echo "── $(tf "Updating DaVinci Resolve from %s to %s. This downloads about 11 GB from Blackmagic and builds locally, which takes a while." "$_rs_installed" "$_rs_latest")"
         _rs_args=(-y --anon)
         [[ "$RESOLVE_PKG" == davinci-resolve-studio ]] && _rs_args=(--studio "${_rs_args[@]}")
         BOOT_TOUCHED=1
@@ -977,18 +977,18 @@ else
             RESOLVE_NOTE=nospace
             echo "@@MAINSTREAM-UPDATE-RESOLVE-NOSPACE"
             echo ""
-            echo ">>> $(t "DaVinci Resolve was not updated: there is not enough free disk space to build the new version. The line above says how much it needs. Free some space in your home folder, then run the update again. The version you have keeps working.")"
+            echo ">>> $(t "Skipped DaVinci Resolve update: not enough free disk space to build it (see the required amount above). Free up space in your home folder and run the update again; your current version will keep working.")"
         elif [[ "$RESOLVE_RC" -ne 0 ]]; then
             echo ""
-            echo ">>> $(t "DaVinci Resolve did not update. The version you have keeps working, and the lines above say what went wrong.")"
+            echo ">>> $(t "DaVinci Resolve failed to update (see the errors above). Your current version will keep working.")"
         fi
     elif [[ "$_rs_check" -eq 0 && "$RESOLVE_PKG" == *-beta ]]; then
-        echo "── $(t "A beta of DaVinci Resolve is installed. Betas are updated by hand.")"
+        echo "── $(t "DaVinci Resolve Beta is installed. Beta versions must be updated manually.")"
     elif [[ "$_rs_check" -eq 0 ]]; then
         echo "── $(tf "DaVinci Resolve %s is up to date." "$_rs_installed")"
     else
         RESOLVE_NOTE=unchecked
-        echo "── $(t "Could not check for a new DaVinci Resolve because Blackmagic's site did not answer. The rest of the update is not affected.")"
+        echo "── $(t "Couldn't check for DaVinci Resolve updates (Blackmagic's website didn't respond). Continuing with the rest of the update.")"
     fi
 fi
 

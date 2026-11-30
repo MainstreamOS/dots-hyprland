@@ -210,35 +210,35 @@ Singleton {
         case 3:
             return root.unsupportedText.length > 0
                 ? root.unsupportedText
-                : Translation.tr("These settings cannot be changed on this system.");
+                : Translation.tr("These settings can't be changed on this system.");
         case 4:
             return action === "remove"
-                ? Translation.tr("%1 could not be removed.").arg(name)
-                : Translation.tr("%1 could not be installed. Check your internet connection and try again.").arg(name);
+                ? Translation.tr("Couldn't remove %1.").arg(name)
+                : Translation.tr("Couldn't install %1. Check your internet connection and try again.").arg(name);
         case 5:
-            return Translation.tr("This processor cannot run this kernel. It needs AVX2 (Intel from about 2013, AMD from about 2015).");
+            return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
         case 6:
-            return Translation.tr("The boot partition does not have room for another kernel.");
+            return Translation.tr("Not enough free space on the boot partition for another kernel.");
         case 7:
-            return Translation.tr("%1 is installed, but the graphics driver could not be built for it. Keep using the kernel you are on.").arg(name);
+            return Translation.tr("%1 is installed, but the graphics driver couldn't be built for it. Stay on your current kernel for now.").arg(name);
         case 8:
-            return Translation.tr("%1 cannot be removed right now.").arg(name);
+            return Translation.tr("%1 can't be removed right now.").arg(name);
         case 9:
-            return Translation.tr("This computer cannot store the choice. Choose it in the boot menu when the computer starts.");
+            return Translation.tr("Couldn't save your boot choice. Pick this kernel from the boot menu when you restart.");
         case 10:
-            return Translation.tr("An update or another system change is running. Try again when it has finished.");
+            return Translation.tr("Another system update is already running. Try again once it finishes.");
         case 11:
-            return Translation.tr("Not available yet.");
+            return Translation.tr("Not available in the repositories yet.");
         case 12:
-            return Translation.tr("The graphics driver is not built for this kernel. Keep using the kernel you are on.");
+            return Translation.tr("The graphics driver isn't built for this kernel. Stay on your current kernel for now.");
         case 13:
-            return Translation.tr("NVIDIA's driver does not load on this kernel yet.");
+            return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
         case 14:
-            return Translation.tr("Update the system first. This kernel's NVIDIA modules are built for another version of NVIDIA's driver than the one installed.");
+            return Translation.tr("Update your system first. This kernel's NVIDIA modules require a different driver version than the one currently installed.");
         case 15:
-            return Translation.tr("%1 is installed, but another kernel lost its graphics driver. Do not start that kernel until the graphics driver is built for it again.").arg(name);
+            return Translation.tr("%1 is installed, but another kernel's graphics driver was removed. Don't boot into that kernel until its driver is rebuilt.").arg(name);
         default:
-            return Translation.tr("The change could not be applied.");
+            return Translation.tr("Couldn't apply the change.");
         }
     }
 
@@ -247,12 +247,12 @@ Singleton {
         switch (action) {
         case "install":
             return root.canChooseNext
-                ? Translation.tr("%1 is installed. Choose \"Use at next start\", then restart to use it.").arg(name)
-                : Translation.tr("%1 is installed. To use it, restart and choose it in the boot menu.").arg(name);
+                ? Translation.tr("%1 is installed. Click \"Use on next restart\" and restart to switch to it.").arg(name)
+                : Translation.tr("%1 is installed. Restart and pick it from the boot menu to use it.").arg(name);
         case "remove":
             return Translation.tr("%1 was removed.").arg(name);
         case "next":
-            return Translation.tr("%1 starts the next time the computer starts.").arg(name);
+            return Translation.tr("%1 will boot on your next restart.").arg(name);
         default:
             return "";
         }

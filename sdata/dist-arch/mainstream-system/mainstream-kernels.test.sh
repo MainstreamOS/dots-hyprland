@@ -1048,7 +1048,7 @@ check "a refused name runs nothing" test ! -s "$T_STATE/calls.log"
 refute "a name with shell metacharacters is never run" test -e "$SENTINEL"
 check "a refused name changes no package" no_package_change
 check "the reason for a refusal reaches stderr as one line" \
-    test "$(reason_of install linux-lts)" = "mainstream-kernels: not a kernel that can be installed here"
+    test "$(reason_of install linux-lts)" = "mainstream-kernels: this kernel cannot be installed on this system"
 check "a name with a line break stays one line in the log" \
     test "$(grep -c 'invoked: install mainstream?linux' "$T_LOG")" = 1
 
@@ -2383,7 +2383,7 @@ out=$(migrate) && rc=0 || rc=$?
 assert_eq "$rc" "0" "a GRUB system migrates"
 check "grub-mkconfig writes the menu" test "$(calls "^grub-mkconfig -o $T_ROOT/boot/grub/grub.cfg\$")" = 1
 check "which starts today's kernel" grep -qxF "linux /vmlinuz-$PLAIN" "$T_ROOT/boot/grub/grub.cfg"
-check "and says so" grep -q 'GRUB menu was made again' <<<"$out"
+check "and says so" grep -q 'Regenerated the GRUB menu' <<<"$out"
 : >"$T_STATE/calls.log"
 assert_eq "$(migrate)" "" "a second run leaves GRUB alone"
 check "with no grub-mkconfig run" test "$(calls '^grub-mkconfig')" = 0

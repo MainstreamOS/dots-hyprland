@@ -86,7 +86,7 @@ TEST_CPU="$WORK/no-movbe"
 chk "performance becomes mainstream on an older CPU" \
   "$(opts --profile custom --kernel mainstream-performance,linux "${apps[@]}")" \
   "custom||mainstream linux|mainstream|steam org.gimp.GIMP"
-chk "refusal explained" "$(grep -c 'does not support x86-64-v3' "$WORK/err")" 1
+chk "refusal explained" "$(grep -c "doesn't support x86-64-v3" "$WORK/err")" 1
 chk "performance and mainstream on an older CPU" \
   "$(opts --profile custom --kernel mainstream-performance,mainstream "${apps[@]}")" \
   "custom||mainstream|mainstream|steam org.gimp.GIMP"

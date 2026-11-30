@@ -25,7 +25,7 @@ APP_SOURCES = [
 KERNELS = [
     ('mainstream', 'Mainstream kernel · Recommended'),
     ('mainstream-performance', 'Mainstream performance kernel · Needs a CPU from about 2015 or newer'),
-    ('linux', "Arch's linux kernel"),
+    ('linux', 'Stock Arch Linux kernel'),
 ]
 # The order ./setup prefers them in, which the flags keep.
 KERNEL_ORDER = ['mainstream-performance', 'mainstream', 'linux']
@@ -232,8 +232,8 @@ def collect(screen, groups, selected):
                         break
                     kernels.discard('mainstream-performance')
                     kernels.add('mainstream')
-                    details = ('This CPU does not support x86-64-v3, which the performance kernel needs, '
-                               'so the Mainstream kernel is checked instead.')
+                    details = ("Your CPU doesn't support x86-64-v3 (required by the Performance kernel), "
+                               'so the Mainstream kernel was selected instead.')
             elif key in apps:
                 ui.choose(key, f'Custom apps · {apps.index(key) + 1} of {len(apps)} categories',
                           groups[key], checked=selected)

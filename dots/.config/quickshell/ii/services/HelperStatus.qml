@@ -29,11 +29,11 @@ Scope {
         case "":
             return "";
         case "snapshot":
-            return Translation.tr("You started this session from a snapshot. Restart into the installed system to change these settings.");
+            return Translation.tr("You're booted into a snapshot. Restart into your normal system to change these settings.");
         case "boot-tools":
-            return Translation.tr("These settings need Mainstream's Limine boot tools, which this system does not use.");
+            return Translation.tr("These settings require Mainstream's Limine boot tools, which this system doesn't use.");
         default:
-            return Translation.tr("These settings cannot be changed on this system.");
+            return Translation.tr("These settings can't be changed on this system.");
         }
     }
 

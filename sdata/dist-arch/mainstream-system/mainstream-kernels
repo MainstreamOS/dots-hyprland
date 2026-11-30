@@ -824,7 +824,7 @@ migrate_other_loaders() {  # $1 = old name, $2 = new name
                 && grub-mkconfig -o "$cfg" </dev/null >>"$LOG" 2>&1 \
                 && ! grep -qE "vmlinuz-$1([^[:alnum:]-]|$)" "$cfg"; then
             log "migrate: grub-mkconfig wrote the GRUB menu for $2"
-            printf 'The GRUB menu was made again, so it starts %s\n' "$2"
+            printf 'Regenerated the GRUB menu to boot %s\n' "$2"
         else
             log "migrate: the GRUB menu still starts $1"
             printf 'The GRUB menu still starts %s; run: sudo grub-mkconfig -o /boot/grub/grub.cfg\n' "$1"
@@ -861,7 +861,7 @@ migrate_other_loaders() {  # $1 = old name, $2 = new name
 # Refuses a kernel this helper does not handle.
 want_kernel() {  # $1 = kernel by today's name, $2 = what was asked of it
     is_one_of "$1" "$STANDARD_KERNEL" "${MAINSTREAM_KERNELS[@]}" || \
-        die 2 "not a kernel that can be $2 here"
+        die 2 "this kernel cannot be $2 on this system"
 }
 
 cmd_install() {

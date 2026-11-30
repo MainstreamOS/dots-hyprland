@@ -223,7 +223,7 @@ choose_install_kernel() {
     printf '\nChoose the kernels to install. Enter one or more numbers, such as "1 2".\n'
     printf '  1. Mainstream kernel (recommended)\n'
     printf '  2. Mainstream performance kernel (needs a CPU from about 2015 or newer)\n'
-    printf "  3. Arch's linux kernel\n"
+    printf '  3. Stock Arch Linux kernel\n'
     while true; do
       printf 'Kernels [1]: '
       IFS= read -r input || return 1
@@ -242,7 +242,7 @@ choose_install_kernel() {
   fi
   # The performance kernel does not boot on an older CPU.
   if [[ " $MS_INSTALL_KERNELS " == *" mainstream-performance "* ]] && ! cpu_runs_x86_64_v3; then
-    printf 'This CPU does not support x86-64-v3, which the performance kernel needs. Using the Mainstream kernel instead.\n' >&2
+    printf "Your CPU doesn't support x86-64-v3 (required by the Performance kernel). Using the Mainstream kernel instead.\n" >&2
     kernel=,${MS_INSTALL_KERNELS// /,},
     kernel=${kernel/,mainstream-performance,/,mainstream,}
     kernel=${kernel#,}

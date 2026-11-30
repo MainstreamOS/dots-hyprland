@@ -114,7 +114,7 @@ _gpu_nvidia_eac_modules() {
         return 1
     fi
     if ! gpu_eac_nvidia_matches "$family"; then
-        note_failure "nvidia: $pkg is built for another version of NVIDIA's driver or of kernel $rel, so that kernel has no NVIDIA driver until the system is updated."
+        note_failure "nvidia: $pkg is built for a different NVIDIA driver or kernel $rel version, so that kernel has no NVIDIA driver until the system is updated."
         return 1
     fi
     _gpu_eac_drop_headers

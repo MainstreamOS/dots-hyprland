@@ -164,7 +164,7 @@ ContentPage {
                 root.restoreNeedsSecureBootOff = (exitCode === 90);
                 root.restoreSuccess = true;
             } else if (exitCode === 91) {
-                root.outputText += "\n" + Translation.tr("The snapshot was restored, but the boot loader could not be prepared for it, so this computer may not start. Do not restart. Restore the snapshot again.");
+                root.outputText += "\n" + Translation.tr("The snapshot was restored, but the boot loader couldn't be updated, so your PC may fail to boot. Don't restart. Run Restore Snapshot again.");
             } else {
                 root.outputText += "\n" + Translation.tr("Restore finished with exit code %1.").arg(exitCode);
             }
@@ -449,7 +449,7 @@ ContentPage {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: Translation.tr("Secure Boot signing could not be set up for the restored system, so it starts only with Secure Boot off. Turn Secure Boot off in UEFI setup when you restart, then set it up again in Settings > Gaming.")
+                text: Translation.tr("Couldn't restore Secure Boot signing for this snapshot, so it can only boot with Secure Boot off. Disable Secure Boot in UEFI setup on restart, then set it up again in Settings > Gaming.")
                 color: Appearance.colors.colOnLayer1
             }
 

@@ -124,8 +124,7 @@ class EacNvidiaHoldTests(unittest.TestCase):
         self.assertEqual(err, '')
         self.assertEqual(args, ['--ignore', 'nvidia-utils', '--ignore', 'lib32-nvidia-utils',
                                 '--ignore', 'nvidia-open-dkms'])
-        self.assertEqual(said, [">>> The NVIDIA driver waits for the anti-cheat kernel's matching modules, "
-                                "so it keeps its version in this update."])
+        self.assertEqual(said, [">>> Holding back the NVIDIA driver in this update until matching Anti-Cheat kernel modules are available."])
 
     def test_userspace_held_while_modules_are_not_offered(self):
         args, _, _ = holds(open_system(), repo(utils='621.10.01-1', with_module=False))
@@ -135,8 +134,7 @@ class EacNvidiaHoldTests(unittest.TestCase):
     def test_modules_built_for_a_userspace_not_offered_hold_the_kernel(self):
         args, said, _ = holds(open_system(), repo(module_needs='621.10.01', kernel='7.3.7-1'))
         self.assertEqual(args, ['--ignore', KERNEL, '--ignore', OPEN])
-        self.assertEqual(said, [">>> The anti-cheat kernel waits for the NVIDIA driver its modules are built for, "
-                                "so it keeps its version in this update."])
+        self.assertEqual(said, [">>> Holding back the Anti-Cheat kernel in this update until the matching NVIDIA driver is available."])
 
     def test_both_sides_wait_when_neither_pairs(self):
         installed = open_system()
@@ -233,7 +231,7 @@ class EacNvidiaHoldTests(unittest.TestCase):
         self.assertEqual(err, '')
         self.assertEqual(args, ['--ignore', 'nvidia-utils', '--ignore', 'lib32-nvidia-utils',
                                 '--ignore', 'nvidia-open', '--ignore', 'linux', '--ignore', 'linux-headers'])
-        self.assertIn(">>> The kernel NVIDIA's driver is built for waits with it, so it keeps its version in this update.", said)
+        self.assertIn(">>> Also holding back the standard kernel so it stays in sync with the NVIDIA driver.", said)
         self.assertNotIn('kmod', args)
 
     def test_kernel_without_headers_is_held_alone(self):

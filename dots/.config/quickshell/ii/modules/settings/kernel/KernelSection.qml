@@ -22,12 +22,12 @@ ContentSection {
         {
             name: "linux",
             icon: "shield",
-            about: Translation.tr("Arch's kernel, as Arch ships it.")
+            about: Translation.tr("Stock Arch Linux kernel, unmodified.")
         },
         {
             name: "mainstream",
             icon: "developer_board",
-            about: Translation.tr("Mainstream's build of the same kernel version. New installs start it by default.")
+            about: Translation.tr("Mainstream's build of the standard kernel. Used by default on new installs.")
         },
         {
             name: "mainstream-performance",
@@ -37,7 +37,7 @@ ContentSection {
         {
             name: "mainstream-performance-eac",
             icon: "sports_esports",
-            about: Translation.tr("The performance kernel, locked down for anti-cheat games. It loads only drivers Mainstream signed, so drivers built on this computer do not load, and hibernation is off.")
+            about: Translation.tr("A locked-down version of the performance kernel for anti-cheat games. Only Mainstream-signed drivers can load (local/DKMS drivers won't work), and hibernation is disabled.")
         }
     ]
 
@@ -76,7 +76,7 @@ ContentSection {
         color: Appearance.colors.colSubtext
         font.pixelSize: Appearance.font.pixelSize.smaller
         wrapMode: Text.WordWrap
-        text: Translation.tr("Each kernel installs beside the ones you have, and the boot menu lists every installed kernel. Nothing changes until you restart.")
+        text: Translation.tr("Installed kernels live side by side and appear in the boot menu. Changes take effect after you restart.")
     }
 
     ColumnLayout {
@@ -88,14 +88,14 @@ ContentSection {
             Layout.fillWidth: true
             visible: SystemKernels.closeRefused
             materialIcon: "lock"
-            text: Translation.tr("Settings stays open until the change in progress finishes.")
+            text: Translation.tr("Settings will stay open until this finishes.")
         }
 
         NoticeBox {
             Layout.fillWidth: true
             visible: SystemKernels.probeFailed
             materialIcon: "sync_problem"
-            text: Translation.tr("Kernel status could not be read. Try Refresh.")
+            text: Translation.tr("Couldn't read kernel status. Try refreshing.")
 
             Item {
                 Layout.fillWidth: true
@@ -154,13 +154,13 @@ ContentSection {
                 if (card.helperRefuses)
                     return Translation.tr("Update Mainstream to install or remove this kernel.");
                 if (!card.info.cpuSupported)
-                    return Translation.tr("This processor cannot run this kernel. It needs AVX2 (Intel from about 2013, AMD from about 2015).");
+                    return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
                 if (!card.info.available)
-                    return Translation.tr("Not available yet.");
+                    return Translation.tr("Not available in the repositories yet.");
                 if (card.info.driverUnsupported)
-                    return Translation.tr("NVIDIA's driver does not load on this kernel yet.");
+                    return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
                 if (SystemKernels.roomShort)
-                    return Translation.tr("The boot partition does not have room for another kernel.");
+                    return Translation.tr("Not enough free space on the boot partition for another kernel.");
                 return "";
             }
             // Why this kernel cannot be removed here, or nothing.
@@ -176,11 +176,11 @@ ContentSection {
             // Why the boot menu cannot be told to start this kernel, or nothing.
             readonly property string nextBlocked: {
                 if (!SystemKernels.canChooseNext)
-                    return Translation.tr("Choose it in the boot menu when the computer starts.");
+                    return Translation.tr("Pick it from the boot menu when you restart.");
                 if (card.info.driverMissing && card.kernel === SystemKernels.eacKernel)
-                    return Translation.tr("Its NVIDIA modules are not installed. Remove this kernel and install it again to get them.");
+                    return Translation.tr("NVIDIA modules for this kernel aren't installed. Remove and reinstall this kernel to add them.");
                 if (card.info.driverMissing)
-                    return Translation.tr("The graphics driver is not built for this kernel. Keep using the kernel you are on.");
+                    return Translation.tr("The graphics driver isn't built for this kernel. Stay on your current kernel for now.");
                 return "";
             }
 
@@ -214,7 +214,7 @@ ContentSection {
                 wrapMode: Text.WordWrap
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colPrimary
-                text: Translation.tr("The boot menu starts this kernel next.")
+                text: Translation.tr("Selected for next restart.")
             }
 
             StyledText {
@@ -274,7 +274,7 @@ ContentSection {
                     visible: card.showNext
                     variant: card.standard ? "tonal" : "primary"
                     materialIcon: "restart_alt"
-                    caption: Translation.tr("Use at next start")
+                    caption: Translation.tr("Use on next restart")
                     busyCaption: Translation.tr("Saving…")
                     busy: card.busyWith("next")
                     enabled: SystemKernels.canChange && card.nextBlocked.length === 0
@@ -296,9 +296,9 @@ ContentSection {
                 ConfirmRow {
                     visible: card.confirmingInstall
                     prompt: card.info.downloadBytes > 0
-                        ? Translation.tr("Install the %1 kernel? The download is about %2 MB. It is added to the boot menu beside the kernels you have.")
+                        ? Translation.tr("Install the %1 kernel (~%2 MB download)? It will be added to the boot menu alongside your current kernels.")
                             .arg(SystemKernels.label(card.kernel)).arg(Math.max(1, Math.round(card.info.downloadBytes / 1048576)))
-                        : Translation.tr("Install the %1 kernel? It is added to the boot menu beside the kernels you have.")
+                        : Translation.tr("Install the %1 kernel? It will be added to the boot menu alongside your current kernels.")
                             .arg(SystemKernels.label(card.kernel))
                     actionVariant: "primary"
                     actionIcon: "download"
@@ -312,7 +312,7 @@ ContentSection {
                 },
                 ConfirmRow {
                     visible: card.confirmingRemove
-                    prompt: Translation.tr("Remove the %1 kernel? The other kernels stay installed.").arg(SystemKernels.label(card.kernel))
+                    prompt: Translation.tr("Remove the %1 kernel? Your other kernels will stay installed.").arg(SystemKernels.label(card.kernel))
                     actionIcon: "delete"
                     actionText: Translation.tr("Remove")
                     actionEnabled: SystemKernels.canChange && card.removeBlocked.length === 0

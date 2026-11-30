@@ -53,7 +53,7 @@ class EacHeadersStepTests(unittest.TestCase):
         # Run twice: the second run finds nothing left to do.
         self.assertEqual(calls, [f'pacman -R --noconfirm {KERNEL}-headers'])
         self.assertEqual(after, [KERNEL, 'linux', 'linux-headers'])
-        self.assertEqual(said[-1], "OK The anti-cheat kernel's headers are removed")
+        self.assertEqual(said[-1], "OK Removed Anti-Cheat kernel headers.")
         self.assertIn('RC=0', out)
 
     def test_old_names_are_removed_together(self):
@@ -67,7 +67,7 @@ class EacHeadersStepTests(unittest.TestCase):
         self.assertTrue(all(c == f'pacman -R --noconfirm {KERNEL}-headers' for c in calls))
         self.assertIn(f'{KERNEL}-headers', after)
         self.assertEqual([line for line in said if line.startswith('WARN')],
-                         ["WARN The anti-cheat kernel's headers stay, since another package needs them"])
+                         ["WARN Keeping Anti-Cheat kernel headers because another package depends on them."])
         self.assertIn('RC=0', out)
 
     def test_nothing_without_the_kernel_or_the_headers(self):
@@ -78,7 +78,7 @@ class EacHeadersStepTests(unittest.TestCase):
         calls, after, said, _, _ = drop_headers([KERNEL, f'{KERNEL}-headers'], locked=True)
         self.assertEqual(calls, [])
         self.assertIn(f'{KERNEL}-headers', after)
-        self.assertTrue(said[0].startswith('WARN Another package change is running'))
+        self.assertTrue(said[0].startswith('WARN Another package operation is in progress'))
 
     def test_never_forces_the_removal(self):
         self.assertNotRegex(DROP, r'-R[a-z]*d')

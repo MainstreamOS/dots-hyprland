@@ -604,7 +604,7 @@ if command -v steam >/dev/null 2>&1 \
     if _pacman_needed proton-mainstream; then
         ok "$(t "Installed Proton Mainstream for Steam")"
     else
-        warn "$(t "Could not install Proton Mainstream; the next update tries again")"
+        warn "$(t "Couldn't install Proton Mainstream; the next update will try again")"
     fi
 fi
 
@@ -731,19 +731,19 @@ _rdna4_sleep_guards() {
     local did
     gpu_detect >/dev/null 2>&1 || true
     if ! did="$(gpu_apply_rdna4_sleep)"; then
-        warn "$(t "Could not update the sleep setting for the RX 9000 graphics card")"
+        warn "$(t "Couldn't update the sleep setting for the RX 9000 graphics card")"
         RC=1
     elif [[ $did == written ]]; then
-        ok "$(t "RX 9000 graphics: a sleep that fails now leaves the desktop running")"
+        ok "$(t "RX 9000 graphics: failed sleep will now return to the desktop instead of hanging")"
     elif [[ $did == removed ]]; then
-        ok "$(t "Removed the RX 9000 sleep setting now that the card is gone")"
+        ok "$(t "Removed the RX 9000 sleep workaround (no RX 9000 GPU detected)")"
     fi
     if ! did="$(gpu_migrate_rdna4_power_key)"; then
-        warn "$(t "Could not change the power button setting")"
+        warn "$(t "Couldn't change the power button setting")"
         RC=1
     elif [[ $did == moved ]]; then
         systemctl kill -s HUP systemd-logind 2>/dev/null || true
-        ok "$(t "RX 9000 graphics often do not wake from sleep, so the power button now shuts down. Settings > Power can change it back.")"
+        ok "$(t "RX 9000 GPUs often fail to wake from sleep, so the power button now shuts down instead. You can change this back in Settings > Power.")"
     fi
 }
 if _src_ok "$GPU_LIB_SRC"; then
@@ -771,12 +771,12 @@ if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper";
     _kr_out="$( ( source "$_kr_helper" && migrate_renamed_kernels ) )"
     _kr_rc=$?
     if [[ -n "$_kr_out" ]]; then
-        say "$(t "Moving the boot menu to the kernels' new package names...")"
+        say "$(t "Updating the boot menu for the renamed kernel packages...")"
         sed 's/^/    /' <<<"$_kr_out"
         _KERNEL_RENAME_REBUILD_PENDING=1
     fi
     if (( _kr_rc != 0 )); then
-        warn "$(t "Some boot settings still name the kernels' old packages; the next update tries again.")"
+        warn "$(t "Some boot entries still reference the old kernel package names; the next update will try again.")"
         RC=1
     fi
 fi
@@ -797,16 +797,16 @@ _eac_drop_headers() {
     done
     (( ${#found[@]} )) || return 0
     if [[ -e "${PACMAN_DB_LOCK:-/var/lib/pacman/db.lck}" ]]; then
-        warn "$(t "Another package change is running, so the anti-cheat kernel's headers are removed at the next update")"
+        warn "$(t "Another package operation is in progress; Anti-Cheat kernel headers will be removed on the next update.")"
         return 0
     fi
-    say "$(t "Removing the anti-cheat kernel's headers, which have DKMS build drivers that kernel refuses...")"
+    say "$(t "Removing Anti-Cheat kernel headers (DKMS modules can't load on this kernel)...")"
     pacman -R --noconfirm "${found[@]}" </dev/null 2>&1 | sed 's/^/    /'
     rc=${PIPESTATUS[0]}
     if (( rc == 0 )); then
-        ok "$(t "The anti-cheat kernel's headers are removed")"
+        ok "$(t "Removed Anti-Cheat kernel headers.")"
     else
-        warn "$(t "The anti-cheat kernel's headers stay, since another package needs them")"
+        warn "$(t "Keeping Anti-Cheat kernel headers because another package depends on them.")"
     fi
     return 0
 }
@@ -845,10 +845,10 @@ _nv_start_kernel_ready() {
     fi
     if [[ -n "${target:-}" ]] && gpu_kernel_nvidia_ready "$target" \
        && ( source "$KERNELS_HELPER" && cmd_next "$target" ) >/dev/null 2>&1; then
-        ok "$(tf "%s has no NVIDIA driver, so the computer starts %s from now on" "$next" "$target")"
+        ok "$(tf "%s has no NVIDIA driver, so your PC will boot into %s by default instead." "$next" "$target")"
         return 0
     fi
-    warn "$(t "The kernel the computer starts may have no NVIDIA driver; choose another one in the boot menu")"
+    warn "$(t "Your default kernel may not have an NVIDIA driver. Choose another kernel in the boot menu if needed.")"
     return 1
 }
 # The card is classified once for both steps: noting the branch changes nothing either
@@ -875,7 +875,7 @@ if [[ $_nv_libs == true && -e "$NV_PENDING" ]]; then
     if (( ${#NVIDIA_LOCAL_PKGS[@]} == 0 )) || _gpu_pkg_installed "${NVIDIA_LOCAL_PKGS[0]}"; then
         rm -f "$NV_PENDING"
     else
-        say "$(t "Installing NVIDIA's driver for this graphics card...")"
+        say "$(t "Installing the NVIDIA driver for this graphics card...")"
         gpu_nvidia_install_legacy > >(sed 's/^/    /') 2>&1
         _nv_rc=$?
         wait "$!" 2>/dev/null || true
@@ -894,15 +894,15 @@ if [[ $_nv_libs == true && -e "$NV_PENDING" ]]; then
                 fi
                 rm -f "$NV_PENDING"
                 _NVIDIA_REBUILD_PENDING=1
-                ok "$(t "NVIDIA's driver is installed and takes over from nouveau at the next restart")"
+                ok "$(t "The NVIDIA driver is installed and will take over from nouveau after you restart.")"
                 ;;
             1)
                 # It is off the machine again, so the images keep loading nouveau.
-                warn "$(t "NVIDIA's driver did not build for this system, so the graphics card stays on nouveau until the next update tries again")"
+                warn "$(t "The NVIDIA driver failed to build, so your GPU will stay on nouveau and the next update will try again.")"
                 RC=1
                 ;;
             *)
-                ok "$(t "NVIDIA's driver for this graphics card could not be downloaded yet; the next update tries again")"
+                ok "$(t "Couldn't download the NVIDIA driver yet; the next update will try again.")"
                 ;;
         esac
         flush_failures
@@ -1143,10 +1143,10 @@ _rebuild_boot_images_for() {  # $1 = what is said first, $2 = the warning on fai
 if [[ -n "${_T2_CMDLINE_PENDING-}" ]]; then
     if [[ -n "${_BOOT_REBUILT-}" ]]; then
         mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum > "$T2_STAMP"
-    elif _rebuild_boot_images_for "$(t "Rebuilding the boot images with the Apple T2 boot options...")" \
-            "$(t "The boot images were not rebuilt; the next kernel update rebuilds them with the Apple T2 boot options.")"; then
+    elif _rebuild_boot_images_for "$(t "Rebuilding boot images with Apple T2 boot options...")" \
+            "$(t "Couldn't rebuild the boot images; the next kernel update will rebuild them with Apple T2 boot options.")"; then
         mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum > "$T2_STAMP"
-        ok "$(t "Boot images rebuilt with the Apple T2 boot options.")"
+        ok "$(t "Boot images rebuilt with Apple T2 boot options.")"
     fi
 fi
 
@@ -1154,10 +1154,10 @@ fi
 # Installed by the step above. The images built while the card ran on nouveau
 # load nouveau before NVIDIA's driver can, and lack its boot options.
 if [[ -n "${_NVIDIA_REBUILD_PENDING-}" && -z "${_BOOT_REBUILT-}" ]]; then
-    _nv_warning="$(t "The boot images were not rebuilt, so the graphics card stays on nouveau until the next kernel update rebuilds them.")"
-    _rebuild_boot_images_for "$(t "Rebuilding the boot images for NVIDIA's driver...")" "$_nv_warning"
+    _nv_warning="$(t "Couldn't rebuild the boot images, so your GPU will stay on nouveau until the next kernel update rebuilds them.")"
+    _rebuild_boot_images_for "$(t "Rebuilding boot images for the NVIDIA driver...")" "$_nv_warning"
     case $? in
-        0) ok "$(t "Boot images rebuilt for NVIDIA's driver.")" ;;
+        0) ok "$(t "Boot images rebuilt for the NVIDIA driver.")" ;;
         2) warn "$_nv_warning"; RC=1 ;;
     esac
 fi
@@ -1165,9 +1165,9 @@ fi
 # ── Renamed kernel packages: the boot images ───────────────────────────────
 # Found by the rename step above. A rebuild since then already follows BOOT_ORDER.
 if [[ -n "${_KERNEL_RENAME_REBUILD_PENDING-}" && -z "${_BOOT_REBUILT-}" ]] \
-   && _rebuild_boot_images_for "$(t "Rebuilding the boot images for the kernels' new package names...")" \
-        "$(t "The boot images were not rebuilt; the next kernel update rebuilds them.")"; then
-    ok "$(t "Boot images rebuilt for the kernels' new package names.")"
+   && _rebuild_boot_images_for "$(t "Rebuilding boot images for the renamed kernel packages...")" \
+        "$(t "Couldn't rebuild the boot images; the next kernel update will rebuild them.")"; then
+    ok "$(t "Boot images rebuilt for the renamed kernel packages.")"
 fi
 
 # ── Install leftovers ──────────────────────────────────────────────────────

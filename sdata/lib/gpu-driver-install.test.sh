@@ -799,7 +799,7 @@ legacy_reset maxwell missing; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"
 update_once
 chk_str update-offline-pending "$(cat "$GPU_NVIDIA_PENDING" 2>/dev/null)" nvidia-580xx
 chk_str update-offline-image-kept "$(all_in "nvidia-open-dkms nvidia-utils" && echo yes)" yes
-has update-offline-said "$(said)" "could not be downloaded yet; the next update tries again"
+has update-offline-said "$(said)" "Couldn't download the NVIDIA driver yet; the next update will try again."
 chk_str update-offline-rc "$URC" 0
 # Online, on the nouveau an offline install left, every kernel gets the module:
 # installed, configured, the person's own files written as them, the note gone
@@ -815,7 +815,7 @@ chk_str update-online-vaapi "${PACMAN_NEEDED[*]:-}" "libva-nvidia-driver libva-u
 chk_str update-online-pending-gone "$(pending)" none
 chk_str update-online-rebuild "${_NVIDIA_REBUILD_PENDING:-unset}" 1
 chk_str update-online-menu-untouched "$(helper)" ""
-has update-online-said "$(said)" "takes over from nouveau at the next restart"
+has update-online-said "$(said)" "will take over from nouveau after you restart."
 chk_str update-online-rc "$URC" 0
 # The kernel the computer starts gets no module while another does: the boot
 # menu starts that one from now on.
@@ -823,14 +823,14 @@ legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
 DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream-performance
 update_once
 chk_str update-start-lacks-next "$(helper)" "next mainstream|"
-has update-start-lacks-said "$(said)" "mainstream-performance has no NVIDIA driver, so the computer starts mainstream from now on"
+has update-start-lacks-said "$(said)" "mainstream-performance has no NVIDIA driver, so your PC will boot into mainstream by default instead."
 chk_str update-start-lacks-installed "$(all_in "$SET580" && echo yes)|$(pending)|${_NVIDIA_REBUILD_PENDING:-unset}" "yes|none|1"
 chk_str update-start-lacks-rc "$URC" 0
 # The same, and the boot menu cannot be changed: said, and the update reports it.
 legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
 DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream-performance; FAKE_NEXT_FAILS=1
 update_once
-has update-start-stuck-said "$(said)" "choose another one in the boot menu"
+has update-start-stuck-said "$(said)" "choose another kernel in the boot menu"
 chk_str update-start-stuck-rc "$URC" 1
 FAKE_NEXT_FAILS=""
 # A sound helper in the clone: an explicit override still wins, and without one
@@ -862,7 +862,7 @@ chk_str update-dkmsfail-no-rebuild "${_NVIDIA_REBUILD_PENDING:-unset}" unset
 chk_str update-dkmsfail-rc "$URC" 1
 chk_str update-dkmsfail-no-config "${APPLIED[*]:-none} ${RUNUSER[*]:-none}" "none none"
 has update-dkmsfail-flushed "${FLUSHED[*]:-}" "did not build for any installed kernel"
-has update-dkmsfail-said "$(said)" "until the next update tries again"
+has update-dkmsfail-said "$(said)" "and the next update will try again."
 # The branch got installed some other way since: only the note goes.
 legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"
 INSTALLED=" mainstream mainstream-headers dkms $SET580 "
@@ -889,7 +889,7 @@ FAKE_NEXT=mainstream
 legacy_reset maxwell; nouveau_install; FIX_LSPCI="$NV_1060"
 update_once
 chk_str adopt-pascal "$(all_in "$SET580" && nvidia_module_present $MS && echo yes)|$(pending)|$(offered)|${_NVIDIA_REBUILD_PENDING:-unset}" "yes|none|there|1"
-has adopt-pascal-said "$(said)" "takes over from nouveau at the next restart"
+has adopt-pascal-said "$(said)" "will take over from nouveau after you restart."
 update_once
 chk_str adopt-pascal-once "$(calls)" ""
 # A hybrid laptop's GTX 1050 gets it as at install; its session stays on the Intel GPU.
@@ -991,7 +991,7 @@ chk_str eac-swap-done "$(in_set nvidia-open-dkms "$INSTALLED" && nvidia_module_p
 eac_reset; DEP[$EACOPEN:nvidia-utils]=621.10.01
 run_once
 chk_str eac-userspace-rc "$RC|$(calls)" "1|"
-has eac-userspace-said "${GPU_FAILURES[*]}" "is built for another version of NVIDIA's driver or of kernel $EAC"
+has eac-userspace-said "${GPU_FAILURES[*]}" "is built for a different NVIDIA driver or kernel $EAC version"
 eac_reset; DEP[$EACOPEN:mainstream-performance-eac]=7.3.7-1
 run_once
 chk_str eac-kernel-rc "$RC|$(calls)" "1|"

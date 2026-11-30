@@ -30,36 +30,36 @@ ContentSection {
             met: SystemSecurity.iommu && !SystemSecurity.iommuPassthrough,
             what: Translation.tr("Devices cannot read game memory (IOMMU)"),
             fix: SystemSecurity.iommu
-                ? Translation.tr("IOMMU is in passthrough mode for this start.")
-                : Translation.tr("Turn on IOMMU in UEFI setup. It may be called AMD-Vi, VT-d or DMA protection.")
+                ? Translation.tr("IOMMU is currently in passthrough mode.")
+                : Translation.tr("Turn on IOMMU in UEFI setup. It may be called AMD-Vi, VT-d, or DMA protection.")
         },
         {
             met: SystemSecurity.measuredBoot,
             what: Translation.tr("Startup is recorded by the security chip (measured boot)"),
-            fix: Translation.tr("Nothing was recorded for this start.")
+            fix: Translation.tr("Not recorded during this boot.")
         },
         {
             met: SystemSecurity.bpfLsm,
             what: Translation.tr("Games can guard their own memory (BPF)"),
-            fix: Translation.tr("Not set for this start.")
+            fix: Translation.tr("Not active in this session.")
         },
         {
             met: SystemSecurity.lockedDown,
             what: Translation.tr("Kernel is locked against changes (lockdown)"),
-            fix: Translation.tr("Not set for this start.")
+            fix: Translation.tr("Not active in this session.")
         },
         {
             met: SystemSecurity.kexecDisabled,
             what: Translation.tr("Kernel cannot be swapped while running (kexec off)"),
-            fix: Translation.tr("Not set for this start.")
+            fix: Translation.tr("Not active in this session.")
         },
         {
             // Met once Epic lists Mainstream's key.
             met: false,
-            what: Translation.tr("Kernel is signed by a maker games trust"),
+            what: Translation.tr("Kernel is signed by a trusted publisher"),
             fix: SystemSecurity.acStartedThroughIt
-                ? Translation.tr("This start is signed by Mainstream. Games accept it once Epic adds Mainstream's key to its list.")
-                : Translation.tr("Use the anti-cheat start below. Games accept it once Epic adds Mainstream's key to its list.")
+                ? Translation.tr("This session is signed by Mainstream. Protected games will accept it once Epic approves Mainstream's signing key.")
+                : Translation.tr("Boot into Anti-Cheat mode below. Protected games will accept it once Epic approves Mainstream's signing key.")
         }
     ]
     readonly property int metCount: root.checks.filter(check => check.met).length
@@ -78,7 +78,7 @@ ContentSection {
     // Why the anti-cheat start cannot be set up here, or nothing.
     readonly property string startBlocked: {
         if (!SystemSecurity.uefi)
-            return Translation.tr("The anti-cheat start needs UEFI firmware.");
+            return Translation.tr("Anti-Cheat mode requires UEFI firmware.");
         if (!SystemSecurity.sbctlKeysExist)
             return Translation.tr("Set up Secure Boot in the Secure Boot section first.");
         if (!SystemSecurity.acKernelInstalled)
@@ -103,7 +103,7 @@ ContentSection {
         color: Appearance.colors.colSubtext
         font.pixelSize: Appearance.font.pixelSize.smaller
         wrapMode: Text.WordWrap
-        text: Translation.tr("Some online games only start when they can confirm how this computer was started. This list follows what Epic has published for Easy Anti-Cheat on Linux. The game makes the final check when it starts.")
+        text: Translation.tr("Some online games verify how your PC booted before letting you play. These checks follow Epic's Easy Anti-Cheat requirements for Linux, though each game makes the final check at launch.")
     }
 
     SecurityCard {
@@ -113,7 +113,7 @@ ContentSection {
         pillText: SystemSecurity.loaded
             ? Translation.tr("%1 of %2 met").arg(root.metCount).arg(root.checks.length)
             : SystemSecurity.pendingPill
-        description: Translation.tr("A protected game starts only when every item is met in the same session.")
+        description: Translation.tr("Protected games require all of these checks to pass in the same session.")
 
         Repeater {
             model: SystemSecurity.loaded ? root.checks : []
@@ -161,7 +161,7 @@ ContentSection {
 
         available: SystemSecurity.loaded
         icon: "rocket_launch"
-        title: Translation.tr("Anti-cheat start")
+        title: Translation.tr("Anti-Cheat mode")
         pillText: {
             if (!SystemSecurity.loaded)
                 return SystemSecurity.pendingPill;
@@ -170,14 +170,14 @@ ContentSection {
             return SystemSecurity.acStartReady ? Translation.tr("Ready") : Translation.tr("Not set up");
         }
         pillTone: SystemSecurity.acStartedThroughIt ? "success" : SystemSecurity.acStartReady ? "accent" : "neutral"
-        description: Translation.tr("A separate start for protected games: the anti-cheat kernel, started by a boot manager Mainstream signed, with the settings Epic asks for. Your everyday start stays as it is, and the next restart after this one returns to it.")
+        description: Translation.tr("A dedicated boot mode for protected games, using the Anti-Cheat kernel and a Mainstream-signed boot manager with Epic's required settings. Your normal setup stays untouched, and your next restart returns to it automatically.")
         detailVisible: startCard.confirmingStart || startCard.confirmingRemove
 
         NoticeBox {
             Layout.fillWidth: true
             visible: SystemSecurity.acStartSkipped
             materialIcon: "info"
-            text: Translation.tr("The computer started your everyday start instead. Turn off Fast Boot in UEFI setup and restart into it again, or choose Mainstream OS (Anti-Cheat) in the firmware's boot menu as the computer starts: F12 on Gigabyte boards, F8 on ASUS, F11 on MSI and ASRock.")
+            text: Translation.tr("Your PC booted into your normal system instead. Turn off Fast Boot in UEFI setup and try again, or choose \"Mainstream OS (Anti-Cheat)\" from your UEFI boot menu at startup (F12 on Gigabyte, F8 on ASUS, F11 on MSI/ASRock).")
         }
 
         StyledText {
@@ -208,7 +208,7 @@ ContentSection {
                 visible: SystemSecurity.acStartReady && !SystemSecurity.acStartedThroughIt
                 variant: "primary"
                 materialIcon: "restart_alt"
-                caption: Translation.tr("Restart into it")
+                caption: Translation.tr("Restart into Anti-Cheat")
                 enabled: SystemSecurity.canChangeBoot
                 onClicked: root.togglePanel("ac-start")
             }
@@ -227,7 +227,7 @@ ContentSection {
         detail: [
             ConfirmRow {
                 visible: startCard.confirmingStart
-                prompt: Translation.tr("Restart into the anti-cheat start now? Save any open work first.")
+                prompt: Translation.tr("Restart into Anti-Cheat mode now? Save any open work first.")
                 actionVariant: "primary"
                 actionIcon: "restart_alt"
                 actionText: Translation.tr("Restart now")
@@ -240,7 +240,7 @@ ContentSection {
             },
             ConfirmRow {
                 visible: startCard.confirmingRemove
-                prompt: Translation.tr("Remove the anti-cheat start? The anti-cheat kernel stays installed, and your everyday start is not changed.")
+                prompt: Translation.tr("Remove Anti-Cheat mode? The Anti-Cheat kernel will stay installed, and your normal boot setup won't change.")
                 actionIcon: "delete"
                 actionText: Translation.tr("Remove")
                 actionEnabled: SystemSecurity.canChangeBoot
