@@ -11,8 +11,8 @@ reads back that same saved name. common.ALIAS reads through here, so it
 only has to happen once, ever, per machine.
 
 Config lives at $XDG_CONFIG_HOME/mainstream/localsend/alias.json, mirroring
-the mainstream/localsend/ namespace send.py's client_cert() already uses
-under XDG_STATE_HOME for the TLS certificate.
+the mainstream/localsend/ namespace common.py uses under XDG_STATE_HOME for
+the TLS certificate.
 """
 
 import json

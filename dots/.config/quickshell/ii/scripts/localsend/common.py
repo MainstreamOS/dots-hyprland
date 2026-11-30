@@ -8,10 +8,13 @@ servers.
 
 import hashlib
 import json
+import os
 import socket
+import ssl
 import struct
 import subprocess
 import threading
+import time
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler
@@ -35,7 +38,84 @@ def _machine_seed():
     return socket.gethostname() or uuid.uuid4().hex
 
 
-FINGERPRINT = "qs-" + hashlib.sha256(_machine_seed().encode()).hexdigest()[:24]
+def _client_cert():
+    """Path to this machine's LocalSend certificate, created on first use, or None.
+
+    A receiver asks the sender for a certificate during the handshake and
+    refuses the connection outright when none arrives. It is kept rather than
+    made per run so a peer keeps seeing the same device, and named after the
+    machine so a home copied to another computer does not take the identity along.
+    """
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    folder = os.path.join(base, "mainstream", "localsend")
+    pem = os.path.join(folder, "client-%s.pem" % hashlib.sha256(_machine_seed().encode()).hexdigest()[:16])
+    try:
+        empty = os.path.getsize(pem) == 0
+    except OSError:
+        empty = None
+    if empty is False:
+        return pem
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    tmp = f"{pem}.{os.getpid()}.tmp"
+    rc = subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+         "-keyout", tmp, "-out", tmp,
+         # The dates LocalSend gives its own certificates, so a peer whose
+         # clock is off still accepts it.
+         "-not_before", "19750101000000Z", "-not_after", "40960101000000Z",
+         "-subj", "/CN=LocalSend User"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode
+    try:
+        if rc != 0:
+            return None
+        os.chmod(tmp, 0o600)
+        if empty:
+            os.replace(tmp, pem)
+        else:
+            # The first script to finish wins, so all of them use the same certificate.
+            try:
+                os.link(tmp, pem)
+            except FileExistsError:
+                pass
+        _remove_stale(folder)
+        return pem
+    except OSError:
+        return None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _remove_stale(folder):
+    # The certificate from before it was named after the machine, and keys
+    # left by a run that was stopped while making one.
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        try:
+            if name == "client.pem" or (name.endswith(".tmp") and time.time() - os.path.getmtime(path) > 60):
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def _fingerprint(pem):
+    # LocalSend 1.19 refuses a sender whose fingerprint is not the SHA-256 of
+    # the certificate it offered, in uppercase hex.
+    try:
+        with open(pem) as f:
+            text = f.read()
+        begin = text.index("-----BEGIN CERTIFICATE-----")
+        end = text.index("-----END CERTIFICATE-----", begin) + len("-----END CERTIFICATE-----")
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(text[begin:end])).hexdigest().upper()
+    except (OSError, TypeError, ValueError):
+        return "qs-" + hashlib.sha256(_machine_seed().encode()).hexdigest()[:24]
+
+
+CLIENT_CERT = _client_cert()
+FINGERPRINT = _fingerprint(CLIENT_CERT)
 
 
 def device_info(announce=False, port=PORT, protocol="http"):

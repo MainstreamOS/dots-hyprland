@@ -23,12 +23,11 @@ import mimetypes
 import os
 import socket
 import ssl
-import subprocess
 import sys
 import urllib.parse
 import uuid
 
-from common import ALIAS, device_info, emit
+from common import CLIENT_CERT, device_info, emit
 
 PROGRESS_INTERVAL = 65536
 CHUNK_SIZE = 65536
@@ -40,37 +39,6 @@ def decode_path(arg):
     return arg
 
 
-def client_cert():
-    """Path to this machine's LocalSend certificate, created on first use.
-
-    A receiver asks the sender for a certificate during the handshake and
-    refuses the connection outright when none arrives — the transfer never
-    reaches the point of sending a file, and the failure surfaces as a TLS
-    alert rather than anything about files. Which certificate it is does not
-    matter to the handshake; that one is offered at all does. It is kept
-    rather than made per-run so a peer keeps seeing the same device.
-    """
-    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-    pem = os.path.join(base, "mainstream", "localsend", "client.pem")
-    if os.path.exists(pem) and os.path.getsize(pem) > 0:
-        return pem
-    os.makedirs(os.path.dirname(pem), mode=0o700, exist_ok=True)
-    tmp = pem + ".tmp"
-    rc = subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-         "-keyout", tmp, "-out", tmp, "-days", "3650",
-         "-subj", "/CN=" + ALIAS],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    ).returncode
-    if rc != 0 or not os.path.exists(tmp):
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        return None
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, pem)
-    return pem
-
-
 def make_connection(protocol, host, port, timeout=600):
     if protocol == "https":
         ctx = ssl.create_default_context()
@@ -78,10 +46,9 @@ def make_connection(protocol, host, port, timeout=600):
         ctx.verify_mode = ssl.CERT_NONE
         # A peer that does not ask for one ignores it, so this is offered
         # every time rather than only after a refusal.
-        pem = client_cert()
-        if pem:
+        if CLIENT_CERT:
             try:
-                ctx.load_cert_chain(pem)
+                ctx.load_cert_chain(CLIENT_CERT)
             except ssl.SSLError:
                 pass
         return http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
@@ -147,12 +114,21 @@ def main():
     if prepare_status == 204:
         emit("ERROR:receiver declined (no files accepted)")
         return 1
-    if prepare_status == 401 or prepare_status == 403:
-        emit("ERROR:receiver requires PIN (not supported yet)")
-        return 1
     if prepare_status >= 400:
-        snippet = prepare_data[:200].decode("utf-8", "replace")
-        emit(f"ERROR:prepare-upload status {prepare_status}: {snippet}")
+        try:
+            message = json.loads(prepare_data).get("message") or ""
+        except (ValueError, AttributeError):
+            message = prepare_data[:200].decode("utf-8", "replace")
+        if prepare_status == 401:
+            emit("ERROR:receiver requires a PIN, which sending from here does not support yet")
+        elif prepare_status == 403 and "fingerprint" not in message.lower():
+            emit("ERROR:receiver declined the files")
+        elif prepare_status == 409:
+            emit("ERROR:receiver is busy with another transfer")
+        elif prepare_status == 429:
+            emit("ERROR:receiver is refusing requests for now, try again later")
+        else:
+            emit(f"ERROR:prepare-upload status {prepare_status}: {message}")
         return 1
 
     try:
