@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=51
+pkgrel=52
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -104,6 +104,7 @@ source=(
   udisks2-mount-options.conf
   coredump-limits.conf
   60-mainstream-nvme-tuning.rules
+  network.sysctl
 )
 sha256sums=(
   SKIP SKIP SKIP
@@ -112,7 +113,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP
+  SKIP SKIP
 )
 
 build() {
@@ -190,6 +191,7 @@ package() {
   install -Dm644 "$srcdir/update-sudoers.tmpfiles"       "$pkgdir/usr/lib/tmpfiles.d/mainstream-update.conf"
   install -Dm644 "$srcdir/mglru.tmpfiles"                "$pkgdir/usr/lib/tmpfiles.d/mainstream-mglru.conf"
   install -Dm644 "$srcdir/memory.sysctl"                 "$pkgdir/usr/lib/sysctl.d/zz-mainstream-memory.conf"
+  install -Dm644 "$srcdir/network.sysctl"                "$pkgdir/usr/lib/sysctl.d/70-mainstream-network.conf"
   install -Dm644 "$srcdir/60-mainstream-nvme-tuning.rules" \
       "$pkgdir/usr/lib/udev/rules.d/60-mainstream-nvme-tuning.rules"
   install -Dm644 "$srcdir/smb.conf"                      "$pkgdir/usr/share/mainstream/samba/smb.conf"

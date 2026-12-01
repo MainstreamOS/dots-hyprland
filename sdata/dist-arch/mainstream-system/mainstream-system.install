@@ -366,14 +366,18 @@ _prepare_fred_boot_repair() {
     /usr/bin/mainstream-boot-verify --prepare-fred
 }
 
-# The NVMe rule otherwise waits for the next boot. Skipped in a chroot, where /sys is the
-# building machine's; the value moves only from the kernel default.
+# The NVMe rule and the network settings otherwise wait for the next boot. Skipped in a chroot,
+# where /sys and /proc are the building machine's; the NVMe value moves only from the kernel default.
 _apply_tuning_now() {
     [ -d /run/systemd/system ] || return 0
     systemd-detect-virt --chroot -q 2>/dev/null && return 0
     for f in /sys/class/nvme/nvme*/power/pm_qos_latency_tolerance_us; do
         [ "$(cat "$f" 2>/dev/null)" = 100000 ] && { echo 15000 > "$f"; } 2>/dev/null || true
     done
+    # By key across every sysctl.d file, so an administrator's own setting still wins.
+    /usr/lib/systemd/systemd-sysctl --prefix=net.ipv4.tcp_slow_start_after_idle \
+        --prefix=net.ipv4.tcp_notsent_lowat --prefix=net.core.rmem_max \
+        --prefix=net.core.wmem_max --prefix=net.ipv4.tcp_wmem >/dev/null 2>&1 || true
 }
 
 post_install() {

@@ -1,0 +1,14 @@
+# Network defaults for desktop use. Sorts before the 99- files administrators
+# add, so theirs win.
+
+# Keep the send rate across idle gaps instead of starting slow again.
+net.ipv4.tcp_slow_start_after_idle = 0
+
+# Less unsent data queued per socket, so interactive traffic isn't stuck
+# behind bulk sends.
+net.ipv4.tcp_notsent_lowat = 131072
+
+# 16 MiB socket buffers for fast links.
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.ipv4.tcp_wmem = 4096 16384 16777216
