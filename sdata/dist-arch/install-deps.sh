@@ -450,6 +450,7 @@ install-local-pkgbuild() {
   else
     x makepkg_without_kde -Afsi --noconfirm
   fi
+  rm -rf -- src pkg ./*.pkg.tar.* 2>/dev/null || true
 
   x popd
 }

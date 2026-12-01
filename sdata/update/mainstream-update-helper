@@ -1201,8 +1201,10 @@ if [[ "$AUTO_REBUILD_QS" -eq 1 && "$PKG_STEP_FAILED" -eq 0 ]] && [[ -x /usr/bin/
             echo "═══════════════════════════════════════════════════════════"
             echo "  $(tf "Quickshell ABI mismatch — rebuilding %s (%s)" "$QS_PKG" makepkg)"
             echo "═══════════════════════════════════════════════════════════"
+            # The work tree runs to gigabytes and nothing reads it once the
+            # package is installed, so it goes whether or not the build worked.
             if user_step 0 env HOME="$ORIG_HOME" \
-                bash -c "cd '$QS_PKGBUILD_DIR' && makepkg -Afsi --noconfirm"; then
+                bash -c "cd '$QS_PKGBUILD_DIR' || exit 1; makepkg -Afsi --noconfirm; rc=\$?; rm -rf src pkg ./*.pkg.tar.*; exit \$rc"; then
                 echo ">>> $(t "Restart Quickshell to pick up the new binary.")"
             else
                 echo ">>> $(t "Quickshell rebuild failed; the running binary is unchanged. Re-run the update after fixing the build.")"

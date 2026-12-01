@@ -115,6 +115,21 @@ ensure_mainstream_system() {
     else
         warn "$(t "mainstream-system install failed (continuing)")"
     fi
+    drop_build_tree "$d"
+}
+
+# Builds in the clone leave their work trees behind, and the Quickshell rebuild's
+# runs to gigabytes. Nothing reads them once the package is installed.
+drop_build_tree() {
+    rm -rf -- "$1/src" "$1/pkg"
+    rm -f -- "$1"/*.pkg.tar.*
+}
+
+sweep_build_leftovers() {
+    local d
+    for d in "$CLONE_DIR"/sdata/dist-arch/*/; do
+        drop_build_tree "${d%/}"
+    done
 }
 
 # Steam rewrites config.vdf as it exits, so a change made while it runs is lost.
@@ -217,6 +232,7 @@ cd "$CLONE_DIR" || die "cannot cd to $CLONE_DIR"
 
 # On every run, released or not, since Steam may be open during one of them.
 [[ $DRY_RUN -eq 1 ]] || proton_mainstream_default
+[[ $DRY_RUN -eq 1 ]] || sweep_build_leftovers
 
 # A clone that has lost an object cannot be fetched into, and every later run
 # dies on the same fetch, so the update path stays closed until somebody deletes
