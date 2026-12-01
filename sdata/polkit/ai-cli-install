@@ -18,9 +18,8 @@ set -uo pipefail
 
 case "${1:-}" in
     codex)  pkg=openai-codex ;;
-    ollama) pkg=ollama ;;
     *)
-        echo "usage: ai-cli-install <codex|ollama>" >&2
+        echo "usage: ai-cli-install <codex>" >&2
         exit 2
         ;;
 esac

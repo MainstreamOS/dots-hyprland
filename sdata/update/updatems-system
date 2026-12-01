@@ -608,6 +608,24 @@ if command -v steam >/dev/null 2>&1 \
     fi
 fi
 
+# ── Local AI ───────────────────────────────────────────────────────────────
+# mainstream-basic no longer brings ollama; the sidebar installs it when asked.
+# pacman keeps the old copy, but as a dependency nothing needs, which an
+# orphan cleanup removes. Where it is in use, it becomes installed on purpose.
+_ollama_in_use() {
+    local _uid _home
+    systemctl is-enabled --quiet ollama.service 2>/dev/null && return 0
+    [[ -n "$(find /var/lib/ollama -path '*/manifests*/*' -type f -print -quit 2>/dev/null)" ]] && return 0
+    while IFS=: read -r _ _ _uid _ _ _home _; do
+        [[ "$_uid" =~ ^[0-9]+$ ]] && (( _uid >= 1000 && _uid < 60000 )) || continue
+        [[ -n "$(find "$_home/.ollama/models" -path '*/manifests*/*' -type f -print -quit 2>/dev/null)" ]] && return 0
+    done < /etc/passwd
+    return 1
+}
+if pacman -Qqd ollama >/dev/null 2>&1 && _ollama_in_use; then
+    pacman -D --asexplicit ollama >/dev/null 2>&1 || true
+fi
+
 # ── Firewall zone ──────────────────────────────────────────────────────────
 # Installs from before 2.0.0 carry the zone without the printer discovery
 # services, so adding a printer still stops at a firewall prompt. Only the

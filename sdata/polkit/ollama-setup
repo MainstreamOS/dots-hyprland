@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# ollama-setup — start the local Ollama server for the AI sidebar
+# ollama-setup — install and start the local Ollama server for the AI sidebar
 # (~/.config/quickshell/ii/modules/ii/sidebarLeft/AiChat.qml).
 # Installed at /usr/local/bin/ollama-setup.
 #
 # Subcommand dispatch:
 #
 #   enable
-#       systemctl enable --now ollama. The ollama package ships its unit
-#       disabled, so a machine that has the package still answers nothing
-#       on the port until somebody turns it on, and the sidebar sees an
-#       install that looks broken. Invoked via pkexec.
+#       Install ollama when it is missing, then systemctl enable --now ollama.
+#       A default install leaves local AI out, so one password covers both.
+#       The ollama package ships its unit disabled, so a machine that has the
+#       package still answers nothing on the port until somebody turns it on,
+#       and the sidebar sees an install that looks broken. Invoked via pkexec.
+#       Exits 3 when the package would not install.
 #
 # Downloading a model is deliberately NOT here. `ollama pull` talks to the
 # server over loopback as the invoking user and needs no privilege at all,
@@ -17,9 +19,19 @@
 # not need. That lives in the unprivileged scripts/ai/ollama-pull.sh.
 
 set -uo pipefail
+# pkexec's PATH leaves out /usr/local/bin, where Ollama's own installer puts it.
+PATH="$PATH:/usr/local/bin"
 
 case "${1:-}" in
     enable)
+        # No -y, as in ai-cli-install: refreshing one database and installing
+        # against it is how a partial upgrade starts.
+        if ! command -v ollama >/dev/null 2>&1; then
+            pacman -S --needed --noconfirm -- ollama || exit 3
+        else
+            # A copy installed as a dependency would look unused to an orphan cleanup.
+            pacman -D --asexplicit ollama >/dev/null 2>&1 || true
+        fi
         systemctl enable --now ollama || exit 1
 
         # systemctl returning means the process was started, not that it is

@@ -23,10 +23,10 @@
     <icon_name>applications-science</icon_name>
 
     <action id="org.mainstreamos.ollama-setup">
-        <description>Start the local AI service</description>
-        <description xml:lang="en_US">Start the local AI service</description>
-        <message>Authentication is required to start the local AI service</message>
-        <message xml:lang="en_US">Authentication is required to start the local AI service</message>
+        <description>Set up the local AI service</description>
+        <description xml:lang="en_US">Set up the local AI service</description>
+        <message>Authentication is required to set up the local AI service</message>
+        <message xml:lang="en_US">Authentication is required to set up the local AI service</message>
         <defaults>
             <allow_any>auth_admin</allow_any>
             <allow_inactive>auth_admin</allow_inactive>

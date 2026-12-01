@@ -1852,7 +1852,8 @@ Singleton {
         }
         switch (root.ollamaState) {
         case "missing":
-            root.addMessage(Translation.tr("### Local AI is not installed\n\nLocal AI answers on this computer. Nothing leaves the machine, and no API key is needed.\n\nInstall it from a terminal:\n\n```\nsudo pacman -S ollama\n```\n\nThen pick **Local AI (Ollama)** here again."), root.interfaceRole);
+            root.addMessage(Translation.tr("### Installing local AI\n\nLocal AI answers on this computer. Nothing leaves the machine, and no API key is needed. Installing it and turning it on asks for your password once, and from then on it starts by itself at every boot."), root.interfaceRole);
+            root.startOllamaService();
             break;
         case "stopped":
             root.addMessage(Translation.tr("### Starting local AI\n\nOllama is installed, but its service ships switched off. Turning it on asks for your password once, and from then on it starts by itself at every boot."), root.interfaceRole);
@@ -1914,7 +1915,11 @@ Singleton {
                 return;
             }
             const detail = ollamaServiceError.text.trim();
-            root.addMessage(detail.length > 0 ? Translation.tr("Could not start local AI.\n\n```\n%1\n```").arg(detail) : Translation.tr("Could not start local AI."), root.interfaceRole);
+            // Exit 3 is pacman refusing, usually because the package lists are behind the mirrors.
+            const headline = exitCode === 3
+                ? Translation.tr("Could not install local AI. Update the system, then try again.")
+                : Translation.tr("Could not start local AI.");
+            root.addMessage(detail.length > 0 ? headline + "\n\n```\n" + detail + "\n```" : headline, root.interfaceRole);
         }
     }
 
@@ -2018,7 +2023,9 @@ Singleton {
     function ollamaListText(result, filter) {
         const lines = [Translation.tr("### Installed models"), ""];
         if (result.serverDown)
-            lines.push(Translation.tr("The local Ollama server is not running. Start it with %1.").arg("`/ollama status`"));
+            lines.push((root.ollamaState === "missing"
+                ? Translation.tr("Ollama is not installed. Set it up with %1.")
+                : Translation.tr("The local Ollama server is not running. Start it with %1.")).arg("`/ollama status`"));
         else if (result.installed.length === 0 && filter.length > 0 && result.library !== null)
             lines.push(Translation.tr("No installed models match \"%1\".").arg(filter));
         else if (result.installed.length === 0)
