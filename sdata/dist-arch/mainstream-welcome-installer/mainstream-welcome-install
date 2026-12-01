@@ -218,7 +218,7 @@ install_libreoffice() {
 
 install_gaming() {
   notify "Installing Desktop Gaming…" "Steam and the 32-bit gaming stack"
-  local pkgs=(steam mangohud lib32-mangohud vulkan-icd-loader lib32-vulkan-icd-loader lib32-mesa)
+  local pkgs=(steam mangohud lib32-mangohud lib32-gamemode vulkan-icd-loader lib32-vulkan-icd-loader lib32-mesa)
   local gpu; gpu=$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' || true)
   case "$gpu" in *\[1002:*) pkgs+=(vulkan-radeon lib32-vulkan-radeon) ;; esac
   case "$gpu" in *\[8086:*) pkgs+=(vulkan-intel lib32-vulkan-intel) ;; esac
