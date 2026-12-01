@@ -27,6 +27,7 @@ COREDUMPS = Path("/var/lib/systemd/coredump")
 KEPT_JOURNAL = 200 * 1024 * 1024
 THUMBNAILS = [CACHE / "thumbnails"]
 TOOL_CACHES = [CACHE / name for name in ("yay", "paru", "uv", "pip", "pnpm", "go-build")] + [HOME / ".npm/_cacache"]
+RESOLVE_CACHE = CACHE / "mainstream-resolve"
 APPLICATIONS = DATA / "applications"
 # Where AppImages are kept by default. Mainstream OS places them in ~/AppImages by default.
 APPIMAGE_DIRS = [
@@ -365,11 +366,36 @@ def unused_flatpaks():
     return re.findall(r"^\s*\d+\.\s+(\S+)", output, re.M)
 
 
+def resolve_installing():
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = cmdline.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        # The installer runs through its shebang: the shell first, then the script.
+        if len(args) > 1 and os.path.basename(args[0]) in (b"bash", b"sh") \
+                and os.path.basename(args[1]) == b"install-davinci-resolve":
+            return True
+    return False
+
+
+def resolve_leftovers():
+    """What the DaVinci Resolve installer leaves behind: kept packages, a download, failed builds."""
+    return [*RESOLVE_CACHE.glob("packages/*.pkg.tar.zst"), *RESOLVE_CACHE.glob("DaVinci_Resolve*_Linux.zip"),
+            *RESOLVE_CACHE.glob("build.??????")]
+
+
+def resolve_files():
+    # A running install is still using its download and build folder.
+    return [] if resolve_installing() else resolve_leftovers()
+
+
 def cleanups():
     yield {"kind": "clean", "id": "trash", "size": size_of([TRASH]), "items": []}
     match = re.search(r"disk space saved: ([\d.]+ \w+)", run("paccache", "-dk1"))
     yield {"kind": "clean", "id": "packages", "size": parse_size(match[1]) if match else 0, "items": []}
     yield {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
+    yield {"kind": "clean", "id": "resolve", "size": size_of(resolve_files()), "items": []}
     yield {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
     match = re.search(r"take up ([\d.]+\s*\w+)", run("journalctl", "--disk-usage"))
     journal = parse_size(match[1]) if match else 0
@@ -456,6 +482,15 @@ def remove_all(paths):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def remove_paths(paths):
+    """Folders and files alike; a link is removed, never followed."""
+    for path in paths:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+
 def exec_or_fail(*command):
     if not shutil.which(command[1] if command[0] == "pkexec" else command[0]):
         sys.exit(f"{command[1] if command[0] == 'pkexec' else command[0]} is not installed.")
@@ -476,6 +511,10 @@ def clean(action):
         exec_or_fail("pkexec", "paccache", "-rk1")
     elif action == "toolCaches":
         remove_all(TOOL_CACHES)
+    elif action == "resolve":
+        if resolve_installing():
+            sys.exit("DaVinci Resolve is being installed. Try again when it finishes.")
+        remove_paths(resolve_leftovers())
     elif action == "thumbnails":
         remove_all(THUMBNAILS)
     elif action == "logs":

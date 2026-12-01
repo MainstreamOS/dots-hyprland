@@ -62,6 +62,11 @@ ContentPage {
             warning: Translation.tr("Clear these caches? The next build may take longer.")
         },
         {
+            id: "resolve", icon: "movie_edit", name: Translation.tr("DaVinci Resolve install files"), action: Translation.tr("Remove"),
+            detail: Translation.tr("Saved copies of Resolve for reinstalling it or going back a version, and any leftover download."),
+            warning: Translation.tr("Remove them? Reinstalling Resolve or going back a version then means downloading and building it again.")
+        },
+        {
             id: "packages", icon: "inventory_2", name: Translation.tr("Old package versions"), action: Translation.tr("Clean"), admin: true,
             detail: Translation.tr("Older copies of updates. The newest copy of each stays."),
             warning: Translation.tr("Remove the older copies? You won't be able to roll back to them without downloading them again.")
