@@ -650,6 +650,23 @@ INSTALLED="nvidia-390xx-utils"; chk_str hasdrv-390xx "$(has_drv)" "yes"
 INSTALLED="nvidia-utils nvidia-open"; chk_str hasdrv-open "$(has_drv)" "yes"
 INSTALLED="mesa vulkan-radeon"; chk_str hasdrv-none "$(has_drv)" "no"
 
+# ── nvidia_extra_pkgs: NVML bindings, plus nvidia-prime on hybrids ──────────
+# Both depend on nvidia-utils by name; every branch's utils package provides it,
+# and nouveau leaves it unprovided, so pacman -T is the seam.
+FIX_NVU=yes; pacman() { [[ "$1" == -T ]] && { [[ "$FIX_NVU" == yes ]]; return; }; return 1; }
+extras() { FIX_NVU="$1"; FIX_LSPCI="$2"; gpu_detect || true; nvidia_extra_pkgs | paste -sd' ' -; }
+NV_RTX="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation TU104 [GeForce RTX 2080] [10de:1e87] (rev a1)"
+NV_GTX="01:00.0 3D controller [0302]: NVIDIA Corporation GP107M [GeForce GTX 1050 Mobile] [10de:1c8d] (rev a1)"
+IGPU="00:02.0 VGA compatible controller [0300]: Intel Corporation HD Graphics 630 [8086:591b] (rev 04)"
+APU="06:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Renoir [Radeon Vega Series / Radeon Vega Mobile Series] [1002:1636] (rev c8)"
+chk_str extras-single-nvidia "$(extras yes "$NV_RTX")" "python-nvidia-ml-py"
+chk_str extras-intel-hybrid "$(extras yes "$IGPU"$'\n'"$NV_RTX")" "python-nvidia-ml-py nvidia-prime"
+chk_str extras-amd-hybrid "$(extras yes "$APU"$'\n'"$NV_RTX")" "python-nvidia-ml-py nvidia-prime"
+FIX_INSTALLED_BRANCH=580xx; chk_str extras-legacy-hybrid "$(extras yes "$IGPU"$'\n'"$NV_GTX")" "python-nvidia-ml-py nvidia-prime"; FIX_INSTALLED_BRANCH=""
+chk_str extras-nouveau-hybrid "$(extras no "$IGPU"$'\n'"$NV_GTX")" ""
+chk_str extras-no-nvidia-hybrid "$(extras yes "$IGPU"$'\n'"$APU")" ""
+CASES=$((CASES + 6)); unset -f pacman extras; unset FIX_NVU NV_RTX NV_GTX IGPU APU
+
 # ── orchestration: gpu_apply_autoconfig + gpu_apply_hypr_tweaks per card ─────
 OTMP="$(mktemp -d)"; export MKINITCPIO_CONF="$OTMP/mkinitcpio.conf" KERNEL_CMDLINE="$OTMP/cmdline" MODPROBE_DIR="$OTMP/modprobe.d" INITCPIO_INSTALL_DIR="$OTMP/initcpio"
 export RDNA4_SLEEP_DROPIN="$OTMP/sleep.conf.d/50-mainstream-rdna4.conf" POWER_KEY_CONF="$OTMP/logind.conf.d/10-power-key.conf" RDNA4_KEY_STAMP="$OTMP/state/rdna4-power-key"

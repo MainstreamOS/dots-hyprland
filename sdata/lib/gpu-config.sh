@@ -607,10 +607,13 @@ _gpu_pacman_has() { pacman -Qq "$1" >/dev/null 2>&1; }
 
 # Extras such as the NVML bindings GPU monitors use. They depend on nvidia-utils by
 # name, so without a provider installed they would pull in the mainline userspace.
+# prime-run for the second GPU of a hybrid machine; it also depends on nvidia-utils.
 nvidia_extra_pkgs() {
     [[ ${HAS_NVIDIA:-false} == true ]] || return 0
     pacman -T nvidia-utils >/dev/null 2>&1 || return 0
     printf '%s\n' python-nvidia-ml-py
+    [[ ${IS_HYBRID:-false} == true ]] && printf '%s\n' nvidia-prime
+    return 0
 }
 
 # ── gpu_target_kernel ───────────────────────────────────────────────────────
