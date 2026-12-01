@@ -67,6 +67,8 @@ Singleton {
 
     TranslationReader {
         id: generatedTranslationFileView
+        // Generated catalogs are optional; most languages never have one.
+        printErrors: false
         translationsDir: root.generatedTranslationsDir
         languageCode: root.languageCode
         onContentLoaded: (data) => {

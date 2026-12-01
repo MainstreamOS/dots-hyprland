@@ -87,6 +87,9 @@ def main():
     try:
         result = connect(bus, args.device, args.automatic)
     except (GLib.Error, ValueError) as error:
+        # BlueZ is already connecting; the caller's retry picks up the result.
+        if "org.bluez.Error.InProgress" in str(error):
+            return 3
         print(str(error), file=sys.stderr)
         return 1
     print(json.dumps(result), flush=True)

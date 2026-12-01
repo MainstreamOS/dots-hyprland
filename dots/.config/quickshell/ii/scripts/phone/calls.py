@@ -165,9 +165,14 @@ class Watcher:
         # A method call is always answered: a full queue is a definite failure, not a caller timeout.
         self.session.register_object(PATH, info, lambda *args: self.dispatch(self.dbus_method, *args) or args[-1].return_dbus_error(
             SERVICE + ".Busy", "Phone calls are busy; try again"), None, None)
-        result = invoke(self.session, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-            "org.freedesktop.DBus", "RequestName", GLib.Variant("(su)", (SERVICE, 4)))
-        if result[0] != 1:
+        # After a shell reload the previous helper can hold the name for a moment longer.
+        for attempt in range(20):
+            result = invoke(self.session, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                "org.freedesktop.DBus", "RequestName", GLib.Variant("(su)", (SERVICE, 4)))
+            if result[0] == 1:
+                break
+            time.sleep(0.25)
+        else:
             raise RuntimeError("The phone call helper is already running")
         for bus in (self.session, self.system):
             bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",

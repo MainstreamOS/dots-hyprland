@@ -105,7 +105,7 @@ Singleton {
     Process {
         id: ddcProc
 
-        command: ["ddcutil", "detect", "--brief"]
+        command: ["ddcutil", "detect", "--brief", "--syslog=NEVER"]
         stdout: SplitParser {
             splitMarker: "\n\n"
             onRead: data => {
