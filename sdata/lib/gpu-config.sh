@@ -899,6 +899,24 @@ nvidia_retire_offload_env() {
     sed -i --follow-symlinks -E "/${_NVIDIA_RETIRED_ENV_RE}/d" "$env_lua"
 }
 
+# Whether the ACPI NVPCF device nvidia-powerd talks to is there. Notebooks with
+# Dynamic Boost have it; desktops never do.
+gpu_has_nvpcf() {
+    compgen -G "${GPU_ACPI_DEVICES_PATH:-/sys/bus/acpi/devices}/NVDA0820:*" >/dev/null
+}
+# A battery that powers the machine. A wireless mouse's battery is scoped Device.
+_gpu_has_system_battery() {
+    local bat
+    for bat in "${GPU_POWER_SUPPLY_PATH:-/sys/class/power_supply}"/*; do
+        [[ -r $bat/present && $(<"$bat/present") == 1 ]] || continue
+        [[ -r $bat/type && $(<"$bat/type") == Battery ]] || continue
+        [[ -r $bat/scope && $(<"$bat/scope") == Device ]] && continue
+        return 0
+    done
+    return 1
+}
+gpu_nvidia_dynamic_boost() { _gpu_has_system_battery && gpu_has_nvpcf; }
+
 # ── nvidia_enable_services <enable_powerd:bool> [enable_sleep:bool] ─────────
 # Enable suspend/hibernate/resume (tolerant of missing units); powerd only when
 # enable_powerd. Dynamic Boost is Ampere+ notebook-only, so only the turing
@@ -1087,7 +1105,10 @@ _gpu_nvidia_autoconfig() {
             local _pw=false _sleep=true
             # The driver decides this, not the card: an RTX card on a frozen
             # branch still suspends the legacy way.
-            if [[ "$(_gpu_nvidia_branch)" == mainline ]]; then _pw=true; _sleep=false; fi
+            if [[ "$(_gpu_nvidia_branch)" == mainline ]]; then
+                _sleep=false
+                gpu_nvidia_dynamic_boost && _pw=true
+            fi
             nvidia_enable_services "$_pw" "$_sleep"
         else
             note_failure "nvidia: driver installed but no module for kernel ${_k:-unknown}, so the GPU configuration was skipped"

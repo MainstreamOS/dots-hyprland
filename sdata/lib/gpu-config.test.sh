@@ -654,6 +654,10 @@ INSTALLED="mesa vulkan-radeon"; chk_str hasdrv-none "$(has_drv)" "no"
 OTMP="$(mktemp -d)"; export MKINITCPIO_CONF="$OTMP/mkinitcpio.conf" KERNEL_CMDLINE="$OTMP/cmdline" MODPROBE_DIR="$OTMP/modprobe.d" INITCPIO_INSTALL_DIR="$OTMP/initcpio"
 export RDNA4_SLEEP_DROPIN="$OTMP/sleep.conf.d/50-mainstream-rdna4.conf" POWER_KEY_CONF="$OTMP/logind.conf.d/10-power-key.conf" RDNA4_KEY_STAMP="$OTMP/state/rdna4-power-key"
 OHOME="$OTMP/home"; mkdir -p "$OHOME/.config/hypr/custom"; FIX_SYSVENDOR=""
+export GPU_ACPI_DEVICES_PATH="$OTMP/acpi" GPU_POWER_SUPPLY_PATH="$OTMP/power_supply"
+# A notebook with Dynamic Boost: a system battery and the NVPCF device.
+laptop() { desktop; mkdir -p "$GPU_ACPI_DEVICES_PATH/NVDA0820:00" "$GPU_POWER_SUPPLY_PATH/BAT0"; echo 1 > "$GPU_POWER_SUPPLY_PATH/BAT0/present"; echo Battery > "$GPU_POWER_SUPPLY_PATH/BAT0/type"; }
+desktop() { rm -rf "$GPU_ACPI_DEVICES_PATH" "$GPU_POWER_SUPPLY_PATH"; }
 _gpu_swap_partuuid() { echo ""; }
 _gpu_systemctl() { [[ "$1" == enable ]] && ENABLED="$ENABLED ${2%.service}"; return 0; }
 # Orchestration nvidia cases assume a proprietary driver is installed AND that
@@ -725,8 +729,8 @@ gpu_detect; gpu_apply_autoconfig; CASES=$((CASES + 1)); CL="$(cat "$KERNEL_CMDLI
 chk_str carrizo-no-radeon "$( [[ "$ML" == *"radeon"* ]] && echo present || echo absent )" "absent"
 chk_str carrizo-modeset "$( [[ "$CL" == *"amdgpu.modeset=1"* ]] && echo yes || echo no )" "yes"
 
-oreset; FIX_LSPCI="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation TU104 [GeForce RTX 2080] [10de:1e87] (rev a1)"
-gpu_detect; gpu_apply_autoconfig; gpu_apply_hypr_tweaks "$OHOME"; CASES=$((CASES + 1))
+oreset; laptop; FIX_LSPCI="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation TU104 [GeForce RTX 2080] [10de:1e87] (rev a1)"
+gpu_detect; gpu_apply_autoconfig; gpu_apply_hypr_tweaks "$OHOME"; CASES=$((CASES + 1)); desktop
 CL="$(cat "$KERNEL_CMDLINE")"; ML="$(grep '^MODULES=' "$MKINITCPIO_CONF")"; EV="$(cat "$OHOME/.config/hypr/custom/env.lua")"; GV="$(cat "$OHOME/.config/hypr/custom/general.lua")"
 chk_str turing-modprobe "$( [[ -f "$MODPROBE_DIR/nvidia.conf" ]] && echo yes || echo no )" "yes"
 chk_str turing-no-early-nvidia "$( [[ "$ML" == *"nvidia"* ]] && echo present || echo absent )" "absent"
@@ -740,6 +744,20 @@ chk_str turing-no-offload-env "$( [[ "$EV" == *'LIBVA_DRIVER_NAME'* || "$EV" == 
 chk_str turing-cursor "$( [[ "$GV" == *'no_hardware_cursors = true'* ]] && echo yes || echo no )" "yes"
 chk_str turing-anti-flicker "$( [[ "$GV" == *'nvidia_anti_flicker = true'* ]] && echo yes || echo no )" "yes"
 chk_str turing-no-gsp-hook "$( [[ -f "$INITCPIO_INSTALL_DIR/strip-nvidia-gsp" ]] && echo present || echo absent )" "absent"
+
+# Dynamic Boost needs both the battery and the NVPCF device: desktops, a laptop
+# without NVPCF, and a wireless mouse's battery leave nvidia-powerd off.
+powerd_case() {
+    oreset; FIX_LSPCI="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation TU104 [GeForce RTX 2080] [10de:1e87] (rev a1)"
+    gpu_detect; gpu_apply_autoconfig; CASES=$((CASES + 1))
+    chk_str "$1" "$( [[ "$ENABLED" == *"nvidia-powerd"* ]] && echo yes || echo no )" "$2"
+}
+desktop; powerd_case turing-desktop-no-powerd no
+laptop; rm -rf "$GPU_ACPI_DEVICES_PATH"; powerd_case turing-no-nvpcf-no-powerd no
+laptop; echo 0 > "$GPU_POWER_SUPPLY_PATH/BAT0/present"; powerd_case turing-no-battery-no-powerd no
+laptop; echo Device > "$GPU_POWER_SUPPLY_PATH/BAT0/scope"; powerd_case turing-mouse-battery-no-powerd no
+laptop; echo System > "$GPU_POWER_SUPPLY_PATH/BAT0/scope"; powerd_case turing-system-battery-powerd yes
+desktop
 
 oreset; FIX_LSPCI="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GK208B [GeForce GT 710] [10de:128b] (rev a1)"
 gpu_detect; gpu_apply_autoconfig; gpu_apply_hypr_tweaks "$OHOME"; CASES=$((CASES + 1)); CL="$(cat "$KERNEL_CMDLINE")"; EV="$(cat "$OHOME/.config/hypr/custom/env.lua")"
@@ -871,7 +889,7 @@ FIX_LSPCI="03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc
 gpu_detect; gpu_apply_autoconfig; CASES=$((CASES + 1)); ML="$(grep '^MODULES=' "$MKINITCPIO_CONF")"
 chk_str guard-off-amdgpu "$( [[ "$ML" == *"amdgpu"* ]] && echo yes || echo no )" "yes"
 unset GPU_EARLY_KMS_ESP_THRESHOLD; FIX_ESP_MIB=0
-rm -rf "$OTMP"
+rm -rf "$OTMP"; unset GPU_ACPI_DEVICES_PATH GPU_POWER_SUPPLY_PATH
 
 echo "----"
 # ── target kernel + the stranded-module probe ───────────────────────────────

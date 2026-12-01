@@ -3686,6 +3686,8 @@
   "Removed the RX 9000 sleep workaround (no RX 9000 GPU detected)": "Removed the RX 9000 sleep workaround (no RX 9000 GPU detected)",
   "RX 9000 GPUs often fail to wake from sleep, so the power button now shuts down instead. You can change this back in Settings > Power.": "RX 9000 GPUs often fail to wake from sleep, so the power button now shuts down instead. You can change this back in Settings > Power.",
   "Couldn't change the power button setting": "Couldn't change the power button setting",
+  "Turned off nvidia-powerd, since your PC doesn't support NVIDIA Dynamic Boost": "Turned off nvidia-powerd, since your PC doesn't support NVIDIA Dynamic Boost",
+  "Couldn't turn off nvidia-powerd. The next update will try again.": "Couldn't turn off nvidia-powerd. The next update will try again.",
   "The change could not be applied.": "The change could not be applied.",
   "Shader caches": "Shader caches",
   "Saved by your graphics driver so games load faster. Games build them again, and may stutter at first.": "Saved by your graphics driver so games load faster. Games build them again, and may stutter at first.",
