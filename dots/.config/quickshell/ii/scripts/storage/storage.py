@@ -28,6 +28,7 @@ KEPT_JOURNAL = 200 * 1024 * 1024
 THUMBNAILS = [CACHE / "thumbnails"]
 TOOL_CACHES = [CACHE / name for name in ("yay", "paru", "uv", "pip", "pnpm", "go-build")] + [HOME / ".npm/_cacache"]
 RESOLVE_CACHE = CACHE / "mainstream-resolve"
+SHELL_CRASHES = CACHE / "quickshell/crashes"
 APPLICATIONS = DATA / "applications"
 # Where AppImages are kept by default. Mainstream OS places them in ~/AppImages by default.
 APPIMAGE_DIRS = [
@@ -390,6 +391,11 @@ def resolve_files():
     return [] if resolve_installing() else resolve_leftovers()
 
 
+def crash_reports():
+    """The shell's and Hyprland's own crash reports; they hold logs, including notification text."""
+    return [*SHELL_CRASHES.glob("*"), *(CACHE / "hyprland").glob("hyprlandCrashReport*.txt")]
+
+
 def cleanups():
     yield {"kind": "clean", "id": "trash", "size": size_of([TRASH]), "items": []}
     match = re.search(r"disk space saved: ([\d.]+ \w+)", run("paccache", "-dk1"))
@@ -402,7 +408,7 @@ def cleanups():
     match = re.search(r"take up ([\d.]+\s*\w+)", run("journalctl", "--disk-usage"))
     journal = parse_size(match[1]) if match else 0
     yield {"kind": "clean", "id": "logs", "size": max(0, journal - KEPT_JOURNAL), "items": []}
-    yield {"kind": "clean", "id": "coredumps", "size": size_of([COREDUMPS]), "items": []}
+    yield {"kind": "clean", "id": "coredumps", "size": size_of([COREDUMPS, *crash_reports()]), "items": []}
     names = orphans()
     size = 0
     if names:
@@ -528,7 +534,9 @@ def clean(action):
     elif action == "logs":
         exec_or_fail("pkexec", "journalctl", f"--vacuum-size={KEPT_JOURNAL}")
     elif action == "coredumps":
-        exec_or_fail("pkexec", "find", str(COREDUMPS), "-type", "f", "-delete")
+        remove_paths(crash_reports())
+        if size_of([COREDUMPS]) > 0:
+            exec_or_fail("pkexec", "find", str(COREDUMPS), "-type", "f", "-delete")
     elif action == "orphans":
         names = orphans()
         if names:
