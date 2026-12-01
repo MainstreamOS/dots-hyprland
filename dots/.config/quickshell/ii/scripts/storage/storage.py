@@ -26,6 +26,8 @@ TRASH = DATA / "Trash"
 COREDUMPS = Path("/var/lib/systemd/coredump")
 KEPT_JOURNAL = 200 * 1024 * 1024
 THUMBNAILS = [CACHE / "thumbnails"]
+# Steam keeps its own per-game caches under steamapps/shadercache and manages them itself.
+SHADER_CACHES = [CACHE / "mesa_shader_cache", CACHE / "mesa_shader_cache_db", CACHE / "nvidia/GLCache"]
 TOOL_CACHES = [CACHE / name for name in ("yay", "paru", "uv", "pip", "pnpm", "go-build")] + [HOME / ".npm/_cacache"]
 RESOLVE_CACHE = CACHE / "mainstream-resolve"
 SHELL_CRASHES = CACHE / "quickshell/crashes"
@@ -404,7 +406,9 @@ def cleanups():
     yield {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
     files = resolve_files()
     kept = [path for path in files if path.parent == RESOLVE_CACHE / "packages"]
-    yield {"kind": "clean", "id": "resolve", "size": size_of(files), "rollback": size_of(kept), "items": []}
+    yield {"kind": "clean", "id": "resolve", "size": size_of(files), "kept": size_of(kept), "items": []}
+    shaders = size_of(SHADER_CACHES)
+    yield {"kind": "clean", "id": "shaderCaches", "size": shaders, "kept": shaders, "items": []}
     yield {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
     match = re.search(r"take up ([\d.]+\s*\w+)", run("journalctl", "--disk-usage"))
     journal = parse_size(match[1]) if match else 0
@@ -532,6 +536,8 @@ def clean(action):
         remove_paths(resolve_leftovers())
     elif action == "thumbnails":
         remove_all(THUMBNAILS)
+    elif action == "shaderCaches":
+        remove_all(SHADER_CACHES)
     elif action == "logs":
         exec_or_fail("pkexec", "journalctl", f"--vacuum-size={KEPT_JOURNAL}")
     elif action == "coredumps":

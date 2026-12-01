@@ -92,6 +92,11 @@ ContentPage {
             warning: Translation.tr("Clear the thumbnails? Folders may take a moment to fill in next time.")
         },
         {
+            id: "shaderCaches", icon: "texture", name: Translation.tr("Shader caches"), action: Translation.tr("Clean"),
+            detail: Translation.tr("Saved by your graphics driver so games load faster. Games build them again, and may stutter at first."),
+            warning: Translation.tr("Clear the shader caches? Games may stutter for a while as they build them again.")
+        },
+        {
             id: "flatpaks", icon: "package_2", name: Translation.tr("Unused Flatpak runtimes"), action: Translation.tr("Remove"),
             detail: Translation.tr("Shared parts no installed Flatpak app needs."),
             warning: Translation.tr("Remove these runtimes?")

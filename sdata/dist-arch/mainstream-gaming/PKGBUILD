@@ -1,7 +1,7 @@
 groups=(mainstream)
 pkgname=mainstream-gaming
 pkgver=1.0
-pkgrel=20
+pkgrel=21
 pkgdesc='Mainstream OS Gaming Mode (gamescope Steam Big Picture session switch)'
 arch=(any)
 license=(MIT)
@@ -39,8 +39,12 @@ source=(
   mainstream-steam-gamescope-preload
   mainstream-steam-gamescope-preload.service
   mainstream-steam-gamescope-preload.timer
+  shader-cache.conf
+  shader-cache.sh
 )
 sha256sums=(
+  SKIP
+  SKIP
   SKIP
   SKIP
   SKIP
@@ -106,4 +110,9 @@ package() {
   install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
   ln -s ../mainstream-steam-gamescope-preload.timer \
         "$pkgdir/usr/lib/systemd/system/timers.target.wants/mainstream-steam-gamescope-preload.timer"
+
+  install -Dm644 "$srcdir/shader-cache.conf" \
+                 "$pkgdir/etc/environment.d/mainstream-shader-cache.conf"
+  install -Dm644 "$srcdir/shader-cache.sh" \
+                 "$pkgdir/etc/profile.d/mainstream-shader-cache.sh"
 }

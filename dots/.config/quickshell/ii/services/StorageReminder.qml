@@ -48,8 +48,8 @@ Singleton {
             root._systemDisks += 1;
             if (size > 0) root._fullest = Math.max(root._fullest, entry.used / size);
         } else if (entry.kind === "clean") {
-            // Resolve's kept packages are the rollback its installer keeps on purpose.
-            root._reclaimable += (entry.size ?? 0) - (entry.rollback ?? 0);
+            // What's kept on purpose, like Resolve's saved packages or shader caches, isn't worth a reminder.
+            root._reclaimable += (entry.size ?? 0) - (entry.kept ?? 0);
         }
     }
 
