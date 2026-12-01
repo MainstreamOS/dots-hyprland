@@ -102,6 +102,7 @@ source=(
   mglru.tmpfiles
   memory.sysctl
   udisks2-mount-options.conf
+  coredump-limits.conf
 )
 sha256sums=(
   SKIP SKIP SKIP
@@ -109,7 +110,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -205,6 +206,8 @@ package() {
   done
   install -Dm644 "$srcdir/paccache-uninstalled.conf" \
       "$pkgdir/usr/lib/systemd/system/paccache.service.d/50-mainstream-uninstalled.conf"
+  install -Dm644 "$srcdir/coredump-limits.conf" \
+      "$pkgdir/usr/lib/systemd/coredump.conf.d/50-mainstream.conf"
   install -Dm644 "$srcdir/hibernate-resume-supported.conf" \
       "$pkgdir/usr/lib/systemd/system/systemd-hibernate-resume.service.d/50-mainstream-supported.conf"
 

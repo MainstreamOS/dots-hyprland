@@ -143,6 +143,54 @@ _esp_snapshot_room() {
     [ "$lowered" = 0 ] || echo "Snapshot boot entries now stop at $limit% of the EFI partition, leaving room for the next boot image."
 }
 
+# Installs from before 09-04 also run the boot tools' enroll steps through these two
+# settings, so every snapshot sync enrolled and signed Limine twice. Only the exact
+# values the installer wrote go, and only once the hooks that replace them exist.
+_drop_legacy_limine_commands() {
+    [ -x /etc/boot/hooks/pre.d/10-limine-reset-enroll ] && [ -x /etc/boot/hooks/post.d/90-limine-enroll-config ] || return 0
+    for f in /etc/limine-snapper-sync.conf /etc/default/limine; do
+        [ -f "$f" ] || continue
+        grep -qE '^COMMANDS_(BEFORE_SAVE="limine-reset-enroll"|AFTER_SAVE="limine-enroll-config")$' "$f" || continue
+        sed -i -E '/^COMMANDS_(BEFORE_SAVE="limine-reset-enroll"|AFTER_SAVE="limine-enroll-config")$/d' "$f"
+    done
+}
+
+# Removes file $2 while no package owns it and its sha256 is still $1.
+_drop_unowned_copy() {
+    [ -f "$2" ] && ! pacman -Qqo "$2" >/dev/null 2>&1 || return 1
+    [ "$(sha256sum "$2" | cut -d' ' -f1)" = "$1" ] && rm -f "$2"
+}
+
+# The live image's own files that installs from before 11-22 kept. Each goes only
+# while it is exactly a copy the image shipped.
+_drop_live_leftovers() {
+    while read -r sum f; do
+        _drop_unowned_copy "$sum" "$f"
+    done <<'EOF'
+03b5880426c40cab8a594d3b7dc1dcf808f32885bfb20d361f96dd840b043f7b /usr/local/bin/calamares-fit-window
+03b96a7ee49435a413bdc7960e4a90829626216c57141b54f9aebf49e9a66ea8 /etc/systemd/system/systemd-loop@.service.d/live-medium.conf
+0e983f07dd714877a9f008624ac63f85a3cb25e3b9b2ede1e83ff2dd4fd34923 /etc/udev/rules.d/70-nvidia-live.rules
+1fadf05b2ea2a8b159cebccdd263e6548389837a5036334e4cf73f9be5cee18f /etc/pacman.d/hooks/liveuser-setup.hook
+3436dba48f4a2a5338f2561a2aa2557ee35be0d6b1cc03748e52f402e9b43e78 /etc/modprobe.d/nvidia-live.conf
+51d669c6a3f5246f9e56382b85a2e593bed0bb78a2d4e0180173f5a2508d8558 /etc/pacman.d/hooks/liveuser-setup.hook
+5904e38b6798697cf6e16a6325e8831d2a0634f599abecc9d5cd30a8b3f244bc /usr/local/bin/calamares-launch
+5a9c2b59354e526e4c5390505c7037eecefd96b5753826ce265d6062a0554eb3 /etc/systemd/resolved.conf.d/archiso.conf
+6b77d03cf7070d15b7799b20b4a6f6c4f9e0bea6d827a143ebf56ccc169d74dc /usr/local/bin/calamares-launch
+6f43ab7731d21a8e657e71c8c714101153126b15e549590fd0e1327356b1b46b /usr/local/bin/calamares-launch
+aa951fc3105b29ada6c8eced4424e0c4b3a0a7434085ec54028df2ec4679a30e /usr/share/polkit-1/rules.d/49-calamares.rules
+d93231a44722c71b9940ac82536b5a19bcb594a5d07c35e3a5d9ef1170a4161d /usr/local/bin/calamares-launch
+efb488ccddde62019a105973164f47f2a740147001f2e278f9fa0ef2263491f7 /usr/local/bin/calamares-launch
+EOF
+}
+
+# Older installs have the crash dump limits in /etc too, where an unchanged copy
+# would hide any change the package makes to them.
+_drop_etc_coredump_limits() {
+    _drop_unowned_copy 1d71ab79840ba31d5b5594214eacb518b370140e82ec7e2a833e4019c0f3ad1d \
+        /etc/systemd/coredump.conf.d/50-mainstream.conf || return 0
+    rmdir /etc/systemd/coredump.conf.d 2>/dev/null || true
+}
+
 _migrate() {  # $1 = the version upgraded from, or nothing on an install
     rm -f /etc/pacman.d/hooks/95-hyprbars-rebuild.hook \
           /etc/pacman.d/hooks/95-scrolloverview-rebuild.hook
@@ -161,6 +209,14 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-46)" -lt 0 ]; then
         [ -e /etc/udisks2/mount_options.conf ] || [ -L /etc/udisks2/mount_options.conf ] \
             || install -Dm644 /usr/share/mainstream/udisks2-mount-options.conf /etc/udisks2/mount_options.conf
+    fi
+    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
+        _drop_legacy_limine_commands
+        _drop_etc_coredump_limits
+    fi
+    # Upgrades only: the image's own build installs this package over those very files.
+    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
+        _drop_live_leftovers
     fi
     _refresh_plugin_refs
     _drop_preset_uki
