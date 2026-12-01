@@ -20,6 +20,9 @@ Singleton {
     property bool directoryReady: false
     property var pending: []
     property var current: null
+    // A local file may be gone by now (the phone service keeps only its newest
+    // icons), and loading a missing one only logs a warning.
+    property bool currentChecked: false
     // Names copied this session, so the same image is not copied again.
     property var copied: ({})
     signal stored(notificationId: int, original: string, cached: string)
@@ -54,16 +57,44 @@ Singleton {
         return source;
     }
     function pump() {
-        if (current || !directoryReady || !pending.length) return;
+        if (current || existsProc.running || !directoryReady || !pending.length) return;
+        // Cleared first: the decoder binding reads both as soon as current changes.
+        currentChecked = false;
         current = pending[0];
         pending = pending.slice(1);
         deadline.restart();
+        const path = current.source.startsWith("file://") ? FileUtils.pathFromUrl(current.source)
+            : current.source.startsWith("/") ? current.source : "";
+        currentChecked = path === "";
+        if (path) {
+            existsProc.job = current;
+            existsProc.command = ["test", "-f", path];
+            existsProc.running = true;
+        }
+    }
+    // Each check answers for the job it was started for; one the deadline already
+    // ended lets the queue move on instead.
+    Process {
+        id: existsProc
+        property var job: null
+        onExited: exitCode => {
+            const job = existsProc.job;
+            existsProc.job = null;
+            if (!root.current || root.current !== job) {
+                Qt.callLater(root.pump);
+                return;
+            }
+            if (exitCode === 0) root.currentChecked = true;
+            else root.finish("");
+        }
     }
     function finish(cached) {
         const job = current;
         if (!job) return;
         deadline.stop();
+        if (existsProc.running) existsProc.running = false;
         if (canvas.available) canvas.unloadImage(job.source);
+        currentChecked = false;
         current = null;
         if (cached) {
             copied = Object.assign({}, copied, {[job.name]: true});
@@ -127,7 +158,7 @@ Singleton {
         Image {
             id: decoder
             visible: false
-            source: root.current?.source ?? ""
+            source: root.current && root.currentChecked ? root.current.source : ""
             asynchronous: true
             sourceSize: Qt.size(512, 512)
             cache: false
