@@ -19,8 +19,6 @@ if systemd-detect-virt --quiet --chroot; then
 fi
 
 # --- Configuration ---
-SNAPPER_SPACE_LIMIT="0.2"       # 20% of drive
-SNAPPER_NUMBER_LIMIT="5"        # Max 5 snapshots
 # EFI System Partition mount point — detect it (an install-alongside / dual-boot
 # system shares the pre-existing ESP at /boot/efi; a whole-disk install uses /boot).
 ESP="$(bootctl --print-esp-path 2>/dev/null || true)"
@@ -365,7 +363,7 @@ echo ""
 echo -e "${YELLOW}This will:${NC}"
 echo "  1. Install limine as the UEFI bootloader"
 echo "  2. Remove any existing bootloader (GRUB/systemd-boot) once limine is verified"
-echo "  3. Install and configure snapper (20% space, max 5 snapshots)"
+echo "  3. Install and configure snapper to keep the last 5 updates and a week of history"
 echo "  4. Install hooks to auto-generate limine boot entries from snapshots"
 echo ""
 if [[ "$AUTO_YES" != true ]]; then
@@ -546,14 +544,11 @@ fi
 # snapper creates its own .snapshots subvolume, but we may want to manage it ourselves
 # For snapshot booting, we need /.snapshots accessible
 
-# Configure snapper limits
-info "Configuring snapper (20% space limit, max 5 snapshots)..."
-"${snapper_cmd[@]}" -c root set-config "SPACE_LIMIT=$SNAPPER_SPACE_LIMIT" "NUMBER_LIMIT=$SNAPPER_NUMBER_LIMIT" \
-    "NUMBER_LIMIT_IMPORTANT=$SNAPPER_NUMBER_LIMIT"
-
-# Timeline snapshots - enable with conservative settings
-"${snapper_cmd[@]}" -c root set-config "TIMELINE_CREATE=yes" "TIMELINE_CLEANUP=yes" "TIMELINE_MIN_AGE=1800" \
-    "TIMELINE_LIMIT_HOURLY=2" "TIMELINE_LIMIT_DAILY=3" "TIMELINE_LIMIT_WEEKLY=0" "TIMELINE_LIMIT_MONTHLY=0" "TIMELINE_LIMIT_YEARLY=0"
+# The ISO's limits: the last 5 updates (a pre and a post snapshot each) and a week of history.
+info "Configuring snapper to keep the last 5 updates and a week of history..."
+"${snapper_cmd[@]}" -c root set-config "NUMBER_LIMIT=10" "NUMBER_LIMIT_IMPORTANT=5" \
+    "TIMELINE_CREATE=yes" "TIMELINE_CLEANUP=yes" "TIMELINE_LIMIT_HOURLY=5" "TIMELINE_LIMIT_DAILY=7" \
+    "TIMELINE_LIMIT_WEEKLY=0" "TIMELINE_LIMIT_MONTHLY=0" "TIMELINE_LIMIT_QUARTERLY=0" "TIMELINE_LIMIT_YEARLY=0"
 
 # Enable snapper timers
 systemctl enable "${timer_args[@]}" snapper-timeline.timer snapper-cleanup.timer
@@ -576,8 +571,7 @@ echo ""
 echo -e "${GREEN}Summary:${NC}"
 echo "  Bootloader: limine (UEFI)"
 echo "  Snapshots:  snapper (root config)"
-echo "  Space limit: 20% of drive"
-echo "  Max snapshots: 5"
+echo "  Keeps: the last 5 updates and a week of history"
 echo "  Config: $ESP/limine.conf"
 echo ""
 echo "  Snapshot boot entries are managed automatically by limine-snapper-sync."

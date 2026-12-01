@@ -191,6 +191,27 @@ _drop_etc_coredump_limits() {
     rmdir /etc/systemd/coredump.conf.d 2>/dev/null || true
 }
 
+# Snapper's defaults keep about 70 snapshots, and ./setup's kept fewer than the ISO. Only a limit still at one
+# of those defaults moves, so one set by hand stays; the cleanup timer prunes, outside any package transaction.
+_align_snapshot_limits() {
+    f=/etc/snapper/configs/root
+    [ -f "$f" ] || return 0
+    changed=0
+    for rule in NUMBER_LIMIT=50:10 NUMBER_LIMIT=5:10 NUMBER_LIMIT_IMPORTANT=10:5 TIMELINE_LIMIT_HOURLY=10:5 \
+                TIMELINE_LIMIT_HOURLY=2:5 TIMELINE_LIMIT_DAILY=10:7 TIMELINE_LIMIT_DAILY=3:7 \
+                TIMELINE_LIMIT_MONTHLY=10:0 TIMELINE_LIMIT_YEARLY=10:0; do
+        key=${rule%%=*} from=${rule#*=}
+        want=${from#*:} from=${from%%:*}
+        grep -Eqx "$key=\"?$from\"?" "$f" || continue
+        sed -i -E "s/^$key=\"?$from\"?\$/$key=\"$want\"/" "$f" && changed=1
+    done
+    [ "$changed" = 1 ] || return 0
+    echo "Snapshot limits still at their defaults will now keep the last 5 updates and a week of history."
+    if [ -d /run/systemd/system ]; then
+        systemctl try-restart snapperd.service 2>/dev/null || true
+    fi
+}
+
 _migrate() {  # $1 = the version upgraded from, or nothing on an install
     rm -f /etc/pacman.d/hooks/95-hyprbars-rebuild.hook \
           /etc/pacman.d/hooks/95-scrolloverview-rebuild.hook
@@ -213,6 +234,9 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
         _drop_legacy_limine_commands
         _drop_etc_coredump_limits
+    fi
+    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-50)" -lt 0 ]; then
+        _align_snapshot_limits
     fi
     # Upgrades only: the image's own build installs this package over those very files.
     if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then

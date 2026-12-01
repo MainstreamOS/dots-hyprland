@@ -1024,7 +1024,7 @@ function setup_limine_snapper(){
   echo -e "${STY_CYAN}[$0]: Your system qualifies for limine + snapper automatic backup setup.${STY_RST}"
   echo "  This will:"
   echo "    - Replace your current bootloader with limine"
-  echo "    - Configure snapper for automatic btrfs snapshots (20% space, max 5)"
+  echo "    - Configure snapper for automatic btrfs snapshots (the last 5 updates and a week of history)"
   echo "    - Add snapshot entries to the limine boot menu"
   echo ""
   local p
