@@ -1435,6 +1435,10 @@ Singleton {
                 property bool secondPrecision: false
             }
 
+            property JsonObject storage: JsonObject {
+                property bool reminder: true
+            }
+
             property JsonObject updates: JsonObject {
                 property bool enableCheck: true
                 property int checkInterval: 120 // minutes

@@ -759,6 +759,13 @@ ContentPage {
                 }
             }
         }
+
+        ConfigSwitch {
+            buttonIcon: "notifications"
+            text: Translation.tr("Remind me when space can be freed")
+            checked: Config.options.storage.reminder
+            onCheckedChanged: Config.options.storage.reminder = checked
+        }
     }
 
     ContentSection {

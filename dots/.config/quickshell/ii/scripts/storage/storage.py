@@ -395,7 +395,9 @@ def cleanups():
     match = re.search(r"disk space saved: ([\d.]+ \w+)", run("paccache", "-dk1"))
     yield {"kind": "clean", "id": "packages", "size": parse_size(match[1]) if match else 0, "items": []}
     yield {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
-    yield {"kind": "clean", "id": "resolve", "size": size_of(resolve_files()), "items": []}
+    files = resolve_files()
+    kept = [path for path in files if path.parent == RESOLVE_CACHE / "packages"]
+    yield {"kind": "clean", "id": "resolve", "size": size_of(files), "rollback": size_of(kept), "items": []}
     yield {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
     match = re.search(r"take up ([\d.]+\s*\w+)", run("journalctl", "--disk-usage"))
     journal = parse_size(match[1]) if match else 0
@@ -435,6 +437,12 @@ def scan():
     tmp = LAST_SCAN.with_suffix(".tmp")
     tmp.write_text("".join(json.dumps(entry) + "\n" for entry in fresh))
     tmp.replace(LAST_SCAN)
+
+
+def scan_cleanups():
+    """Disks and what each cleanup would free, without measuring Home or replacing the saved scan."""
+    for entry in (*disks(), *cleanups()):
+        print(json.dumps(entry), flush=True)
 
 
 def inside_home(path):
@@ -542,6 +550,8 @@ def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "scan":
         scan()
+    elif command == "cleanups":
+        scan_cleanups()
     elif command == "large":
         large()
     elif command == "list" and len(sys.argv) == 3:

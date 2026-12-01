@@ -64,6 +64,8 @@ ShellRoot {
         // _announceEnabled comment in ReleaseUpdates. Settings reads the same
         // singleton for its version display without ever setting this.
         ReleaseUpdates._announceEnabled = true
+        StorageReminder.load()
+        StorageReminder._remindEnabled = true
         // The phone stays connected for the whole session, not only while its tab is open.
         Phone.keepConnected = true
         PhoneIntroduction.enabled = true
