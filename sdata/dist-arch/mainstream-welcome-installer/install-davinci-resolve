@@ -74,7 +74,8 @@ Usage: $PROG [--studio] [options]
   -y, --yes           Assume yes to prompts.
   --keep              Keep the downloaded installer + build files.
   --force, --reinstall
-                      Rebuild even when the installed version is already current.
+                      Rebuild even when the installed version is already current,
+                      or when a package of it is kept from an earlier install.
   --check             Report the installed/latest version and exit. Needs no sudo.
   --json              With --check, print one JSON object instead of prose.
   --rocm-pin          Downgrade + hold the ROCm OpenCL stack at a Resolve-compatible
@@ -525,6 +526,52 @@ ZIP="$CACHE_DIR/$ARCHIVE"
 PKG_KEEP_DIR="$CACHE_DIR/packages"
 mkdir -p "$CACHE_DIR"
 
+# What every install ends with, built here or reinstalled from a kept package.
+finish_install() {
+  # Resolve's bundled libcurl has /etc/pki/tls/certs/ca-bundle.crt compiled in as
+  # its CA file — the Red Hat path, which Arch doesn't have. curl 7.82 gives up as
+  # soon as that file won't load rather than falling back to its CA path, so Cloud
+  # sign-in, the update check and the extras downloader all die with an opaque TLS
+  # error. Point the whole tree at Arch's. Only ever creates what is missing.
+  if [[ ! -e /etc/pki/tls ]]; then
+    info "Pointing Resolve's bundled TLS certificate path at the system store…"
+    sudo mkdir -p /etc/pki && sudo ln -sfn /etc/ssl /etc/pki/tls \
+      || warn "could not create /etc/pki/tls — Blackmagic Cloud sign-in may fail with a TLS error."
+  fi
+
+  # Resolve writes runtime state into /opt/resolve; hand those dirs to the user
+  # so it doesn't fail with "Failed to create application support directories".
+  repair_runtime_directories
+
+  # Studio only: install the community VAAPI encoder IOPlugin (nowrep/dvcp-vaapi) on
+  # every GPU, regardless of the current card, so it is already in place if the user
+  # later switches graphics vendors — AMD/Intel then get hardware AV1/H.265/H.264 encode
+  # in the Deliver tab via VAAPI; NVIDIA uses Resolve's own encoder. Best-effort; never fatal.
+  if (( STUDIO )); then
+    info "Installing the VAAPI encoder plugin (VAAPI hardware encode, for any GPU)…"
+    _dvcp_url=$(curl -fsSL https://api.github.com/repos/nowrep/dvcp-vaapi/releases/latest 2>/dev/null \
+      | jq -r '[.assets[] | select(.name | endswith(".zip")) | .browser_download_url][0] // empty')
+    if [[ -n ${_dvcp_url:-} ]]; then
+      _dvcp_zip=$(mktemp --suffix=.zip)
+      if curl -fSL --retry 3 -o "$_dvcp_zip" "$_dvcp_url" \
+         && sudo install -d -m 0755 /opt/resolve/IOPlugins \
+         && sudo bsdtar -xf "$_dvcp_zip" -C /opt/resolve/IOPlugins; then
+        step "VAAPI encoder plugin installed → Deliver tab shows VAAPI encoders."
+      else
+        warn "VAAPI plugin install failed — skipped (Resolve itself is fine)."
+      fi
+      rm -f "$_dvcp_zip"
+    else
+      warn "could not find a dvcp-vaapi release — skipping the VAAPI plugin."
+    fi
+  fi
+
+  info "${c_g}${c_b}${PRODUCT} ${VER} installed.${c_0}"
+  step "Launch it from the menu, or run: ${c_b}${PKGNAME}${c_0}"
+  (( STUDIO )) && step "Studio: activate with your Blackmagic license on first launch."
+  step "Remove later with: ${c_b}sudo pacman -Rns ${PKGNAME}${c_0}"
+}
+
 # Each download is 10 GB or more and only ever builds its own version, so the
 # ones this run supersedes go before the new one needs the room. -maxdepth 1
 # -type f keeps this away from the build.?????? trees and from packages/.
@@ -536,6 +583,22 @@ if ! (( KEEP )); then
   done < <(find "$CACHE_DIR" -maxdepth 1 -type f -name 'DaVinci_Resolve*_Linux.zip' -print0 2>/dev/null)
   (( _pruned )) && step "removed $_pruned superseded download(s) from $CACHE_DIR"
 fi
+
+# A package an earlier run built for this version installs in seconds, where the
+# download and the build take the better part of an hour. --force still rebuilds,
+# since a newer version of this script may build it differently.
+KEPT_PKG="$PKG_KEEP_DIR/${PKGNAME}-${VER}-1-x86_64.pkg.tar.zst"
+if ! (( FORCE )) && [[ -s $KEPT_PKG ]]; then
+  info "Installing ${PRODUCT} ${VER} from the package kept by an earlier install…"
+  wait_for_package_manager
+  if sudo pacman -U "${NOCONFIRM[@]}" "$KEPT_PKG"; then
+    (( KEEP )) || rm -f "$ZIP"
+    finish_install
+    exit 0
+  fi
+  warn "the kept package did not install; downloading and building it instead."
+fi
+
 # A finished build keeps the new package and the newest one before it, so any
 # older one would go afterwards anyway; removing it now leaves the build more room.
 _stale=()
@@ -773,17 +836,15 @@ FINISHED=1
 # just installed and the one it replaced, which is as far back as a rollback is
 # ever useful and still costs ~6 GB.
 save_built_package() {
-  local built=() f kept=0
+  local built=() f
   while IFS= read -r -d '' f; do built+=("$f"); done \
     < <(find "$BUILD_DIR" -maxdepth 1 -type f -name '*.pkg.tar.zst' -print0 2>/dev/null)
-  (( ${#built[@]} )) || { warn "no built package found to keep for rollback."; return 0; }
+  (( ${#built[@]} )) || { warn "no built package found to keep for rollback."; return 1; }
 
   mkdir -p "$PKG_KEEP_DIR"
   for f in "${built[@]}"; do
-    cp -f "$f" "$PKG_KEEP_DIR/" || { warn "could not keep $(basename "$f") for rollback."; return 0; }
-    kept=1
+    cp -f "$f" "$PKG_KEEP_DIR/" || { warn "could not keep $(basename "$f") for rollback."; return 1; }
   done
-  (( kept )) || return 0
 
   # Newest two survive; mtime, because the version in the filename does not sort
   # usefully and a rebuild of the same version should still count as newer.
@@ -795,48 +856,11 @@ save_built_package() {
 
   info "Kept for rollback: ${c_b}${PKG_KEEP_DIR}/$(basename "${built[0]}")${c_0}"
   step "Roll back with: ${c_b}sudo pacman -U ${PKG_KEEP_DIR}/<file>.pkg.tar.zst${c_0}"
+  step "Settings > Storage can remove the kept copies."
 }
-save_built_package
-
-# Resolve's bundled libcurl has /etc/pki/tls/certs/ca-bundle.crt compiled in as
-# its CA file — the Red Hat path, which Arch doesn't have. curl 7.82 gives up as
-# soon as that file won't load rather than falling back to its CA path, so Cloud
-# sign-in, the update check and the extras downloader all die with an opaque TLS
-# error. Point the whole tree at Arch's. Only ever creates what is missing.
-if [[ ! -e /etc/pki/tls ]]; then
-  info "Pointing Resolve's bundled TLS certificate path at the system store…"
-  sudo mkdir -p /etc/pki && sudo ln -sfn /etc/ssl /etc/pki/tls \
-    || warn "could not create /etc/pki/tls — Blackmagic Cloud sign-in may fail with a TLS error."
+# The kept package reinstalls this version on its own, so the download is spent.
+if save_built_package && ! (( KEEP )); then
+  rm -f "$ZIP" && step "removed the download; the kept package reinstalls ${VER} without it"
 fi
 
-# Resolve writes runtime state into /opt/resolve; hand those dirs to the user
-# so it doesn't fail with "Failed to create application support directories".
-repair_runtime_directories
-
-# Studio only: install the community VAAPI encoder IOPlugin (nowrep/dvcp-vaapi) on
-# every GPU, regardless of the current card, so it is already in place if the user
-# later switches graphics vendors — AMD/Intel then get hardware AV1/H.265/H.264 encode
-# in the Deliver tab via VAAPI; NVIDIA uses Resolve's own encoder. Best-effort; never fatal.
-if (( STUDIO )); then
-  info "Installing the VAAPI encoder plugin (VAAPI hardware encode, for any GPU)…"
-  _dvcp_url=$(curl -fsSL https://api.github.com/repos/nowrep/dvcp-vaapi/releases/latest 2>/dev/null \
-    | jq -r '[.assets[] | select(.name | endswith(".zip")) | .browser_download_url][0] // empty')
-  if [[ -n ${_dvcp_url:-} ]]; then
-    _dvcp_zip=$(mktemp --suffix=.zip)
-    if curl -fSL --retry 3 -o "$_dvcp_zip" "$_dvcp_url" \
-       && sudo install -d -m 0755 /opt/resolve/IOPlugins \
-       && sudo bsdtar -xf "$_dvcp_zip" -C /opt/resolve/IOPlugins; then
-      step "VAAPI encoder plugin installed → Deliver tab shows VAAPI encoders."
-    else
-      warn "VAAPI plugin install failed — skipped (Resolve itself is fine)."
-    fi
-    rm -f "$_dvcp_zip"
-  else
-    warn "could not find a dvcp-vaapi release — skipping the VAAPI plugin."
-  fi
-fi
-
-info "${c_g}${c_b}${PRODUCT} ${VER} installed.${c_0}"
-step "Launch it from the menu, or run: ${c_b}${PKGNAME}${c_0}"
-(( STUDIO )) && step "Studio: activate with your Blackmagic license on first launch."
-step "Remove later with: ${c_b}sudo pacman -Rns ${PKGNAME}${c_0}"
+finish_install
