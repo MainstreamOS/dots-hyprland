@@ -28,7 +28,9 @@ hl.window_rule({match = {title = "^(.*)(wants to open)$" },                  cen
 hl.window_rule({match = {title = "^(.*)(wants to open)$" },                  float = true})
 -- Keep hidden games rendering — alt-tabbing must not freeze multiplayer
 -- ticks or starve OBS game capture (rate: misc:render_unfocused_fps).
-hl.window_rule({match = {class = "^(steam_app_.*)$" },                       render_unfocused = true})
+-- A game played with a controller sends no input the idle timers see, so a
+-- fullscreen one keeps the screen from locking and the PC from suspending.
+hl.window_rule({match = {class = "^(steam_app_.*)$" },                       render_unfocused = true, idle_inhibit = "fullscreen"})
 -- Headset input never reaches the compositor, so the idle timers would lock, blank and
 -- suspend mid-session. SteamVR opens its status window, XWayland or native, every session.
 hl.window_rule({name = "steamvr-idle-inhibit", match = {class = "^(vrmonitor|com\\.valvesoftware\\.vrmonitor)$" }, idle_inhibit = "always"})
