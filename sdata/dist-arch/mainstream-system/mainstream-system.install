@@ -366,6 +366,16 @@ _prepare_fred_boot_repair() {
     /usr/bin/mainstream-boot-verify --prepare-fred
 }
 
+# The NVMe rule otherwise waits for the next boot. Skipped in a chroot, where /sys is the
+# building machine's; the value moves only from the kernel default.
+_apply_tuning_now() {
+    [ -d /run/systemd/system ] || return 0
+    systemd-detect-virt --chroot -q 2>/dev/null && return 0
+    for f in /sys/class/nvme/nvme*/power/pm_qos_latency_tolerance_us; do
+        [ "$(cat "$f" 2>/dev/null)" = 100000 ] && { echo 15000 > "$f"; } 2>/dev/null || true
+    done
+}
+
 post_install() {
     _prepare_fred_boot_repair
     _migrate
@@ -373,11 +383,13 @@ post_install() {
     _sharing_arrived
     _esp_snapshot_room
     _hardware_quirks
+    _apply_tuning_now
 }
 
 post_upgrade() {
     _prepare_fred_boot_repair
     _migrate "$2"
+    _apply_tuning_now
     if [ "$(vercmp "$2" 1.0-14)" -lt 0 ]; then
         _mdns_arrived
         _sharing_arrived
