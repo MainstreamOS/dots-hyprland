@@ -20,9 +20,11 @@ QuickToggleModel {
         "general:gaps_in": 0,
         "general:gaps_out": 0,
         "general:border_size": 1,
-        "decoration:rounding": 0,
-        "general:allow_tearing": 1
+        "decoration:rounding": 0
     })
+    // Tearing is reset but never set: general.lua keeps it off on Intel, where
+    // it freezes fullscreen games, and a value left in the file would win.
+    readonly property list<string> resetKeys: Object.keys(hyprlandSettings).concat(["general:allow_tearing"])
 
     // Read from that file rather than from the live option, which Settings >
     // Decorations can also turn off.
@@ -40,7 +42,7 @@ QuickToggleModel {
             HyprlandConfig.setMany(root.hyprlandSettings);
             root.raisePowerProfile();
         } else {
-            HyprlandConfig.resetMany(Object.keys(root.hyprlandSettings));
+            HyprlandConfig.resetMany(root.resetKeys);
             root.restorePowerProfile();
         }
     }

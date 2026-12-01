@@ -3687,5 +3687,6 @@
   "RX 9000 GPUs often fail to wake from sleep, so the power button now shuts down instead. You can change this back in Settings > Power.": "RX 9000 GPUs often fail to wake from sleep, so the power button now shuts down instead. You can change this back in Settings > Power.",
   "Couldn't change the power button setting": "Couldn't change the power button setting",
   "The change could not be applied.": "The change could not be applied.",
+  "Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.": "Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.",
   "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games.": "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games."
 }

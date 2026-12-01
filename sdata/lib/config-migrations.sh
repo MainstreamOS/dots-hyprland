@@ -310,6 +310,21 @@ _cfgmig_config_json() {
   return 0
 }
 
+# A general:allow_tearing that Game mode left in the shell's overrides loads last, so it would
+# keep tearing on over Intel graphics, where tearing can freeze fullscreen games.
+_cfgmig_game_mode_tearing() {
+  local file="${HOME}/.config/hypr/hyprland/shellOverrides/main.lua" py="" f
+  local -a tools=()
+  grep -q 'allow_tearing' "$file" 2>/dev/null || return 0
+  [[ -n "$_CFGMIG_ROOT" ]] && tools+=("${_CFGMIG_ROOT}/dots/.config/quickshell/ii/scripts/hyprland/hyprconfigurator.py")
+  tools+=("${HOME}/.config/quickshell/ii/scripts/hyprland/hyprconfigurator.py")
+  for f in "${tools[@]}"; do
+    if [[ -f "$f" ]]; then py="$f"; break; fi
+  done
+  if [[ -z "$py" ]] || ! command -v python3 >/dev/null 2>&1; then return 0; fi
+  python3 -B "$py" --file "$file" --reset general:allow_tearing >/dev/null 2>&1 || true
+}
+
 config_migrations_run() {
   local hypr_only=0 cfg
   if [[ "${1:-}" == --hypr-only ]]; then hypr_only=1; shift; fi
@@ -328,6 +343,7 @@ config_migrations_run() {
     trap - ERR
     _CFGMIG_NOTES=()
     _cfgmig_titlebars
+    _cfgmig_game_mode_tearing
     (( hypr_only )) || _cfgmig_config_json "$cfg"
     _cfgmig_say_notes
   ) || true

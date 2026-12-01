@@ -65,6 +65,39 @@ end
 
 local kbLayout, kbVariant = systemKeyboardLayout()
 
+-- Async page flips fail on Intel i915 and xe with fullscreen VRR, which freezes
+-- fullscreen games, so tearing stays off while a screen is connected to an Intel GPU.
+local function intelCard(i)
+    local uevent = io.open("/sys/class/drm/card" .. i .. "/device/uevent", "r")
+    if not uevent then
+        return false
+    end
+    local driver = (uevent:read("a") or ""):match("DRIVER=(%S+)")
+    uevent:close()
+    return driver == "i915" or driver == "xe"
+end
+
+-- A screen's name is its connector's, such as DP-1, which /sys/class/drm lists per card.
+local function screenOnIntel(leaving)
+    for _, monitor in ipairs(hl.get_monitors() or {}) do
+        if monitor.name ~= leaving then
+            for i = 0, 15 do
+                local status = io.open("/sys/class/drm/card" .. i .. "-" .. monitor.name .. "/status", "r")
+                if status then
+                    local connected = (status:read("l") or "") == "connected"
+                    status:close()
+                    if connected and intelCard(i) then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local tearingAllowed = not screenOnIntel()
+
 -- MONITOR CONFIG
 hl.monitor({
     output = "",
@@ -132,7 +165,7 @@ hl.config({
         resize_on_border = true,
 
         no_focus_fallback = true,
-        allow_tearing = true, -- This just allows the `immediate` window rule to work
+        allow_tearing = tearingAllowed, -- Lets the `immediate` window rule work
         snap = {
             enabled = true,
             window_gap = 4,
@@ -339,3 +372,17 @@ end
 if needsSoftwareCursor() then
     hl.config({ cursor = { no_hardware_cursors = true } })
 end
+
+-- Screens come and go without a reload. A value custom/general.lua set itself is left alone.
+local function followScreens(monitor, leaving)
+    if hl.get_config("general:allow_tearing") ~= tearingAllowed then
+        return
+    end
+    local allowed = not screenOnIntel(leaving and monitor and monitor.name or nil)
+    if allowed ~= tearingAllowed then
+        tearingAllowed = allowed
+        hl.config({ general = { allow_tearing = allowed } })
+    end
+end
+hl.on("monitor.added", function(monitor) followScreens(monitor, false) end)
+hl.on("monitor.removed", function(monitor) followScreens(monitor, true) end)

@@ -6,11 +6,14 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions as CF
 import qs.modules.common.widgets
+import qs.modules.common.models.hyprland
 
 ContentSection {
     id: root
     icon: "rule"
     title: Translation.tr("Window rules")
+    // An "immediate" rule does nothing while Hyprland itself keeps tearing off.
+    HyprlandConfigOption { id: tearingOption; key: "general:allow_tearing" }
 
     // The editor edits JSON and never reads Lua back: windowrules.py compiles
     // the whole list into its own generated file on every save, so rules kept
@@ -857,6 +860,8 @@ ContentSection {
                     uniform: true
                     ConfigSwitch {
                         text: Translation.tr("Allow tearing (games)")
+                        enabled: tearingOption.value !== false
+                        tooltipText: enabled ? "" : Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.")
                         checked: root.dTearing
                         onCheckedChanged: root.dTearing = checked
                     }
