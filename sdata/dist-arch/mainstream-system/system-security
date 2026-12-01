@@ -391,6 +391,50 @@ ac_ca_enrolled() {
     return "$rc"
 }
 
+# The owner GUID sbctl writes into every db entry it adds itself.
+sbctl_owner_guid() {
+    local f guid
+    for f in "$SBCTL_DIR/GUID" "$ROOT/usr/share/secureboot/GUID"; do
+        [[ -r $f ]] || continue
+        guid=$(tr -d '[:space:]' <"$f")
+        [[ -n $guid ]] && { printf '%s' "$guid"; return 0; }
+    done
+    guid=$(sbctl status --json 2>/dev/null | jq -r '.guid // empty' 2>/dev/null)
+    [[ -n $guid ]] && printf '%s' "$guid"
+}
+
+# sbctl's --append writes its own entries in a second time. Its export names files
+# by certificate, so the copy only shows in the db variable itself. Only an entry of
+# sbctl's own counts: Microsoft's and the firmware's can repeat, and a rewrite brings them back.
+ac_db_has_duplicates() {
+    local var="$EFIVARS_DIR/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f" guid
+    [[ -r $var ]] || return 1
+    guid=$(sbctl_owner_guid) || return 1
+    python3 -I - "$var" "$guid" <<'PY'
+import sys, uuid
+try:
+    owner = uuid.UUID(sys.argv[2]).bytes_le
+except ValueError:
+    sys.exit(1)
+data = open(sys.argv[1], "rb").read()[4:]
+seen, i = set(), 0
+while i + 28 <= len(data):
+    size, header, sig = (int.from_bytes(data[i + n:i + n + 4], "little") for n in (16, 20, 24))
+    if size < 28 or sig <= 16:
+        break
+    j = i + 28 + header
+    while j + sig <= i + size:
+        if data[j:j + 16] == owner:
+            entry = (data[i:i + 16], data[j + 16:j + sig])
+            if entry in seen:
+                sys.exit(0)
+            seen.add(entry)
+        j += sig
+    i += size
+sys.exit(1)
+PY
+}
+
 # The system's own options without what a boot manager adds, a resume from
 # hibernation (which lockdown refuses), and earlier anti-cheat options, followed by
 # the anti-cheat options.
@@ -779,13 +823,24 @@ cmd_ac_setup() {
     [[ $avail =~ ^[0-9]+$ ]] && (( avail >= need )) || \
         [[ -d "$ESP/$AC_DIR" ]] || die 6 "the EFI partition does not have room for the anti-cheat start"
 
-    if ! ac_ca_enrolled; then
+    if ! ac_ca_enrolled || { [[ -e $KEYS_KEPT_STAMP ]] && ac_db_has_duplicates; }; then
         log "ac-setup: adding the Mainstream OS Secure Boot CA to the firmware's db"
         mkdir -p -m 700 -- "$SBCTL_DIR/keys/custom/db" || die 1 "could not create sbctl's custom key folder"
         install -m 644 -- "$AC_CA_DER" "$SBCTL_DIR/keys/custom/db/mainstream-secure-boot-ca.der" || \
             die 1 "could not import the certificate into sbctl"
-        sbctl enroll-keys --append --partial db --custom --ignore-immutable >>"$LOG" 2>&1 || \
-            die 1 "the firmware did not accept the Mainstream OS certificate"
+        # sbctl's --append writes its own db key back in again on every run. Where
+        # sb-enable enrolled the keys, db is rewritten from the same sources plus the
+        # certificate; a db set up some other way may hold more, so it is appended to.
+        local vendor
+        vendor=$(cat "$ROOT/sys/class/dmi/id/board_vendor" 2>/dev/null || true)
+        if [[ ! -e $KEYS_KEPT_STAMP ]]; then
+            sbctl enroll-keys --append --partial db --custom --ignore-immutable >>"$LOG" 2>&1 || \
+                die 1 "the firmware did not accept the Mainstream OS certificate"
+        elif [[ ${vendor,,} =~ asus|gigabyte ]] \
+            || ! sbctl enroll-keys --partial db --microsoft --custom --firmware-builtin --ignore-immutable >>"$LOG" 2>&1; then
+            sbctl enroll-keys --partial db --microsoft --custom --ignore-immutable >>"$LOG" 2>&1 || \
+                die 1 "the firmware did not accept the Mainstream OS certificate"
+        fi
         ac_ca_enrolled || die 1 "the Mainstream OS certificate is not in the firmware's db after enrolling it"
     fi
 

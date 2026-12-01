@@ -1126,7 +1126,7 @@ case "\${1:-}" in
         fi
         ;;
     enroll-keys)
-        [[ \$args == *" --append "* ]] && cp "$T_ROOT/var/lib/sbctl/keys/custom/db/"*.der "$T_STATE/enrolled_db/"
+        [[ \$args == *" --custom "* ]] && cp "$T_ROOT/var/lib/sbctl/keys/custom/db/"*.der "$T_STATE/enrolled_db/"
         ;;
     list-files) cat "$T_STATE/sbctl_files" ;;
     verify) echo "✓ \${2:-} is signed" ;;
@@ -1189,7 +1189,7 @@ check "and removes nothing when the kernel has no headers" test "$(calls '^pacma
 check "the certificate is handed to sbctl as a custom db key" \
     cmp -s "$T_ROOT/usr/share/mainstream-eac/mainstream-secure-boot-ca.der" \
            "$T_ROOT/var/lib/sbctl/keys/custom/db/mainstream-secure-boot-ca.der"
-check "and appended to the firmware's db with the owner's keys" \
+check "and, with no note of Mainstream's Secure Boot setup, appended to the firmware's db" \
     test "$(calls '^sbctl enroll-keys --append --partial db --custom --ignore-immutable$')" = 1
 check "systemd-boot is copied as packaged" \
     cmp -s "$T_ROOT/usr/lib/mainstream/anticheat/systemd-bootx64.efi" "$AC_ON_ESP/systemd-bootx64.efi"
@@ -1212,6 +1212,84 @@ assert_jq "$(<"$STATE_JSON")" '.antiCheatReady == true and .antiCheatCaEnrolled 
 : >"$T_STATE/calls.log"
 check "ac-setup a second time succeeds" run_helper ac-setup
 check "and neither enrolls nor makes a firmware entry again" test "$(calls 'enroll-keys\|efibootmgr --quiet --create')" = 0
+
+# Where Mainstream's Secure Boot setup enrolled the keys, db is rewritten from the same
+# sources instead, since sbctl's append writes its own key in a second time.
+touch "$T_ROOT/var/log/mainstream/secure-boot-keys"
+find "$T_STATE/enrolled_db" -type f -delete
+: >"$T_STATE/calls.log"
+check "ac-setup after Mainstream's Secure Boot setup succeeds" run_helper ac-setup
+check "and rewrites db with Microsoft's keys and the owner's, never appending" \
+    test "$(calls '^sbctl enroll-keys --partial db --microsoft --custom')" -ge 1 -a "$(calls '^sbctl enroll-keys --append')" = 0
+
+# A db holding one of sbctl's own entries twice is rewritten even with the certificate
+# in it. Microsoft's and the firmware's entries may repeat: a rewrite brings them back.
+DB_VAR="$T_ROOT/sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+SBCTL_GUID=c2a1e5f0-3b4d-4e6f-8a9b-0c1d2e3f4a5b
+MS_GUID=77fa9abd-0359-4d32-bd60-28f4e78f784b
+FW_GUID=e58e05e2-5c43-4ef7-880b-3f06734eb36f
+printf '%s' "$SBCTL_GUID" >"$T_ROOT/var/lib/sbctl/GUID"
+write_db() {  # each argument is one signature list: [sha256:]owner=payload[,owner=payload...]
+    python3 -I - "$DB_VAR" "$@" <<'PY'
+import struct, sys, uuid
+x509 = uuid.UUID("a5c059a1-94e4-4aa7-87b5-ab155c2bf072").bytes_le
+sha256 = uuid.UUID("c1c41626-504c-4092-aca9-41f936934328").bytes_le
+out = b"\x27\0\0\0"
+for arg in sys.argv[2:]:
+    kind = x509
+    if arg.startswith("sha256:"):
+        kind, arg = sha256, arg[len("sha256:"):]
+    entries = [e.split("=", 1) for e in arg.split(",")]
+    sig = 16 + len(entries[0][1])
+    out += kind + struct.pack("<III", 28 + sig * len(entries), 0, sig)
+    out += b"".join(uuid.UUID(o).bytes_le + d.encode() for o, d in entries)
+open(sys.argv[1], "wb").write(out)
+PY
+}
+db_rewrites() {  # how many times the last run wrote db
+    calls '^sbctl enroll-keys'
+}
+K=$(printf 'K%.0s' {1..40}) M=$(printf 'M%.0s' {1..40}) F=$(printf 'F%.0s' {1..40})
+
+write_db "$SBCTL_GUID=$K" "$MS_GUID=$M" "$SBCTL_GUID=$K"
+: >"$T_STATE/calls.log"
+check "ac-setup with sbctl's own key in db twice succeeds" run_helper ac-setup
+check "and rewrites db to clear the copy" test "$(calls '^sbctl enroll-keys --partial db --microsoft --custom')" -ge 1
+write_db "$SBCTL_GUID=$K" "$MS_GUID=$M,$FW_GUID=$F" "$MS_GUID=$M"
+: >"$T_STATE/calls.log"
+check "ac-setup with a Microsoft key in db twice succeeds" run_helper ac-setup
+assert_eq "$(db_rewrites)" 0 "and leaves db as it is"
+write_db "$SBCTL_GUID=$K" "$FW_GUID=$F" "$MS_GUID=$M,$FW_GUID=$F"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+assert_eq "$(db_rewrites)" 0 "a firmware key in db twice leaves db as it is too"
+write_db "$SBCTL_GUID=$K,$MS_GUID=$K" "$MS_GUID=$M,$MS_GUID=$M" "$FW_GUID=$F" "$FW_GUID=$F"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+assert_eq "$(db_rewrites)" 0 "so does sbctl's key once beside the same bytes under Microsoft's owner"
+write_db "$MS_GUID=$M,$SBCTL_GUID=$K" "$MS_GUID=$M,$FW_GUID=$F" "$FW_GUID=$F,$SBCTL_GUID=$K"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+check "beside repeated Microsoft and firmware keys, sbctl's key twice still rewrites db" \
+    test "$(calls '^sbctl enroll-keys --partial db --microsoft --custom')" -ge 1
+write_db "$SBCTL_GUID=$K" "sha256:$SBCTL_GUID=$K"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+assert_eq "$(db_rewrites)" 0 "the same bytes in an x509 list and a sha256 list are not a copy"
+rm -f -- "$T_ROOT/var/lib/sbctl/GUID"
+mkdir -p "$T_ROOT/usr/share/secureboot"
+printf '%s\n' "$SBCTL_GUID" >"$T_ROOT/usr/share/secureboot/GUID"
+write_db "$SBCTL_GUID=$K" "$SBCTL_GUID=$K"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+check "sbctl's older GUID file is read too" \
+    test "$(calls '^sbctl enroll-keys --partial db --microsoft --custom')" -ge 1
+rm -f -- "$T_ROOT/usr/share/secureboot/GUID"
+write_db "$SBCTL_GUID=$K" "$SBCTL_GUID=$K"
+: >"$T_STATE/calls.log"
+run_helper ac-setup
+assert_eq "$(db_rewrites)" 0 "without sbctl's owner GUID, db is left as it is"
+rm -f -- "$DB_VAR" "$T_ROOT/var/log/mainstream/secure-boot-keys"
 
 # Headers an earlier install brought along go, so DKMS puts the kernel's own modules back.
 echo mainstream-performance-eac-headers >>"$T_STATE/installed_pkgs"
