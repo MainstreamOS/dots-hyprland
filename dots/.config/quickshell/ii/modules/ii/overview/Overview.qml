@@ -153,8 +153,10 @@ Scope {
         property bool monitorIsFocused: ((Hyprland.focusedMonitor?.id ?? monitor?.id) === monitor?.id)
 
         readonly property bool requested: GlobalStates.overviewOpen && monitorIsFocused
-        // A preloaded surface stays mapped with an empty input region when closed.
-        visible: panelWindow.preloadSurface || requested || contentFade.opacity > 0
+        // A preloaded surface stays mapped with an empty input region when closed, but not over a
+        // fullscreen window: any mapped overlay layer keeps Hyprland from tearing for a game.
+        readonly property bool hasFullscreenWindow: !!panelWindow.modelData && HyprlandData.activeWorkspaceHasFullscreen(panelWindow.modelData.name)
+        visible: (panelWindow.preloadSurface && !panelWindow.hasFullscreenWindow) || requested || contentFade.opacity > 0
 
         // null mask = capture (open), empty Region = click-through (closed).
         // Gate on overviewOpen only, NOT the fade-out opacity — capturing while

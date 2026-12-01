@@ -760,7 +760,7 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "speed"
                 text: Translation.tr("Pre-load overview")
-                tooltipText: Translation.tr("Disable for competitive gaming")
+                tooltipText: Translation.tr("Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games.")
                 checked: Config.options.overview.keepSurfaceAlive
                 onCheckedChanged: {
                     Config.options.overview.keepSurfaceAlive = checked;

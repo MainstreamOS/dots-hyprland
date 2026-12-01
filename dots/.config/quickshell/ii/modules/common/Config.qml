@@ -1264,8 +1264,7 @@ Singleton {
                 property bool orderBottomUp: false
                 property bool centerIcons: true
                 // Keeps the overlay surface mapped so opens are instant on a busy compositor.
-                // Off restores direct scanout for fullscreen games, at the cost of a ~1s
-                // first open while the compositor is busy.
+                // It unmaps over a fullscreen window, which leaves games free to tear.
                 property bool keepSurfaceAlive: true
             }
 
