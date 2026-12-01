@@ -550,7 +550,8 @@ finish_install() {
   if (( STUDIO )); then
     info "Installing the VAAPI encoder plugin (VAAPI hardware encode, for any GPU)…"
     _dvcp_url=$(curl -fsSL https://api.github.com/repos/nowrep/dvcp-vaapi/releases/latest 2>/dev/null \
-      | jq -r '[.assets[] | select(.name | endswith(".zip")) | .browser_download_url][0] // empty')
+      | jq -r '[.assets[]? | select(.name | endswith(".zip")) | .browser_download_url][0] // empty') \
+      || _dvcp_url=""
     if [[ -n ${_dvcp_url:-} ]]; then
       _dvcp_zip=$(mktemp --suffix=.zip)
       if curl -fSL --retry 3 -o "$_dvcp_zip" "$_dvcp_url" \
