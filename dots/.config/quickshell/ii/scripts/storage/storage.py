@@ -85,7 +85,8 @@ def du(*paths, depth=None, every_file=False):
 
 
 def size_of(paths):
-    return sum(du(path).get(str(path), 0) for path in paths)
+    sizes = du(*paths)
+    return sum(sizes.get(str(path), 0) for path in paths)
 
 
 def parse_size(text):
