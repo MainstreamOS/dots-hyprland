@@ -94,6 +94,9 @@ AC_LOADER='\EFI\mainstream-eac\systemd-bootx64.efi'
 AC_OPTIONS="lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1"
 AC_LOADER_MARK="# Mainstream OS anti-cheat start"
 AC_LOCK_FILE="$ROOT/run/lock/mainstream-anticheat.lock"
+# Written once the start's initramfs is built, beside the other stamp on the logs
+# subvolume, so a snapshot or a restore never brings back one for a build that failed.
+AC_BUILT_STAMP="$LOG_DIR/anticheat-initramfs"
 AC_PACKAGES=(mainstream-eac-signing-key systemd-boot-mainstream-signed sbsigntools efibootmgr)
 KERNEL_CMDLINE_FILE="$ROOT/etc/kernel/cmdline"
 MODULES_DIR="$ROOT/usr/lib/modules"
@@ -449,6 +452,7 @@ ac_make_firmware_entry() {
 ac_write_files() {
     local rel dir="$ESP/$AC_DIR" options tmp
     rel=$(ac_kernel_release) || return 1
+    rm -f -- "$AC_BUILT_STAMP" || return 1
     signed_by_mainstream_only "$MODULES_DIR/$rel/vmlinuz" || { log "ac: the anti-cheat kernel is not signed by Mainstream alone"; return 1; }
     signed_by_mainstream_only "$AC_SDBOOT" || { log "ac: systemd-boot is not signed by Mainstream alone"; return 1; }
     options=$(ac_cmdline) || { log "ac: no root= in the system's kernel options"; return 1; }
@@ -470,6 +474,7 @@ ac_write_files() {
         atomic_write "$ESP/loader/loader.conf" 644 < <(printf '%s\ndefault %s\ntimeout 0\neditor no\n' "$AC_LOADER_MARK" "$AC_ENTRY")
     fi
     sync -f "$dir" 2>/dev/null || true
+    atomic_write "$AC_BUILT_STAMP" 644 <<<"$rel"
 }
 
 ac_copy_loader() {
@@ -501,6 +506,7 @@ ac_remove_files() {
     if num=$(ac_firmware_entry); then
         efibootmgr --quiet --bootnum "$num" --delete-bootnum >>"$LOG" 2>&1 || return 1
     fi
+    rm -f -- "$AC_BUILT_STAMP"
     [[ -n $ESP ]] || return 0
     rm -f -- "$ESP/loader/entries/$AC_ENTRY"
     if [[ -f "$ESP/loader/loader.conf" ]] && grep -qxF -- "$AC_LOADER_MARK" "$ESP/loader/loader.conf"; then
@@ -847,7 +853,18 @@ cmd_ac_refresh() {
         cmd_status_sync
         return 0
     fi
-    ac_kernel_release >/dev/null || return 0
+    local rel
+    rel=$(ac_kernel_release) || return 0
+    # A snapshot sync runs these hooks every hour and changes nothing the start holds;
+    # a restore can bring back another kernel, and a rebuild that failed leaves no stamp
+    # even when the kernel stayed the same, so both of those still rebuild.
+    if [[ ${HOOK_CALLER:-} == limine-snapper-sync && " ${HOOK_CMDLINE:-} " != *" --restore"* ]] \
+        && [[ -f $AC_BUILT_STAMP ]] \
+        && [[ -s "$ESP/$AC_DIR/vmlinuz" && -s "$ESP/$AC_DIR/initramfs.img" ]] \
+        && cmp -s -- "$MODULES_DIR/$rel/vmlinuz" "$ESP/$AC_DIR/vmlinuz" \
+        && [[ "$ESP/$AC_DIR/initramfs.img" -nt "$ESP/$AC_DIR/vmlinuz" ]]; then
+        return 0
+    fi
     if [[ ${1:-} == loader ]]; then
         ac_write_loader || die 1 "the anti-cheat start's systemd-boot could not be brought up to date; see $LOG"
         log "ac-refresh: systemd-boot brought up to date"

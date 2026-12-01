@@ -1296,10 +1296,58 @@ ac_kernel 'kernel 3, signed by Mainstream'
 check "ac-refresh follows a kernel update" run_helper ac-refresh
 check "with the new kernel copied" cmp -s "$AC_MODS/vmlinuz" "$AC_ON_ESP/vmlinuz"
 check "and its initramfs built again" test "$(calls '^mkinitcpio --nopost')" = 1
+AC_STAMP="$T_ROOT/var/log/mainstream/anticheat-initramfs"
+assert_eq "$(<"$AC_STAMP")" "$AC_REL" "and the build is stamped"
 echo 1 >"$T_STATE/mkinitcpio_fail"
 expect_rc 1 "an initramfs that does not build is reported" run_helper ac-refresh
 check "and leaves the one it had" test "$(<"$AC_ON_ESP/initramfs.img")" = "initramfs for $AC_REL"
+refute "but no stamp of a build" test -e "$AC_STAMP"
 echo 0 >"$T_STATE/mkinitcpio_fail"
+
+# limine-snapper-sync runs the boot hooks every hour; with the kernel unchanged and the
+# last build stamped there is nothing to do.
+snapper_sync() {  # the arguments are limine-snapper-sync's own
+    HOOK_CALLER=limine-snapper-sync HOOK_CMDLINE="$*" run_helper ac-refresh
+}
+: >"$T_STATE/calls.log"
+check "a snapshot sync after a failed build succeeds" snapper_sync
+check "and builds the initramfs again, though the kernel stayed and the image is newer" \
+    test "$(calls '^mkinitcpio --nopost')" = 1
+assert_eq "$(<"$AC_STAMP")" "$AC_REL" "and stamps the build"
+: >"$T_STATE/calls.log"
+check "the next snapshot sync succeeds" snapper_sync
+check "and builds nothing" test "$(calls '^mkinitcpio')" = 0
+echo 1 >"$T_STATE/mkinitcpio_fail"
+run_helper ac-refresh || true
+expect_rc 1 "after another failed build, a sync tries again and reports its own failure" snapper_sync
+echo 0 >"$T_STATE/mkinitcpio_fail"
+: >"$T_STATE/calls.log"
+check "and the sync after it builds again" snapper_sync
+check "once" test "$(calls '^mkinitcpio --nopost')" = 1
+: >"$T_STATE/calls.log"
+check "a snapshot restore succeeds" snapper_sync --restore 7
+check "and builds again, since a restore can bring back another kernel" test "$(calls '^mkinitcpio --nopost')" = 1
+: >"$T_STATE/calls.log"
+check "a rebuild outside a snapshot sync succeeds" run_helper ac-refresh
+check "and always builds" test "$(calls '^mkinitcpio --nopost')" = 1
+ac_kernel 'kernel 4, signed by Mainstream'
+: >"$T_STATE/calls.log"
+check "a snapshot sync after a kernel update succeeds" snapper_sync
+check "and copies the new kernel" cmp -s "$AC_MODS/vmlinuz" "$AC_ON_ESP/vmlinuz"
+check "and builds its initramfs" test "$(calls '^mkinitcpio --nopost')" = 1
+rm -f -- "$AC_STAMP"
+: >"$T_STATE/calls.log"
+check "a snapshot sync with no stamp yet, as after an update to this helper, succeeds" snapper_sync
+check "and builds once" test "$(calls '^mkinitcpio --nopost')" = 1
+: >"$T_STATE/calls.log"
+snapper_sync
+check "then the next sync builds nothing" test "$(calls '^mkinitcpio')" = 0
+touch -d '@1' "$AC_ON_ESP/initramfs.img"
+: >"$T_STATE/calls.log"
+snapper_sync
+check "an initramfs older than its kernel is built again despite the stamp" test "$(calls '^mkinitcpio --nopost')" = 1
+ac_kernel 'kernel 3, signed by Mainstream'
+run_helper ac-refresh
 
 # A systemd-boot update alone: the pacman hook copies the loader and builds nothing.
 AC_SDBOOT_SRC="$T_ROOT/usr/lib/mainstream/anticheat/systemd-bootx64.efi"
@@ -1360,7 +1408,7 @@ assert_jq "$(env -i PATH="$S_BIN" SECURITY_STATE_FILE="$STATE_JSON" SECURITY_HEL
     "the probe passes on what the helper recorded about the start"
 check "ac-remove succeeds" run_helper ac-remove
 check "and leaves nothing of the start behind" \
-    test ! -e "$AC_ON_ESP" -a ! -e "$AC_ENTRY_FILE" -a ! -s "$T_STATE/efi_entries"
+    test ! -e "$AC_ON_ESP" -a ! -e "$AC_ENTRY_FILE" -a ! -s "$T_STATE/efi_entries" -a ! -e "$AC_STAMP"
 assert_jq "$(<"$STATE_JSON")" '.antiCheatReady == false and .antiCheatCaEnrolled == true' \
     "the state records the start as gone, with the certificate still enrolled"
 expect_rc 3 "ac-start with nothing set up exits 3" run_helper ac-start
