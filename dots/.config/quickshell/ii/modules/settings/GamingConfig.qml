@@ -213,7 +213,7 @@ ContentPage {
                 enabled: root.ready && root.helperPresent && root.kernelOptsAvailable && !root.applying
                 animateChanges: root.ready
                 checked: root.splitLockOff
-                tooltipText: Translation.tr("Removes a stutter in some older games on Intel processors.\nAlso removes a protection against one program stalling the machine.")
+                tooltipText: Translation.tr("Mainstream already removes the performance penalty that makes some older games stutter on Intel CPUs. Turning this on disables split lock detection completely, so the kernel stops checking for split locks and logging warnings.")
                 onCheckedChanged: {
                     if (!root.ready || checked === root.splitLockOff)
                         return;
