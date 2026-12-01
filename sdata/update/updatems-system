@@ -747,7 +747,8 @@ fi
 # the card on every update, and the power button moves off suspend once.
 _rdna4_sleep_guards() {
     local did
-    gpu_detect >/dev/null 2>&1 || true
+    # With no card found, gpu_detect leaves every flag false, which would read as the card being gone.
+    gpu_detect >/dev/null 2>&1 || return 0
     if ! did="$(gpu_apply_rdna4_sleep)"; then
         warn "$(t "Couldn't update the sleep setting for the RX 9000 graphics card")"
         RC=1

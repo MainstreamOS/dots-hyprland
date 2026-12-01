@@ -151,6 +151,15 @@ class Rdna4SleepStepTests(unittest.TestCase):
         self.assertEqual(m.run(), ([], 'RC=0'))
         self.assertEqual(m.read(m.dropin), '[Sleep]\nSuspendState=mem freeze\n')
 
+    def test_a_failed_gpu_detection_changes_nothing(self):
+        m = self.machine('')
+        m.write(m.dropin, DROPIN)
+        m.write(m.key, SUSPEND)
+        self.assertEqual(m.run(), ([], 'RC=0'))
+        self.assertEqual((m.read(m.dropin), m.read(m.key)), (DROPIN, SUSPEND))
+        self.assertFalse(m.stamp.exists())
+        self.assertEqual(m.hups(), '')
+
     def test_other_cards_are_left_alone(self):
         m = self.machine(RDNA2)
         m.write(m.key, SUSPEND)
