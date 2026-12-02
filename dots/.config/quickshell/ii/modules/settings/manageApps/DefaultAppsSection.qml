@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -74,7 +73,9 @@ ContentSection {
                     Layout.preferredWidth: 210
                     roleKey: roleRow.modelData.key
                     currentId: DefaultApps.idFor(roleRow.modelData.key)
-                    busy: DefaultApps.busyRole === roleRow.modelData.key
+                    // Every row waits on a write under way: a second one would cut
+                    // the first short partway through its file types.
+                    busy: DefaultApps.busyRole !== ""
                     // A role a key launches always has an app: with nothing
                     // picked, the config runs the first of its built-in list
                     // that is installed. Saying so beats an empty field that

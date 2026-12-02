@@ -52,8 +52,6 @@ Singleton {
     // second pick until the first one has landed.
     property string busyRole: ""
 
-    function load() {} // For forcing singleton initialization
-
     function refresh() {
         currentReader.running = false;
         currentReader.running = true;
@@ -63,27 +61,24 @@ Singleton {
         return root.current[roleKey] ?? "";
     }
 
-    function roleFor(roleKey) {
-        return root.roles.find(role => role.key === roleKey) ?? null;
-    }
-
     function setDefault(roleKey, entryId) {
-        if (!roleKey || !entryId || entryId === root.idFor(roleKey)) return;
+        if (!roleKey || !entryId || root.busyRole !== "" || entryId === root.idFor(roleKey)) return;
         root.busyRole = roleKey;
-        writer.command = [root.scriptPath, "set", roleKey, entryId];
-        writer.running = false;
+        // Its own session, so closing Settings mid-write doesn't stop the
+        // script halfway through the file types.
+        writer.command = ["setsid", "--fork", "--wait", root.scriptPath, "set", roleKey, entryId];
         writer.running = true;
     }
 
     Process {
         id: currentReader
         command: [root.scriptPath, "get"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => currentReader.buf += data + "\n" }
-        onExited: {
+        stdout: StdioCollector { id: currentOutput }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one has only part of the list.
+            if (exitStatus !== 0) return;
             const next = ({});
-            for (const line of currentReader.buf.split("\n")) {
+            for (const line of currentOutput.text.split("\n")) {
                 if (line.length === 0) continue;
                 const parts = line.split("\t");
                 if (parts.length < 2) continue;

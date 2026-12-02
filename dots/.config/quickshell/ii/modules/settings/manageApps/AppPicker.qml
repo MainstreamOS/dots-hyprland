@@ -61,11 +61,9 @@ Item {
     }
 
     // Every app the machine has, for the "show everything" case and as the
-    // fallback when a role's own list comes back empty.
-    readonly property var allEntries: Array.from(DesktopEntries.applications.values)
-        .filter((entry, index, self) => !entry.noDisplay
-            && index === self.findIndex(other => other.id === entry.id))
-        .map(entry => ({ id: entry.id, rank: 1 }))
+    // fallback when a role's own list comes back empty. Quickshell's list
+    // already leaves out NoDisplay entries and holds one entry per id.
+    readonly property var allEntries: DesktopEntries.applications.values.map(entry => ({ id: entry.id, rank: 1 }))
 
     // Ids the role's script offered, in the order it ranked them.
     property var roleCandidates: []
@@ -80,7 +78,9 @@ Item {
         candidateReader.running = true;
     }
 
+    // Worked out only while the list is open: a page holds a picker per role.
     readonly property var offeredEntries: {
+        if (!popup.visible) return [];
         const base = (picker.roleKey.length === 0 || showAllSwitch.checked || (picker.candidatesLoaded && picker.roleCandidates.length === 0))
             ? picker.allEntries
             : picker.roleCandidates;
@@ -117,13 +117,13 @@ Item {
     Process {
         id: candidateReader
         command: [DefaultApps.scriptPath, "candidates", picker.roleKey]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => candidateReader.buf += data + "\n" }
-        onExited: {
+        stdout: StdioCollector { id: candidateOutput }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one has only part of the list.
+            if (exitStatus !== 0) return;
             const seen = ({});
             const rows = [];
-            for (const line of candidateReader.buf.split("\n")) {
+            for (const line of candidateOutput.text.split("\n")) {
                 if (line.length === 0) continue;
                 const parts = line.split("\t");
                 if (parts.length < 2) continue;

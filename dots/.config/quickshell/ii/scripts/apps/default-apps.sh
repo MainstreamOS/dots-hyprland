@@ -9,7 +9,6 @@
 # Roles with keybinds also get a file under hypr/custom/. The browser shortcut
 # checks the default for web links first so changes take effect immediately.
 #
-#   roles                     one role per line: key, label, lua global
 #   get                       one line per role: key, desktop id
 #   candidates <role>         rank and desktop id, best fit first
 #   set <role> <desktop id>   make it the default
@@ -268,13 +267,6 @@ list_contains() {
 
 # ── Commands ────────────────────────────────────────────────────────────────
 
-cmd_roles() {
-    local key
-    for key in $ROLE_KEYS; do
-        printf '%s\t%s\n' "$key" "$(role_lua "$key")"
-    done
-}
-
 mime_default_id() {
     local id
     id="$(xdg-mime query default "$1" 2>/dev/null | head -n 1)"
@@ -456,13 +448,12 @@ cmd_set() {
 }
 
 case "${1:-}" in
-    roles)      shift; cmd_roles "$@" ;;
     get)        shift; cmd_get "$@" ;;
     candidates) shift; cmd_candidates "$@" ;;
     set)        shift; cmd_set "$@" ;;
     launch-browser) cmd_launch_browser ;;
     *)
-        echo "usage: default-apps.sh roles|get|candidates <role>|set <role> <desktop id>|launch-browser" >&2
+        echo "usage: default-apps.sh get|candidates <role>|set <role> <desktop id>|launch-browser" >&2
         exit 2
         ;;
 esac
