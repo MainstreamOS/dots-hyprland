@@ -158,7 +158,9 @@ ContentPage {
                 id: schedSwitch
                 buttonIcon: "bolt"
                 text: Translation.tr("Keep games smooth under load")
-                enabled: root.ready && root.helperPresent && root.schedulerInstalled && root.schedulerSupported && !root.applying
+                // Once on, it can always be switched off, even where it can't run.
+                enabled: root.ready && root.helperPresent && !root.applying
+                    && (root.schedulerOn || (root.schedulerInstalled && root.schedulerSupported))
                 animateChanges: root.ready
                 checked: root.schedulerOn
                 onCheckedChanged: {
@@ -168,30 +170,20 @@ ContentPage {
                 }
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: root.ready && root.helperPresent && !root.schedulerInstalled
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Install the gaming stack to use this.")
             }
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: root.ready && root.schedulerInstalled && !root.schedulerSupported
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("This kernel does not support it.")
             }
             // Enabled is not running: a scheduler the kernel refused exits at
             // once and the unit is left failed, which the switch alone would
-            // never show.
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.ready && root.schedulerOn && !root.schedulerActive
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
+            // never show. A missing scheduler or kernel support has its own line.
+            Caption {
+                visible: root.ready && root.schedulerOn && root.schedulerInstalled && root.schedulerSupported
+                    && !root.schedulerActive
                 color: Appearance.m3colors.m3error
                 text: Translation.tr("The scheduler is switched on but could not start. The standard one is running. Check the system log.")
             }
