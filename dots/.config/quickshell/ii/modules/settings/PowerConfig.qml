@@ -6,110 +6,63 @@ import Quickshell.Io
 import Quickshell.Services.UPower
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions as CF
 import qs.modules.common.widgets
 
 ContentPage {
     forceWidth: true
 
-    property string powerProfile: "balanced"
     property string powerButtonAction: "suspend"
     property bool screenBlankEnabled: true
     property int screenBlankSecs: 300
     property bool autoSuspendEnabled: true
     property int autoSuspendSecs: 900
-    property bool _readersFinished: false
+    // Set once hypridle.conf has been read, so its values are not written back.
+    property bool idleRead: false
+    // hypridle.conf's $suspend_cmd skips RX 9000 cards, which often fail to wake.
+    property bool idleSuspendSkipped: false
 
-    readonly property string hyprIdleConf: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/hypridle.conf`
-
-    Component.onCompleted: {
-        powerProfileReader.running = true
-        logindReader.running = true
-        screenBlankReader.running = true
-        autoSuspendReader.running = true
-    }
+    readonly property string idleTimeoutScript: Quickshell.shellPath("scripts/hyprland/idle_timeout.py")
 
     // ── Readers ──────────────────────────────────────────────────────────────
 
-    Process {
-        id: powerProfileReader
-        command: ["powerprofilesctl", "get"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => powerProfileReader.buf += data }
-        onExited: (code) => {
-            if (code === 0) {
-                const v = powerProfileReader.buf.trim()
-                if (["performance", "balanced", "power-saver"].includes(v))
-                    powerProfile = v
-            }
-        }
-    }
-
     // Read HandlePowerKey from logind drop-in
     Process {
-        id: logindReader
+        running: true
         command: ["bash", "-c",
             "awk -F= '/HandlePowerKey/{gsub(/[[:space:]]/,\"\",$2); print $2}' /etc/systemd/logind.conf.d/10-power-key.conf 2>/dev/null; true"
         ]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => logindReader.buf += data }
-        onExited: (code) => {
-            const v = logindReader.buf.trim()
-            if (v.length > 0) powerButtonAction = v
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const v = this.text.trim()
+                if (v.length > 0) powerButtonAction = v
+            }
         }
     }
 
-    // Read DPMS timeout from hypridle.conf (targets the listener containing
-    // dpms disable). Pattern is loose enough to match both hyprlang
-    // `dpms off` (legacy) and the Lua-form `hl.dsp.dpms({ action = "disable" })`
-    // by alternating between "off" and "disable" in the on-timeout line.
     Process {
-        id: screenBlankReader
-        command: ["awk",
-            "/timeout[[:space:]]*=/{for(i=1;i<=NF;i++)if($i~/^[0-9]+$/){t=$i;break}} /on-timeout.*dpms.*(off|disable)/{print t; exit}",
-            hyprIdleConf
-        ]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => screenBlankReader.buf += data }
-        onExited: (code) => {
-            const v = parseInt(screenBlankReader.buf.trim())
-            if (!isNaN(v)) {
-                if (v === 0 || v >= 599940) {
-                    screenBlankEnabled = false
-                } else {
-                    screenBlankEnabled = true
-                    screenBlankSecs = v
+        running: true
+        command: ["python3", "-I", idleTimeoutScript, "get"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                for (const line of this.text.trim().split("\n")) {
+                    const [kind, value] = line.split(" ")
+                    if (kind === "blank") {
+                        screenBlankEnabled = value !== "off"
+                        if (value !== "off") screenBlankSecs = parseInt(value)
+                    } else if (kind === "suspend") {
+                        autoSuspendEnabled = value !== "off"
+                        if (value !== "off") autoSuspendSecs = parseInt(value)
+                    }
                 }
+                idleRead = true
             }
-            if (!autoSuspendReader.running) _readersFinished = true
         }
     }
 
-    // Read suspend timeout from hypridle.conf (targets the listener containing suspend)
     Process {
-        id: autoSuspendReader
-        command: ["awk",
-            "/timeout[[:space:]]*=/{for(i=1;i<=NF;i++)if($i~/^[0-9]+$/){t=$i;break}} /on-timeout.*suspend/{print t; exit}",
-            hyprIdleConf
-        ]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => autoSuspendReader.buf += data }
-        onExited: (code) => {
-            const v = parseInt(autoSuspendReader.buf.trim())
-            if (!isNaN(v)) {
-                if (v === 0 || v >= 599940) {
-                    autoSuspendEnabled = false
-                } else {
-                    autoSuspendEnabled = true
-                    autoSuspendSecs = v
-                }
-            }
-            if (!screenBlankReader.running) _readersFinished = true
-        }
+        running: true
+        command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -qiE 'Navi 4[0-9]|RX 9[0-9]{3}'"]
+        onExited: (code) => idleSuspendSkipped = (code === 0)
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -130,32 +83,49 @@ ContentPage {
         powerButtonWriter.running = true
     }
 
-    // Update timeout for a specific listener block in hypridle.conf, identified
-    // by a keyword in its on-timeout line (e.g. "dpms off" or "suspend").
-    // Uses awk to find the matching block and only change the timeout there.
-    function applyHyprIdleTimeout(keyword, enabled, secs) {
-        const timeout = enabled ? secs : 599940 // ~7 days; hypridle treats 0 as "immediate"
-        // mawk-compatible: no \s, no [[:space:]] in //, use $0 ~ for regex tests
-        const awkProg = [
-            "BEGIN{il=0; m=0}",
-            "/^listener/ && /\\{/{il=1; m=0; block=$0; next}",
-            "il{block=block\"\\n\"$0; if($0 ~ /on-timeout.*" + keyword + "/){m=1}; if($0 ~ /\\}/){if(m){sub(/timeout[ \\t]*=[ \\t]*[0-9]+/,\"timeout = " + timeout + "\",block)}; print block; il=0; next}}",
-            "il==0{print}",
-        ].join("; ")
-        Quickshell.execDetached(["bash", "-c",
-            "awk '" + awkProg + "' '" + hyprIdleConf + "' > '" + hyprIdleConf + ".tmp' && mv '" + hyprIdleConf + ".tmp' '" + hyprIdleConf + "' && pkill -x hypridle; hypridle &"
-        ])
+    function applyIdleTimeout(kind, enabled, secs) {
+        Quickshell.execDetached(["python3", "-I", idleTimeoutScript, "set", kind, enabled ? String(secs) : "off"])
     }
 
-    function applyScreenBlank(enabled, secs) {
-        // Loose keyword matches both hyprlang (`dpms off`, legacy) and
-        // Lua-form (`hl.dsp.dpms({ action = "disable" })`) entries in
-        // hypridle.conf — the `(off|disable)` alternation covers both.
-        applyHyprIdleTimeout("dpms.*(off|disable)", enabled, secs)
-    }
-
-    function applyAutoSuspend(enabled, secs) {
-        applyHyprIdleTimeout("suspend", enabled, secs)
+    component IdleTimeoutColumn: ColumnLayout {
+        id: column
+        property string icon
+        property string text
+        property bool active
+        property int secs
+        property var choices
+        property bool available: true
+        property string unavailableText: ""
+        signal edited(bool active, int secs)
+        spacing: 4
+        ConfigSwitch {
+            Layout.fillWidth: true
+            enabled: column.available
+            buttonIcon: column.icon
+            text: column.text
+            tooltipText: column.available ? "" : column.unavailableText
+            checked: column.active
+            onCheckedChanged: column.edited(checked, column.secs)
+        }
+        ConfigRow {
+            enabled: column.active && column.available
+            StyledText {
+                text: Translation.tr("Delay")
+                font.pixelSize: Appearance.font.pixelSize.normal
+                color: column.active && column.available ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+            }
+            StyledComboBox {
+                textRole: "displayName"
+                model: column.choices
+                currentIndex: {
+                    const idx = model.findIndex(item => item.seconds === column.secs)
+                    return idx !== -1 ? idx : 2
+                }
+                onActivated: index => column.edited(column.active, model[index].seconds)
+            }
+        }
     }
 
     // ── Power Mode ────────────────────────────────────────────────────────────
@@ -265,92 +235,44 @@ ContentPage {
             spacing: 12
             uniformCellSizes: true
 
-            // Screen Blank column
-            ColumnLayout {
-                spacing: 4
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    buttonIcon: "monitor"
-                    text: Translation.tr("Automatic Screen Blank")
-                    checked: screenBlankEnabled
-                    onCheckedChanged: {
-                        screenBlankEnabled = checked
-                        if (_readersFinished) applyScreenBlank(checked, screenBlankSecs)
-                    }
-                }
-                ConfigRow {
-                    enabled: screenBlankEnabled
-                    StyledText {
-                        text: Translation.tr("Delay")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        color: screenBlankEnabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                    }
-                    StyledComboBox {
-                        enabled: screenBlankEnabled
-                        textRole: "displayName"
-                        model: [
-                            { displayName: Translation.tr("1 minute"),   seconds: 60   },
-                            { displayName: Translation.tr("2 minutes"),  seconds: 120  },
-                            { displayName: Translation.tr("5 minutes"),  seconds: 300  },
-                            { displayName: Translation.tr("10 minutes"), seconds: 600  },
-                            { displayName: Translation.tr("15 minutes"), seconds: 900  },
-                            { displayName: Translation.tr("30 minutes"), seconds: 1800 }
-                        ]
-                        currentIndex: {
-                            const idx = model.findIndex(item => item.seconds === screenBlankSecs)
-                            return idx !== -1 ? idx : 2
-                        }
-                        onActivated: index => {
-                            screenBlankSecs = model[index].seconds
-                            applyScreenBlank(screenBlankEnabled, model[index].seconds)
-                        }
-                    }
+            IdleTimeoutColumn {
+                icon: "monitor"
+                text: Translation.tr("Automatic Screen Blank")
+                active: screenBlankEnabled
+                secs: screenBlankSecs
+                choices: [
+                    { displayName: Translation.tr("1 minute"),   seconds: 60   },
+                    { displayName: Translation.tr("2 minutes"),  seconds: 120  },
+                    { displayName: Translation.tr("5 minutes"),  seconds: 300  },
+                    { displayName: Translation.tr("10 minutes"), seconds: 600  },
+                    { displayName: Translation.tr("15 minutes"), seconds: 900  },
+                    { displayName: Translation.tr("30 minutes"), seconds: 1800 }
+                ]
+                onEdited: (active, secs) => {
+                    screenBlankEnabled = active
+                    screenBlankSecs = secs
+                    if (idleRead) applyIdleTimeout("blank", active, secs)
                 }
             }
 
-            // Auto Suspend column
-            ColumnLayout {
-                spacing: 4
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    buttonIcon: "bedtime"
-                    text: Translation.tr("Automatic Suspend")
-                    checked: autoSuspendEnabled
-                    onCheckedChanged: {
-                        autoSuspendEnabled = checked
-                        if (_readersFinished) applyAutoSuspend(checked, autoSuspendSecs)
-                    }
-                }
-                ConfigRow {
-                    enabled: autoSuspendEnabled
-                    StyledText {
-                        text: Translation.tr("Delay")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        color: autoSuspendEnabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                    }
-                    StyledComboBox {
-                        enabled: autoSuspendEnabled
-                        textRole: "displayName"
-                        model: [
-                            { displayName: Translation.tr("5 minutes"),  seconds: 300  },
-                            { displayName: Translation.tr("10 minutes"), seconds: 600  },
-                            { displayName: Translation.tr("15 minutes"), seconds: 900  },
-                            { displayName: Translation.tr("30 minutes"), seconds: 1800 },
-                            { displayName: Translation.tr("1 hour"),     seconds: 3600 }
-                        ]
-                        currentIndex: {
-                            const idx = model.findIndex(item => item.seconds === autoSuspendSecs)
-                            return idx !== -1 ? idx : 2
-                        }
-                        onActivated: index => {
-                            autoSuspendSecs = model[index].seconds
-                            applyAutoSuspend(autoSuspendEnabled, model[index].seconds)
-                        }
-                    }
+            IdleTimeoutColumn {
+                icon: "bedtime"
+                text: Translation.tr("Automatic Suspend")
+                active: autoSuspendEnabled
+                secs: autoSuspendSecs
+                available: !idleSuspendSkipped
+                unavailableText: Translation.tr("RX 9000 graphics cards often don't wake from sleep, so Mainstream doesn't suspend your PC when it's idle.")
+                choices: [
+                    { displayName: Translation.tr("5 minutes"),  seconds: 300  },
+                    { displayName: Translation.tr("10 minutes"), seconds: 600  },
+                    { displayName: Translation.tr("15 minutes"), seconds: 900  },
+                    { displayName: Translation.tr("30 minutes"), seconds: 1800 },
+                    { displayName: Translation.tr("1 hour"),     seconds: 3600 }
+                ]
+                onEdited: (active, secs) => {
+                    autoSuspendEnabled = active
+                    autoSuspendSecs = secs
+                    if (idleRead) applyIdleTimeout("suspend", active, secs)
                 }
             }
         }
@@ -397,8 +319,8 @@ ContentPage {
                     Quickshell.execDetached(["bash", "-c",
                         `command -v pixie-sddm-set-state >/dev/null 2>&1 && pixie-sddm-set-state videoFrameRate ${JSON.stringify(String(newValue))}; :`]);
                     if (Wallpapers.isVideoFile(Config.options.background.wallpaperPath))
-                        Quickshell.execDetached(["bash", "-c",
-                            `VIDEO_FPS_CAP_OVERRIDE=${newValue} "$HOME/.config/quickshell/ii/scripts/colors/switchwall.sh" --noswitch --picture-only --keep-slideshow`]);
+                        Quickshell.execDetached(["env", `VIDEO_FPS_CAP_OVERRIDE=${newValue}`, Directories.wallpaperSwitchScriptPath,
+                            "--noswitch", "--picture-only", "--keep-slideshow"]);
                 }
                 options: [
                     { displayName: Translation.tr("15 fps"),    value: 15 },
@@ -533,11 +455,7 @@ ContentPage {
     }
 
     // ── Window Restore ────────────────────────────────────────────────────────
-    // Backed by scripts/session/{snapshot,restore}.sh. The shutdown hook in
-    // hypr/custom/execs.lua writes a snapshot of mapped toplevels; the
-    // matching start hook re-spawns each entry and dispatches placement via
-    // movetoworkspacesilent + setfloating once Hyprland emits openwindow.
-    // Userspace shim until Hyprland implements xdg-session-management-v1.
+    // end-session.sh and the session watcher record the windows; restore.sh relaunches them at login.
     ContentSection {
         icon: "restore_page"
         title: Translation.tr("Window Restore")
