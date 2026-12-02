@@ -89,7 +89,7 @@ ContentPage {
 
     // The helper writes "ERROR: <reason>" to stderr before it exits, and that
     // reason is the only thing that distinguishes a taken login name from a
-    // refused password. Without it every failure read the same.
+    // refused password.
     //
     // The LAST such line is the one that ended the run: the provisioning
     // library logs to the same stream, so an earlier warning would otherwise
@@ -107,6 +107,18 @@ ContentPage {
         return last.length > 0 ? fallback + " (" + last + ")" : fallback
     }
 
+    // A dismissed or failed password prompt is pkexec's own exit, with no
+    // helper reason behind it.
+    function failure(code, raw, fallback) {
+        return HelperUtils.pkexecRefusal(code) || root.helperReason(raw, fallback)
+    }
+
+    // useradd and usermod refuse a colon, the passwd field separator, and the
+    // account list keeps only what comes before the first comma.
+    function fullNameProblem(name) {
+        return /[:,]/.test(name) ? Translation.tr("A full name can't contain a colon or a comma.") : ""
+    }
+
     // What still stops Create, or "". One copy for the hint under the form
     // and for the button, so the two cannot disagree.
     function createProblem() {
@@ -115,6 +127,8 @@ ContentPage {
         if (login.includes(" ")) return Translation.tr("A login name cannot contain spaces.")
         if (!/^[a-z_][a-z0-9_-]*$/.test(login)) return Translation.tr("A login name can use lowercase letters, digits, dashes and underscores, and cannot start with a digit.")
         if (login.length > 31) return Translation.tr("That login name is too long.")
+        const nameProblem = root.fullNameProblem(fullNameField.text)
+        if (nameProblem.length > 0) return nameProblem
         if (newUserPassField.text.length === 0) return Translation.tr("Set a password so they can sign in.")
         return ""
     }
@@ -220,7 +234,6 @@ ContentPage {
                 }
             }
             onExited: (code) => {
-                const refusal = HelperUtils.pkexecRefusal(code)
                 if (code === 0) {
                     root.showStatus(Translation.tr("Done! Changes have been saved."), false)
                     item.showChangePassword = false
@@ -228,14 +241,12 @@ ContentPage {
                     item.showRemove = false
                     root.refresh()
                     item.expanded = false
-                } else if (refusal) {
-                    root.showStatus(refusal, true)
                 } else if (root.helperError(actionErr.text) === "the current password is not correct") {
                     // user-manager exits 22 for every refusal, so its reason is
                     // the only thing that tells a mistyped password apart.
                     root.showStatus(Translation.tr("Incorrect password"), true)
                 } else {
-                    root.showStatus(root.helperReason(actionErr.text,
+                    root.showStatus(root.failure(code, actionErr.text,
                         Translation.tr("Something went wrong. Please try again.")), true)
                 }
             }
@@ -291,7 +302,7 @@ ContentPage {
                     faceImage.source = ""
                     faceImage.source = "file:///var/lib/AccountsService/icons/" + account.name
                 } else {
-                    root.showStatus(root.helperReason(imageApplyErr.text,
+                    root.showStatus(root.failure(code, imageApplyErr.text,
                         Translation.tr("Could not update the login image.")), true)
                 }
             }
@@ -755,6 +766,14 @@ ContentPage {
                         text: account.fullName ?? ""
                         inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     }
+                    StyledText {
+                        visible: text.length > 0
+                        text: root.fullNameProblem(newNameField.text)
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colError
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         Item { Layout.fillWidth: true }
@@ -771,6 +790,7 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             enabled: newNameField.text.trim().length >= 1
                                      && newNameField.text.trim() !== (account.fullName ?? "")
+                                     && root.fullNameProblem(newNameField.text).length === 0
                                      && !item.working
                             colBackground: Appearance.colors.colPrimary
                             colBackgroundHover: Appearance.colors.colPrimaryHover
@@ -1064,20 +1084,12 @@ ContentPage {
         }
     }
 
-    // Short delay before refreshing after account creation so the system
-    // has time to fully write the new user to /etc/passwd
-    Timer {
-        id: postCreateRefreshTimer
-        interval: 500
-        onTriggered: root.refresh()
-    }
-
     Process {
         id: adminProc
         stderr: StdioCollector { id: adminErr }
         onExited: (code) => {
             if (code !== 0)
-                root.showStatus(root.helperReason(adminErr.text,
+                root.showStatus(root.failure(code, adminErr.text,
                     Translation.tr("Could not change who administers this computer.")), true)
             else
                 root.showStatus(Translation.tr("Done! Changes have been saved."), false)
@@ -1092,7 +1104,7 @@ ContentPage {
         onExited: (code) => {
             root.showStatus(code === 0
                 ? Translation.tr("Account repaired. The desktop finishes setting itself up the next time they sign in.")
-                : root.helperReason(repairErr.text, Translation.tr("Could not repair that account.")), code !== 0)
+                : root.failure(code, repairErr.text, Translation.tr("Could not repair that account.")), code !== 0)
             accountListProc.running = true
         }
     }
@@ -1112,7 +1124,6 @@ ContentPage {
             }
         }
         onExited: (code) => {
-            const refusal = HelperUtils.pkexecRefusal(code)
             if (code === 0) {
                 root.showStatus(Translation.tr("Account created. They can sign in now, and the desktop finishes setting itself up the first time they do."), false)
                 // Cleared only once it worked, so a dismissed prompt or a taken name
@@ -1122,14 +1133,11 @@ ContentPage {
                 fullNameField.text = ""
                 makeAdminSwitch.checked = false
                 newAutologinSwitch.checked = false
-                postCreateRefreshTimer.start()
-            } else if (refusal) {
-                root.showStatus(refusal, true)
             } else {
-                root.showStatus(root.helperReason(createErr.text,
+                root.showStatus(root.failure(code, createErr.text,
                     Translation.tr("Could not create the account. That login name may already be taken, or it contained invalid characters.")), true)
-                root.refresh()
             }
+            root.refresh()
         }
     }
 }
