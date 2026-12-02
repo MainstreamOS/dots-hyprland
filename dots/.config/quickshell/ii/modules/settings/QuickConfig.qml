@@ -25,16 +25,13 @@ ContentPage {
 
     Process {
         id: randomWallProc
-        property string status: ""
         property string scriptPath: `${Directories.scriptPath}/colors/random/set_default_wall.sh`
         // In a session of its own and writing nowhere, so it outlives this page as
         // applyTheme's run below does; --wait keeps the buttons busy meanwhile.
-        command: ["setsid", "--fork", "--wait", "bash", "-c", '"$0" > /dev/null 2>&1', FileUtils.trimFileProtocol(randomWallProc.scriptPath)]
-        stdout: SplitParser {
-            onRead: data => {
-                randomWallProc.status = data.trim();
-            }
-        }
+        // It waits on applyTheme's lock but takes no ticket: a new picture is never skipped.
+        command: ["setsid", "--fork", "--wait", "bash", "-c",
+            'd="${XDG_RUNTIME_DIR:-/tmp}/quickshell-ii-theme"; mkdir -p "$d" && exec 9>"$d/lock" && flock 9; "$0" > /dev/null 2>&1 9>&-',
+            FileUtils.trimFileProtocol(randomWallProc.scriptPath)]
     }
 
     // Picking a folder turns the slideshow on and shows one straight away, so
@@ -43,22 +40,16 @@ ContentPage {
     // shell, so it is asked over IPC rather than run here.
     Process {
         id: slideshowFolderProc
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => slideshowFolderProc.buf += data }
+        stdout: StdioCollector { id: slideshowFolderText }
         onExited: exitCode => {
             if (exitCode !== 0) return;
-            const picked = (slideshowFolderProc.buf || "").trim();
+            const picked = slideshowFolderText.text.trim();
             if (picked.length === 0) return;
             Config.options.background.slideshow.folder = picked;
             Config.options.background.slideshow.enable = true;
-            slideshowNextProc.command = ["qs", "-c", "ii", "ipc", "call", "slideshow", "next"];
-            slideshowNextProc.running = false;
-            slideshowNextProc.running = true;
+            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "slideshow", "next"]);
         }
     }
-
-    Process { id: slideshowNextProc }
 
     // Auto settles on one of the other color styles for each wallpaper, and
     // that one is left off the row: picking it would look exactly like Auto.
@@ -480,32 +471,7 @@ ContentPage {
             ContentSubsection {
                 title: Appearance.sizes.barIsIsland ? Translation.tr("Island position") : Translation.tr("Bar position")
 
-                ConfigSelectionArray {
-                    currentValue: (Config.options.bar.bottom ? 1 : 0) | (Config.options.bar.vertical ? 2 : 0)
-                    onSelected: newValue => Appearance.sizes.placeBar((newValue & 1) !== 0, (newValue & 2) !== 0)
-                    options: [
-                        {
-                            displayName: Translation.tr("Top"),
-                            icon: "arrow_upward",
-                            value: 0 // bottom: false, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Left"),
-                            icon: "arrow_back",
-                            value: 2 // bottom: false, vertical: true
-                        },
-                        {
-                            displayName: Translation.tr("Bottom"),
-                            icon: "arrow_downward",
-                            value: 1 // bottom: true, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Right"),
-                            icon: "arrow_forward",
-                            value: 3 // bottom: true, vertical: true
-                        }
-                    ].map(option => Object.assign({ enabled: (option.value & 2) === 0 || (!Appearance.sizes.barIsIsland && Appearance.sizes.barSidesAllowed) }, option))
-                }
+                BarPositionChoices {}
             }
 
             ContentSubsection {
@@ -536,10 +502,9 @@ ContentPage {
 
                 // The edge the dock actually occupies, not the saved one: the
                 // resolver already flips an edge the bar holds. The bar's own
-                // edge is left off, since asking for it only sends the bar to
-                // the far side, which Bar position above does directly, and
-                // that keeps the row on one line. A Hug dock is only offered the
-                // edge facing the bar, the one it can run the length of.
+                // edge is dimmed, since asking for it only sends the bar to the
+                // far side, which Bar position above does directly, and so are
+                // the edges a Hug dock can't run the length of.
                 ConfigSelectionArray {
                     currentValue: Config.options.dock.enable ? Appearance.sizes.dockEdge : "off"
                     onSelected: newValue => {
