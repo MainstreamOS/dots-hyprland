@@ -473,8 +473,8 @@ ContentPage {
         return result;
     }
     // Keyed by monitor name (e.g. "DP-1").
-    // Each entry: { vrr: bool, tenBit: bool }
-    // Only populated after capabilitiesProc finishes; defaults to false while pending.
+    // Each entry: { vrr, tenBit, hdr, hdr*Luminance, colorBT2020 }
+    // Only populated after capabilitiesProc finishes.
     property var monitorCapabilities: ({})
 
     // initPending seeds HDR luminance from the EDID and picks the default monitor, so the
@@ -489,14 +489,12 @@ ContentPage {
         readConfProc.running = true;
     }
 
-    // Capability detection for VRR and 10-bit per connector.
+    // Capability detection for VRR and 10-bit, from the GPU driver alone:
     //
     // - amdgpu, i915, xe: safe, features allowed
     // - nvidia >= 581: modern nvidia-open, safe
     // - nvidia < 581: legacy (580xx/470xx/390xx), features blocked
     // - nouveau, radeon, unknown: features blocked
-    // Per-connector sysfs files (vrr_capable, pixel_formats) are used where
-    // available; missing files fall back to the driver-level flag.
     Process {
         id: capabilitiesProc
         command: ["python3", "-c", `
@@ -522,48 +520,19 @@ for card in sorted(glob.glob('/sys/class/drm/card[0-9]')):
     driver  = card_driver(card)
     card_id = os.path.basename(card)
 
-    if driver == 'amdgpu':
-        drv_vrr   = True
-        drv_10bit = True
-    elif driver in ('i915', 'xe'):
-        drv_vrr   = True
-        drv_10bit = True
+    if driver in ('amdgpu', 'i915', 'xe'):
+        allowed = True
     elif driver == 'nvidia':
-        legacy    = nvidia_is_legacy()
-        drv_vrr   = not legacy
-        drv_10bit = not legacy
+        allowed = not nvidia_is_legacy()
     else:
-        # nouveau, radeon, unknown — conservatively disabled
-        drv_vrr   = False
-        drv_10bit = False
+        # nouveau, radeon, unknown: conservatively disabled
+        allowed = False
 
     for conn_dir in sorted(glob.glob(f'/sys/class/drm/{card_id}-*/')):
         conn_full = os.path.basename(conn_dir.rstrip('/'))
         name = '-'.join(conn_full.split('-')[1:])
         if 'Writeback' in name:
             continue
-
-        # VRR: read vrr_capable from EDID sysfs, fall back to driver flag
-        vrr = False
-        if drv_vrr:
-            try:
-                vrr = open(os.path.join(conn_dir, 'vrr_capable')).read().strip() == '1'
-            except FileNotFoundError:
-                vrr = drv_vrr
-            except Exception:
-                vrr = False
-
-        # 10-bit: read pixel_formats from sysfs, fall back to driver flag
-        ten_bit = False
-        if drv_10bit:
-            try:
-                fmts    = open(os.path.join(conn_dir, 'pixel_formats')).read().split()
-                ten_bit = any(f in {'XR30','XB30','AR30','AB30'} or f.endswith('30')
-                              for f in fmts)
-            except FileNotFoundError:
-                ten_bit = drv_10bit
-            except Exception:
-                ten_bit = False
 
         # HDR + Colorimetry: walk the EDID's CTA-861 extension blocks
         # once, picking out two extended-tag blocks we care about:
@@ -580,19 +549,13 @@ for card in sorted(glob.glob('/sys/class/drm/card[0-9]')):
         #       bit 1: xvYCC709    bit 5: BT2020 cYCC
         #       bit 2: sYCC601     bit 6: BT2020 YCC
         #       bit 3: opYCC601    bit 7: BT2020 RGB
-        #     The flags drive the EDID-derived color-mode pill: panels
-        #     that don't advertise a wide gamut shouldn't be silently
-        #     mapped to one. DCI-P3 isn't in CTA-861's standard slots
-        #     (it lives in DisplayID extensions or vendor blocks); we
-        #     leave it false here and let the UI fall back to bit-depth-
-        #     based defaults for that one.
+        #     The BT2020 bits drive the BT2020 pill: panels that don't
+        #     advertise that gamut shouldn't be silently mapped to it.
         hdr = False
         hdr_max = None
         hdr_avg = None
         hdr_min = None
         color_bt2020 = False
-        color_adobe  = False
-        color_dci_p3 = False
         try:
             edid = open(os.path.join(conn_dir, 'edid'), 'rb').read()
             for blk in range(1, len(edid) // 128):
@@ -617,21 +580,18 @@ for card in sorted(glob.glob('/sys/class/drm/card[0-9]')):
                     elif t == 7 and ln >= 2 and b[pos+1] == 5:
                         f = b[pos+2]
                         color_bt2020 = bool(f & 0xE0)   # bits 5/6/7
-                        color_adobe  = bool(f & 0x18)   # bits 3/4
                     pos += 1 + ln
         except Exception:
             pass
 
         result[name] = {
-            'vrr': vrr,
-            'tenBit': ten_bit,
+            'vrr': allowed,
+            'tenBit': allowed,
             'hdr': hdr,
             'hdrMaxLuminance':    hdr_max,
             'hdrMaxAvgLuminance': hdr_avg,
             'hdrMinLuminance':    hdr_min,
             'colorBT2020': color_bt2020,
-            'colorAdobe':  color_adobe,
-            'colorDciP3':  color_dci_p3,
         }
 
 print(json.dumps(result))
@@ -1857,13 +1817,9 @@ except Exception:
             property var availableModes: mon.availableModes || []
             property color monColor: displayConfigPage.monitorColors[index % displayConfigPage.monitorColors.length]
 
-            // Support detection via capabilitiesProc, which:
-            //   - Reads HYPR_VRR_ALLOWED / HYPR_10BIT_ALLOWED from env.lua
-            //     directly (post-install writes these for known-dangerous hardware)
-            //   - Detects the DRM driver and per-connector sysfs capabilities
-            //   - Applies env.lua overrides on top of sysfs results
-            // Defaults to true when no caps entry exists (hardware not known to
-            // be dangerous) so working features are never incorrectly blocked.
+            // From capabilitiesProc's driver check. Defaults to true when no
+            // caps entry exists (hardware not known to be dangerous) so
+            // working features are never incorrectly blocked.
             readonly property bool vrrSupported: {
                 let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
                 if (caps) return caps.vrr ?? false;
@@ -1872,12 +1828,12 @@ except Exception:
             readonly property bool tenBitSupported: {
                 let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
                 if (caps) return caps.tenBit ?? false;
-                if (mon.supports10bit !== undefined) return mon.supports10bit;
                 return true;
             }
+            // HDR always runs at 10-bit, so it needs both the panel and the driver.
             readonly property bool hdrSupported: {
                 let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
-                if (caps) return caps.hdr ?? false;
+                if (caps) return (caps.hdr ?? false) && (caps.tenBit ?? false);
                 return false;
             }
             readonly property bool iccActive: (pending.iccProfile ?? "") !== ""
@@ -1888,7 +1844,7 @@ except Exception:
             // An ICC profile wins over HDR when the file is written, and
             // HDR then forces 10-bit.
             readonly property bool hdrInEffect: hdrSelected && !iccActive
-            // Pill set: Auto, DCI P3, Adobe RGB and Apple RGB, plus BT2020
+            // Pill set: Auto, DCI P3, Adobe RGB and Display P3, plus BT2020
             // when the panel's CTA-861 Colorimetry Data Block lists it and
             // HDR when hdrSupported. A previously-saved
             // mode that's not in the set (e.g. cm = srgb from an older
@@ -1901,15 +1857,15 @@ except Exception:
                     { key: "auto",  label: Translation.tr("Auto") },
                     { key: "dcip3", label: "DCI P3" },
                     { key: "adobe", label: "Adobe RGB" },
-                    { key: "dp3",   label: "Apple RGB" },
+                    { key: "dp3",   label: "Display P3" },
                 ];
                 // Caps-driven extras, inserted in the order they're listed
                 // here (immediately before any HDR pill we append below).
                 if (caps?.colorBT2020) modes.push({ key: "wide", label: "BT2020" });
-                // Restore a saved mode that's not in any of the lists above
-                // so the user's current pill stays selectable. Label is
-                // upper-cased so unknown / legacy mode names visually stand
-                // out from the curated pill set above.
+                // Restore a saved mode that's not in the list above so the
+                // user's current pill stays selectable. Label is upper-cased
+                // so unknown / legacy mode names visually stand out from the
+                // curated pill set above.
                 let alreadyHave = modes.some(m => m.key === cur);
                 if (!alreadyHave && cur !== "hdr" && cur !== "hdredid")
                     modes.push({ key: cur, label: cur.toUpperCase() });
