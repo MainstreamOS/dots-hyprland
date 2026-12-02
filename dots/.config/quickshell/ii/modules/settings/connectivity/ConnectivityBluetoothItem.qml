@@ -228,37 +228,13 @@ Rectangle {
                 spacing: 10
 
                 // Pair button (for unpaired devices)
-                Item {
+                CircleIconButton {
                     visible: !root.isPaired && !root.isConnected
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: pairMouseArea.containsMouse ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "bluetooth_searching"
-                        iconSize: 20
-                        color: Appearance.colors.colOnPrimary
-                    }
-                    
-                    MouseArea {
-                        id: pairMouseArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.device?.pair();
-                        }
-                    }
+                    icon: "bluetooth_searching"
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    colIcon: Appearance.colors.colOnPrimary
+                    onClicked: root.device?.pair()
                 }
                 
                 StyledText {
@@ -269,37 +245,13 @@ Rectangle {
                 }
 
                 // Connect button (for paired but not connected)
-                Item {
+                CircleIconButton {
                     visible: root.isPaired && !root.isConnected
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: connectMouseArea.containsMouse ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "bluetooth"
-                        iconSize: 20
-                        color: Appearance.colors.colOnPrimary
-                    }
-                    
-                    MouseArea {
-                        id: connectMouseArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            BluetoothStatus.connectDevice(root.device);
-                        }
-                    }
+                    icon: "bluetooth"
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    colIcon: Appearance.colors.colOnPrimary
+                    onClicked: BluetoothStatus.connectDevice(root.device)
                 }
 
                 StyledText {
@@ -310,35 +262,10 @@ Rectangle {
                 }
 
                 // Disconnect button (for connected devices)
-                Item {
+                CircleIconButton {
                     visible: root.isConnected
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: disconnectMouseArea.containsMouse ? Appearance.colors.colLayer3Hover : Appearance.colors.colLayer3
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "bluetooth_disabled"
-                        iconSize: 20
-                        color: Appearance.colors.colOnLayer3
-                    }
-                    
-                    MouseArea {
-                        id: disconnectMouseArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: BluetoothStatus.disconnectDevice(root.device)
-                    }
+                    icon: "bluetooth_disabled"
+                    onClicked: BluetoothStatus.disconnectDevice(root.device)
                 }
                 
                 StyledText {
@@ -351,35 +278,13 @@ Rectangle {
                 Item { Layout.fillWidth: true }
 
                 // Forget button (only for paired devices)
-                Item {
+                CircleIconButton {
                     visible: root.isPaired
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: forgetMouseArea.containsMouse ? Appearance.colors.colErrorHover : Appearance.colors.colError
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "delete"
-                        iconSize: 20
-                        color: Appearance.colors.colOnError
-                    }
-                    
-                    MouseArea {
-                        id: forgetMouseArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.device?.forget()
-                    }
+                    icon: "delete"
+                    colBackground: Appearance.colors.colError
+                    colBackgroundHover: Appearance.colors.colErrorHover
+                    colIcon: Appearance.colors.colOnError
+                    onClicked: root.device?.forget()
                 }
             }
         }
