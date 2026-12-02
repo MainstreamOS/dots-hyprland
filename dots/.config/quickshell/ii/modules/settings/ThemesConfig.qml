@@ -218,29 +218,20 @@ ContentPage {
     }
 
     // ── Day/Night helpers ───────────────────────────────────────────────────
-    // True when the configured schedule says we're currently in the day
-    // window. Used by the Day/Night dropdowns to decide whether picking a
-    // slug should immediately become the active theme — same answer
-    // ThemeManager._evaluateSchedule arrives at when it auto-applies in
-    // the main shell. "off" mode never claims either window so the dropdown
-    // just stores the choice without triggering an apply.
-    function _isCurrentlyDay() {
+    // The side of the schedule in force now, "day" or "night", or "" while it's
+    // off. Must match ThemeManager._evaluateSchedule, which applies the same pick.
+    function scheduledSide() {
         const s = Config.options.appearance.themeSchedule
-        if (!s || s.mode === "off") return false
-        if (s.mode === "nightlight") return !Hyprsunset.shouldBeOn
-        // manual: check current clock against dayFrom / nightFrom
+        if (!s) return ""
+        if (s.mode === "nightlight") return Hyprsunset.shouldBeOn ? "night" : "day"
+        if (s.mode !== "manual") return ""
         const now = new Date()
         const t = now.getHours() * 60 + now.getMinutes()
         const dp = (s.dayFrom || "06:00").split(":")
         const np = (s.nightFrom || "20:00").split(":")
         const dm = (parseInt(dp[0], 10) || 0) * 60 + (parseInt(dp[1], 10) || 0)
         const nm = (parseInt(np[0], 10) || 0) * 60 + (parseInt(np[1], 10) || 0)
-        return dm < nm ? (t >= dm && t < nm) : (t >= dm || t < nm)
-    }
-    function _isCurrentlyNight() {
-        const s = Config.options.appearance.themeSchedule
-        if (!s || s.mode === "off") return false
-        return !root._isCurrentlyDay()
+        return (dm < nm ? (t >= dm && t < nm) : (t >= dm || t < nm)) ? "day" : "night"
     }
 
     // ── Save theme (capture) ────────────────────────────────────────────────
@@ -602,6 +593,9 @@ ContentPage {
 
     // ── Apply theme (via shell IPC — atomic, race-free) ─────────────────────
     Process { id: ipcApplyProc }
+    // Put back when the request never reaches the shell, since then nothing
+    // rewrites last-applied.txt to correct the optimistic marker.
+    property string slugBeforeApply: ""
     function applyTheme(theme) {
         if (root.applyInFlight) return
         root.applyingSlug = theme.slug
@@ -610,6 +604,7 @@ ContentPage {
         ipcApplyProc.running = false
         ipcApplyProc.running = true
         // Optimistic UI update — the script also writes last-applied.txt.
+        root.slugBeforeApply = ThemeLibrary.lastAppliedSlug
         ThemeLibrary.lastAppliedSlug = theme.slug
         // Ends when the apply reports back rather than on a fixed timer, which
         // otherwise expires part-way through some runs and lingers after others.
@@ -625,6 +620,7 @@ ContentPage {
             if (exitCode !== 0) {
                 root.applyingSlug = ""
                 root.requestedSlug = ""
+                ThemeLibrary.lastAppliedSlug = root.slugBeforeApply
                 root.showStatus(Translation.tr("Couldn't apply that theme — your previous one is still in place"), 8000)
             }
         }
@@ -678,7 +674,11 @@ ContentPage {
                 Config.blockWrites = false;
         }
     }
+    // The theme the delete dialog is asking about, null while it's closed.
+    property var deleteCandidate: null
     function deleteTheme(theme) {
+        if (!theme || deleteProc.running || root.ioBusy) return
+        root.ioBusy = true
         // Block the QML config adapter from racing with our config.json patch
         // below — same pattern used by ThemeManager / apply-theme.sh.
         Config.blockWrites = true
@@ -723,21 +723,26 @@ ContentPage {
             `import sys\n` + root.pyRebuildIndex + `rebuild_index(sys.argv[1])\n` +
             `PY\n`
         deleteProc.command = ["bash", "-c", bash]
-        deleteProc.running = false
         deleteProc.running = true
     }
     Connections {
         target: deleteProc
-        function onExited() {
+        function onExited(exitCode, exitStatus) {
             // Unblock the config adapter — the file watcher will now pick up
             // any wallpaperPath change we wrote and reload Config automatically.
             Config.blockWrites = false
+            root.ioBusy = false
+            ThemeLibrary.refresh()
+            // The script stops at its first failed step, which can be before the folder went.
+            if (exitCode !== 0) {
+                root.showStatus(Translation.tr("Couldn't delete that theme"), 8000)
+                return
+            }
             // If the deleted theme was the one marked as active, clear the
             // in-memory marker so no ghost "active" highlight lingers.
             if (deleteProc.deletingSlug === root.lastAppliedSlug) {
                 ThemeLibrary.lastAppliedSlug = ""
             }
-            ThemeLibrary.refresh()
             root.showStatus(Translation.tr("Theme deleted"))
         }
     }
@@ -1332,6 +1337,39 @@ finally:
         importProc.running = true
     }
 
+    // A theme card's action: primary while it can act, and the unselected look
+    // (colUnavailable) rather than RippleButton's fade while something blocks it.
+    component CardButton: RippleButton {
+        id: cardButton
+        property string iconName
+        property string label: ""
+        readonly property color contentColor: enabled ? Appearance.colors.colOnPrimary : root.colOnUnavailable
+        Layout.preferredHeight: 34
+        buttonRadius: Appearance.rounding.full
+        colBackground: Appearance.colors.colPrimary
+        colBackgroundHover: Appearance.colors.colPrimaryHover
+        opacity: 1
+        buttonColor: enabled ? (hovered ? colBackgroundHover : colBackground) : root.colUnavailable
+        contentItem: Item {
+            RowLayout {
+                anchors.centerIn: parent
+                spacing: 6
+                MaterialSymbol {
+                    text: cardButton.iconName
+                    iconSize: Appearance.font.pixelSize.larger
+                    color: cardButton.contentColor
+                    fill: 1
+                }
+                StyledText {
+                    visible: cardButton.label.length > 0
+                    text: cardButton.label
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: cardButton.contentColor
+                }
+            }
+        }
+    }
+
     // ── UI ───────────────────────────────────────────────────────────────────
     ContentSection {
         icon: "style"
@@ -1607,128 +1645,39 @@ finally:
                             }
                         }
 
-                        // Two buttons: Apply/Update + Delete — styled like the
-                        // toggled/selected state of SelectionGroupButton (primary
-                        // background + onPrimary content), keeping the existing
-                        // rounded-corner shape instead of the pill shape.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            RippleButton {
+                            // The active card's button is Update, a save, so it
+                            // stays live while the schedule is on; Apply is locked
+                            // then, since the schedule would revert the pick.
+                            CardButton {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 34
-                                buttonRadius: Appearance.rounding.full
-                                // The active card's button is "Update" (a save,
-                                // see beginSave below) and stays enabled even
-                                // when the scheduler is on — saving is always
-                                // allowed. Non-active cards show "Apply" and
-                                // get locked while root.scheduleActive is true
-                                // to prevent the schedule from immediately
-                                // reverting the user's pick.
-                                readonly property bool gated: root.scheduleActive && !themeCard.isActive
-                                enabled: !themeCard.busy && !gated
-                                colBackground: Appearance.colors.colPrimary
-                                colBackgroundHover: Appearance.colors.colPrimaryHover
-                                // RippleButton's default buttonColor fully
-                                // transparentizes the container when enabled=
-                                // false, which makes the Apply button vanish
-                                // into the card background — confusing UX.
-                                opacity: 1
-                                buttonColor: enabled
-                                    ? ColorUtils.transparentize(toggled
-                                        ? (hovered ? colBackgroundToggledHover : colBackgroundToggled)
-                                        : (hovered ? colBackgroundHover : colBackground), 0)
-                                    : root.colUnavailable
+                                enabled: !themeCard.busy && !(root.scheduleActive && !themeCard.isActive)
+                                iconName: themeCard.isActive ? "refresh" : "check"
+                                label: themeCard.isActive ? Translation.tr("Update") : Translation.tr("Apply")
                                 onClicked: themeCard.isActive
                                     ? root.beginSave(themeCard.modelData.slug)
                                     : root.applyTheme(themeCard.modelData)
-                                contentItem: Item {
-                                    RowLayout {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        MaterialSymbol {
-                                            text: themeCard.isActive ? "refresh" : "check"
-                                            iconSize: Appearance.font.pixelSize.larger
-                                            color: themeCard.busy || (root.scheduleActive && !themeCard.isActive)
-                                                ? root.colOnUnavailable
-                                                : Appearance.colors.colOnPrimary
-                                            fill: 1
-                                        }
-                                        StyledText {
-                                            text: themeCard.isActive ? Translation.tr("Update") : Translation.tr("Apply")
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: themeCard.busy || (root.scheduleActive && !themeCard.isActive)
-                                                ? root.colOnUnavailable
-                                                : Appearance.colors.colOnPrimary
-                                        }
-                                    }
-                                }
                             }
                             // Icon-only so the two labelled actions keep the
                             // width they need; the tooltip carries the label.
-                            RippleButton {
-                                id: exportButton
+                            CardButton {
                                 Layout.preferredWidth: 40
-                                Layout.preferredHeight: 34
-                                buttonRadius: Appearance.rounding.full
                                 enabled: !themeCard.busy && !root.ioBusy
-                                colBackground: Appearance.colors.colPrimary
-                                colBackgroundHover: Appearance.colors.colPrimaryHover
-                                opacity: 1
-                                buttonColor: enabled
-                                    ? (hovered ? colBackgroundHover : colBackground)
-                                    : root.colUnavailable
+                                iconName: "upload"
                                 onClicked: root.exportTheme(themeCard.modelData)
-                                contentItem: Item {
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "upload"
-                                        iconSize: Appearance.font.pixelSize.larger
-                                        color: exportButton.enabled
-                                            ? Appearance.colors.colOnPrimary
-                                            : root.colOnUnavailable
-                                        fill: 1
-                                    }
-                                }
                                 StyledToolTip {
                                     text: Translation.tr("Export theme to a file")
                                 }
                             }
-                            RippleButton {
-                                id: deleteButton
+                            CardButton {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 34
-                                buttonRadius: Appearance.rounding.full
                                 enabled: !themeCard.busy && !root.ioBusy
-                                colBackground: Appearance.colors.colPrimary
-                                colBackgroundHover: Appearance.colors.colPrimaryHover
-                                opacity: 1
-                                buttonColor: enabled
-                                    ? (hovered ? colBackgroundHover : colBackground)
-                                    : root.colUnavailable
-                                onClicked: root.deleteTheme(themeCard.modelData)
-                                contentItem: Item {
-                                    RowLayout {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        MaterialSymbol {
-                                            text: "delete"
-                                            iconSize: Appearance.font.pixelSize.larger
-                                            color: deleteButton.enabled
-                                                ? Appearance.colors.colOnPrimary
-                                                : root.colOnUnavailable
-                                            fill: 1
-                                        }
-                                        StyledText {
-                                            text: Translation.tr("Delete")
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: deleteButton.enabled
-                                                ? Appearance.colors.colOnPrimary
-                                                : root.colOnUnavailable
-                                        }
-                                    }
-                                }
+                                iconName: "delete"
+                                label: Translation.tr("Delete")
+                                onClicked: root.deleteCandidate = themeCard.modelData
                             }
                         }
                     }
@@ -1748,6 +1697,123 @@ finally:
         Layout.bottomMargin: 12
         implicitHeight: 1
         color: Appearance.m3colors.m3outlineVariant
+    }
+
+    // One side of the Day/Night pair: its title, the picked theme's card and,
+    // under "Set hours", its start time.
+    component ScheduleSide: ColumnLayout {
+        id: sideColumn
+        required property string side
+        required property string icon
+        required property string heading
+        // The half of the clock this side owns, so a Day start can't be an evening hour.
+        required property string meridiem
+        readonly property string slug: Config.options.appearance.themeSchedule[sideColumn.side + "Slug"]
+        readonly property var theme: root.themes.find(t => t.slug === sideColumn.slug) || null
+        // Both sides share fillWidth and the same preferredWidth, so they split the
+        // row evenly around the "+" column whichever has the wider content.
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        spacing: 6
+
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 6
+            MaterialSymbol {
+                text: sideColumn.icon
+                iconSize: Appearance.font.pixelSize.larger
+                color: Appearance.colors.colOnLayer1
+            }
+            StyledText {
+                text: sideColumn.heading
+                font.pixelSize: Appearance.font.pixelSize.normal
+                font.weight: Font.Medium
+                color: Appearance.colors.colOnLayer1
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 200
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer2
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 8
+
+                // Screenshot of the picked theme; placeholder when unset.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    StyledImage {
+                        id: sidePreview
+                        anchors.fill: parent
+                        fillMode: ThemeLibrary.previewFillMode
+                        visible: sideColumn.theme !== null
+                        source: ThemeLibrary.previewUrl(sideColumn.theme)
+                        sourceSize: ThemeLibrary.previewSourceSize
+                        layer.enabled: true
+                        layer.effect: OpacityMask {
+                            maskSource: Rectangle {
+                                width: sidePreview.width
+                                height: sidePreview.height
+                                radius: Appearance.rounding.small
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: !sidePreview.visible
+                        radius: Appearance.rounding.small
+                        color: Appearance.colors.colLayer3
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            MaterialSymbol {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: sideColumn.icon
+                                iconSize: 32
+                                color: Appearance.colors.colSubtext
+                            }
+                            StyledText {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: Translation.tr("Pick a theme")
+                                color: Appearance.colors.colSubtext
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
+                        }
+                    }
+                }
+
+                StyledComboBox {
+                    Layout.fillWidth: true
+                    model: [Translation.tr("— None —")].concat(root.themes.map(t => t.name))
+                    currentIndex: {
+                        if (!sideColumn.slug) return 0
+                        const idx = root.themes.findIndex(t => t.slug === sideColumn.slug)
+                        return idx >= 0 ? idx + 1 : 0
+                    }
+                    onActivated: index => {
+                        const theme = index === 0 ? null : root.themes[index - 1]
+                        Config.options.appearance.themeSchedule[sideColumn.side + "Slug"] = theme?.slug ?? ""
+                        // A pick for the side in force takes over now, as Apply would.
+                        if (theme && root.scheduledSide() === sideColumn.side) root.applyTheme(theme)
+                    }
+                }
+            }
+        }
+
+        // The same TimeField the Night Light schedule uses, so both read on the bar's clock.
+        TimeField {
+            Layout.alignment: Qt.AlignHCenter
+            visible: Config.options.appearance.themeSchedule.mode === "manual"
+            meridiem: sideColumn.meridiem
+            value: Config.options.appearance.themeSchedule[sideColumn.side + "From"]
+            onEdited: next => Config.options.appearance.themeSchedule[sideColumn.side + "From"] = next
+        }
     }
 
     // ── Day/Night Themes ────────────────────────────────────────────────────
@@ -1781,133 +1847,11 @@ finally:
             Layout.fillWidth: true
             spacing: 14
 
-            // ── Day column ──────────────────────────────────────────────────
-            ColumnLayout {
-                id: dayCol
-                // Both Day and Night columns share Layout.fillWidth + the
-                // same Layout.preferredWidth so the layout splits any extra
-                // space between them in equal halves regardless of which
-                // column has the wider implicit content (e.g. AM/PM picker).
-                // The "+" column has no fillWidth and gets only its own
-                // implicit width.
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                spacing: 6
-                readonly property string slug: Config.options.appearance.themeSchedule.daySlug
-                readonly property var theme: root.themes.find(t => t.slug === dayCol.slug) || null
-
-                // Icon + title above the card, centred
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 6
-                    MaterialSymbol {
-                        text: "wb_sunny"
-                        iconSize: Appearance.font.pixelSize.larger
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: Translation.tr("Day")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                }
-
-                // Card
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 200
-                    radius: Appearance.rounding.normal
-                    color: Appearance.colors.colLayer2
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
-
-                        // Screenshot of the picked theme; placeholder when unset.
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-
-                            StyledImage {
-                                id: dayPreview
-                                anchors.fill: parent
-                                fillMode: ThemeLibrary.previewFillMode
-                                visible: dayCol.theme !== null
-                                source: ThemeLibrary.previewUrl(dayCol.theme)
-                                sourceSize: ThemeLibrary.previewSourceSize
-                                layer.enabled: true
-                                layer.effect: OpacityMask {
-                                    maskSource: Rectangle {
-                                        width: dayPreview.width
-                                        height: dayPreview.height
-                                        radius: Appearance.rounding.small
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: !dayPreview.visible
-                                radius: Appearance.rounding.small
-                                color: Appearance.colors.colLayer3
-                                ColumnLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 4
-                                    MaterialSymbol {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        text: "wb_sunny"
-                                        iconSize: 32
-                                        color: Appearance.colors.colSubtext
-                                    }
-                                    StyledText {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        text: Translation.tr("Pick a theme")
-                                        color: Appearance.colors.colSubtext
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                    }
-                                }
-                            }
-                        }
-
-                        // Theme dropdown UNDER the screenshot, centred.
-                        StyledComboBox {
-                            Layout.fillWidth: true
-                            model: [Translation.tr("— None —")].concat(root.themes.map(t => t.name))
-                            currentIndex: {
-                                if (!dayCol.slug) return 0
-                                const idx = root.themes.findIndex(t => t.slug === dayCol.slug)
-                                return idx >= 0 ? idx + 1 : 0
-                            }
-                            onActivated: index => {
-                                const slug = (index === 0) ? "" : root.themes[index - 1].slug
-                                Config.options.appearance.themeSchedule.daySlug = slug
-                                // If the schedule says it's currently day,
-                                // pick this slug as the active theme right
-                                // now — same outcome as clicking Apply on
-                                // it in the Themes section above.
-                                if (slug && root._isCurrentlyDay()) {
-                                    const theme = root.themes.find(t => t.slug === slug)
-                                    if (theme) root.applyTheme(theme)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Day-start time picker, only visible in "manual" schedule mode.
-                // The same TimeField the Night Light schedule uses, so both
-                // pickers read on the same clock as the bar and feel identical.
-                // The morning half is pinned because the card is the Day side:
-                // letting the user pick an afternoon hour here would contradict
-                // the card's identity.
-                TimeField {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: Config.options.appearance.themeSchedule.mode === "manual"
-                    meridiem: "AM"
-                    value: Config.options.appearance.themeSchedule.dayFrom
-                    onEdited: next => Config.options.appearance.themeSchedule.dayFrom = next
-                }
+            ScheduleSide {
+                side: "day"
+                icon: "wb_sunny"
+                heading: Translation.tr("Day")
+                meridiem: "AM"
             }
 
             // ── "+" between cards ───────────────────────────────────────────
@@ -1930,116 +1874,11 @@ finally:
                 }
             }
 
-            // ── Night column ────────────────────────────────────────────────
-            ColumnLayout {
-                id: nightCol
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1   // mirrors dayCol — see comment there
-                spacing: 6
-                readonly property string slug: Config.options.appearance.themeSchedule.nightSlug
-                readonly property var theme: root.themes.find(t => t.slug === nightCol.slug) || null
-
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 6
-                    MaterialSymbol {
-                        text: "bedtime"
-                        iconSize: Appearance.font.pixelSize.larger
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: Translation.tr("Night")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 200
-                    radius: Appearance.rounding.normal
-                    color: Appearance.colors.colLayer2
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 8
-
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-
-                            StyledImage {
-                                id: nightPreview
-                                anchors.fill: parent
-                                fillMode: ThemeLibrary.previewFillMode
-                                visible: nightCol.theme !== null
-                                source: ThemeLibrary.previewUrl(nightCol.theme)
-                                sourceSize: ThemeLibrary.previewSourceSize
-                                layer.enabled: true
-                                layer.effect: OpacityMask {
-                                    maskSource: Rectangle {
-                                        width: nightPreview.width
-                                        height: nightPreview.height
-                                        radius: Appearance.rounding.small
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: !nightPreview.visible
-                                radius: Appearance.rounding.small
-                                color: Appearance.colors.colLayer3
-                                ColumnLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 4
-                                    MaterialSymbol {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        text: "bedtime"
-                                        iconSize: 32
-                                        color: Appearance.colors.colSubtext
-                                    }
-                                    StyledText {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        text: Translation.tr("Pick a theme")
-                                        color: Appearance.colors.colSubtext
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                    }
-                                }
-                            }
-                        }
-
-                        StyledComboBox {
-                            Layout.fillWidth: true
-                            model: [Translation.tr("— None —")].concat(root.themes.map(t => t.name))
-                            currentIndex: {
-                                if (!nightCol.slug) return 0
-                                const idx = root.themes.findIndex(t => t.slug === nightCol.slug)
-                                return idx >= 0 ? idx + 1 : 0
-                            }
-                            onActivated: index => {
-                                const slug = (index === 0) ? "" : root.themes[index - 1].slug
-                                Config.options.appearance.themeSchedule.nightSlug = slug
-                                if (slug && root._isCurrentlyNight()) {
-                                    const theme = root.themes.find(t => t.slug === slug)
-                                    if (theme) root.applyTheme(theme)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Night-start time picker. The afternoon half is pinned because
-                // the card is the Night side, same rationale as the Day
-                // picker's pinned morning. See that picker for the reasoning.
-                TimeField {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: Config.options.appearance.themeSchedule.mode === "manual"
-                    meridiem: "PM"
-                    value: Config.options.appearance.themeSchedule.nightFrom
-                    onEdited: next => Config.options.appearance.themeSchedule.nightFrom = next
-                }
+            ScheduleSide {
+                side: "night"
+                icon: "bedtime"
+                heading: Translation.tr("Night")
+                meridiem: "PM"
             }
         }
 
@@ -2196,6 +2035,100 @@ finally:
                         contentItem: StyledText {
                             anchors.centerIn: parent
                             text: Translation.tr("Include")
+                            color: Appearance.m3colors.m3onPrimary
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Delete: confirm first ───────────────────────────────────────────────
+    // Nothing brings a deleted theme back, and without the question the second
+    // click of a double-click lands on the card that slides into its place.
+    Rectangle {
+        id: deleteDialogScrim
+        visible: root.deleteCandidate !== null
+        parent: Overlay.overlay
+        anchors.fill: parent
+        color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
+        z: 1000
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.deleteCandidate = null
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            implicitWidth: 420
+            implicitHeight: deleteDialogCol.implicitHeight + 40
+            radius: Appearance.rounding.normal
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            MouseArea { anchors.fill: parent } // absorb click-through
+
+            ColumnLayout {
+                id: deleteDialogCol
+                anchors {
+                    fill: parent
+                    margins: 20
+                }
+                spacing: 14
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    MaterialSymbol {
+                        text: "delete"
+                        iconSize: 28
+                        fill: 1
+                        color: Appearance.m3colors.m3primary
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("Delete \"%1\"?").arg(root.deleteCandidate?.name ?? "")
+                        font.pixelSize: Appearance.font.pixelSize.larger
+                        font.weight: Font.Medium
+                        color: Appearance.colors.colOnLayer1
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Its wallpaper copy, preview and settings go with it. This can't be undone.")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                    wrapMode: Text.WordWrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Item { Layout.fillWidth: true }
+                    RippleButton {
+                        buttonRadius: Appearance.rounding.full
+                        implicitHeight: 36
+                        padding: 10
+                        onClicked: root.deleteCandidate = null
+                        contentItem: StyledText {
+                            anchors.centerIn: parent
+                            text: Translation.tr("Cancel")
+                            color: Appearance.colors.colOnLayer1
+                        }
+                    }
+                    RippleButton {
+                        buttonRadius: Appearance.rounding.full
+                        implicitHeight: 36
+                        padding: 10
+                        colBackground: Appearance.m3colors.m3primary
+                        onClicked: {
+                            const theme = root.deleteCandidate
+                            root.deleteCandidate = null
+                            root.deleteTheme(theme)
+                        }
+                        contentItem: StyledText {
+                            anchors.centerIn: parent
+                            text: Translation.tr("Delete")
                             color: Appearance.m3colors.m3onPrimary
                         }
                     }
