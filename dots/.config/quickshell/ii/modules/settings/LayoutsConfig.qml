@@ -32,6 +32,129 @@ ContentPage {
         }
     }
 
+    // A layout choice: a preview box above its caption, the whole card one
+    // click target. What the card declares goes inside the preview's margin.
+    component LayoutCard: MouseArea {
+        id: card
+        property string layout
+        property string title
+        property string subtitle
+        property real previewHeight: 130 * Appearance.font.roomGrowth
+        property bool clipPreview: false
+        default property alias preview: previewArea.data
+        readonly property bool sel: root.currentLayout === card.layout
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        // Lined up at the top, as a caption a line longer would otherwise shift the other card.
+        Layout.alignment: Qt.AlignTop
+        cursorShape: Qt.PointingHandCursor
+        implicitHeight: cardCol.implicitHeight
+        onClicked: root.applyLayout(card.layout)
+
+        ColumnLayout {
+            id: cardCol
+            width: parent.width
+            spacing: 6
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: card.previewHeight
+                radius: Appearance.rounding.normal
+                clip: card.clipPreview
+                color: card.sel ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
+                border.width: card.sel ? 2 : 1
+                border.color: card.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+
+                Item {
+                    id: previewArea
+                    anchors { fill: parent; margins: 10 }
+                }
+            }
+
+            CardCaption { selected: card.sel; title: card.title; subtitle: card.subtitle }
+        }
+    }
+
+    component MiniWs: Item {
+        id: mw
+        property int wsNum: 1
+        property string wsLayout: "dwindle"
+        property bool wsFloat: false
+        property bool selected: false
+
+        Rectangle {
+            anchors.fill: parent; radius: 3
+            color: Appearance.colors.colLayer3
+            border.width: 1; border.color: Appearance.colors.colOutlineVariant
+
+            Rectangle { id: mwTb; width: parent.width; height: 6; radius: 2; color: Appearance.colors.colLayer2 }
+
+            // Dwindle: left half + split right
+            Item {
+                visible: mw.wsLayout === "dwindle" && !mw.wsFloat
+                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
+                Rectangle { x:0; y:0; width:parent.width*0.54; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.54+1; y:0; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.54+1; y:parent.height*0.5+1; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+            }
+
+            // Master: big left + 2 stacked right
+            Item {
+                visible: mw.wsLayout === "master" && !mw.wsFloat
+                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
+                Rectangle { x:0; y:0; width:parent.width*0.57; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.57+1; y:0; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.57+1; y:parent.height*0.5+1; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+            }
+
+            // Scrolling: 3 equal columns
+            Item {
+                visible: mw.wsLayout === "scrolling" && !mw.wsFloat
+                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        x: index * ((parent.width + 1) / 3); y: 0
+                        width: (parent.width - 2) / 3; height: parent.height
+                        radius: 2; color: Appearance.colors.colLayer2
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    }
+                }
+            }
+
+            // Monocle: stacked cards hint
+            Item {
+                visible: mw.wsLayout === "monocle" && !mw.wsFloat
+                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
+                Rectangle { x:2; y:2; width:parent.width-4; height:parent.height-4; radius:2; color:Appearance.colors.colLayer2; opacity:0.45; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:0; y:0; width:parent.width; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+            }
+
+            // Float: scattered small windows
+            Item {
+                visible: mw.wsFloat
+                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
+                Rectangle { x:0; y:parent.height*0.3; width:parent.width*0.4; height:parent.height*0.6; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.25; y:0; width:parent.width*0.45; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle { x:parent.width*0.55; y:parent.height*0.35; width:parent.width*0.4; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+            }
+        }
+
+        // Workspace number badge (top-right corner)
+        Rectangle {
+            anchors { right: parent.right; top: parent.top; margins: 2 }
+            width: Appearance.font.scaled(13); height: width; radius: width / 2
+            color: mw.selected ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
+            border.width: 1; border.color: mw.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+            StyledText {
+                anchors.centerIn: parent
+                text: String(mw.wsNum); font.pixelSize: Appearance.font.scaled(7)
+                color: mw.selected ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
+            }
+        }
+    }
+
     property string currentLayout: "dwindle"
     // Both arrays grow and shrink together in blocks of ten via the +/-
     // controls under the matrix; length is always a multiple of ten.
@@ -81,27 +204,23 @@ ContentPage {
             "sh", center ? "1" : "0", root.scrollingDir + "/scrolling.center", center ? "0" : "1"])
     }
     readonly property string rulesConf: Quickshell.env("HOME") + "/.config/hypr/custom/rules.lua"
-    readonly property string customGeneralConf: Quickshell.env("HOME") + "/.config/hypr/custom/general.lua"
     // The global layout (dwindle/master/etc) lives in hyprland/general.lua's
     // general = { layout = "..." } slot.
     readonly property string hyprGeneralConf: Quickshell.env("HOME") + "/.config/hypr/hyprland/general.lua"
 
-    Component.onCompleted: {
-        layoutProc.running = false; layoutProc.running = true
-    }
+    Component.onCompleted: layoutProc.running = true
 
     Process {
         id: layoutProc
         command: ["hyprctl", "getoption", "general:layout"]
-        stdout: SplitParser {
-            onRead: data => {
-                const m = data.match(/str:\s*(\S+)/)
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const m = text.match(/str:\s*(\S+)/)
                 if (m) root.currentLayout = m[1].toLowerCase()
-                // After getting the base layout, check if per-workspace mode is active
-                perWsCheckProc.running = false
-                perWsCheckProc.running = true
             }
         }
+        // With the base layout known, check whether per-workspace mode is on.
+        onExited: perWsCheckProc.running = true
     }
 
     // Check if tryRequire("workspaces") is uncommented in hyprland.lua
@@ -183,81 +302,44 @@ ContentPage {
         }
     }
 
-    // ── Process chain: enable per-workspace ──────────────────────────────────
-    // Step 1: single Python script writes workspaces.conf AND uncomments
-    //         source=workspaces.conf — both files done before we reload.
+    // ── Writing workspaces.lua ────────────────────────────────────────────────
+    // One writer for both callers: workspaces.lua from the live list, and with
+    // hyprland.lua passed too, its tryRequire("workspaces") line switched on.
+    readonly property string workspacesWriterPy: `
+import json, re, sys
+ws_lua, layouts = sys.argv[1], json.loads(sys.argv[2])
+def lua_str(s):
+    return '"' + s.replace(chr(92), chr(92) * 2).replace('"', chr(92) + '"') + '"'
+open(ws_lua, 'w').write(''.join('hl.workspace_rule({ workspace = "%d", layout = %s })\\n' % (i + 1, lua_str(l)) for i, l in enumerate(layouts)))
+if len(sys.argv) > 3:
+    hy_lua = sys.argv[3]
+    text = open(hy_lua).read()
+    text = re.sub(r'(?m)^(\\s*)--\\s*(tryRequire\\("workspaces"\\))', r'\\1\\2', text)
+    open(hy_lua, 'w').write(text)
+`
+
+    // Both write first and reload only once the files are in place.
     Process {
         id: enablePerWsProc
         onExited: Quickshell.execDetached(["hyprctl", "reload"])
     }
 
-    // One python list line per controlled workspace, from the live array.
-    function wsRuleLinesPy() {
-        let py = ""
-        for (let i = 0; i < root.workspaceLayouts.length; i++) {
-            py += "    'hl.workspace_rule({ workspace = \"" + (i + 1) + "\", layout = \"" + root.workspaceLayouts[i] + "\" })',\n"
-        }
-        return py
-    }
-
     function enablePerWorkspace() {
-        // Write workspaces.lua with per-workspace hl.workspace_rule() lines,
-        // then uncomment the `tryRequire("workspaces")` line in hyprland.lua.
-        let py =
-            "import sys, re\n" +
-            "ws_lua, hy_lua = sys.argv[1], sys.argv[2]\n" +
-            "ws_lines = [\n" + wsRuleLinesPy()
-        py +=
-            "]\n" +
-            "open(ws_lua, 'w').write('\\n'.join(ws_lines) + '\\n')\n" +
-            "text = open(hy_lua).read()\n" +
-            "# Strip any leading `-- ` from a tryRequire(\"workspaces\") line\n" +
-            "text = re.sub(r'(?m)^(\\s*)--\\s*(tryRequire\\(\"workspaces\"\\))', r'\\1\\2', text)\n" +
-            "open(hy_lua, 'w').write(text)\n"
-        enablePerWsProc.command = ["python3", "-c", py, root.workspacesConf, root.hyprlandConf]
+        enablePerWsProc.command = ["python3", "-c", root.workspacesWriterPy, root.workspacesConf, JSON.stringify(root.workspaceLayouts), root.hyprlandConf]
         enablePerWsProc.running = false
         enablePerWsProc.running = true
     }
 
-    // ── Process chain: disable per-workspace ─────────────────────────────────
-    // Step 3: apply the chosen layout keyword after reload completes
-    Process {
-        id: applyLayoutProc
-        property string pendingLayout: ""
-        command: ["hyprctl", "keyword", "general:layout", pendingLayout]
-        onExited: pendingLayout = ""
-    }
-
-    // Step 2: reload Hyprland to flush workspace rules, then trigger step 3
-    Process {
-        id: reloadProc
-        property string pendingLayout: ""
-        command: ["hyprctl", "reload"]
-        onExited: {
-            if (pendingLayout !== "") {
-                applyLayoutProc.pendingLayout = pendingLayout
-                applyLayoutProc.running = false
-                applyLayoutProc.running = true
-                pendingLayout = ""
-            }
-        }
-    }
-
-    // Step 1: comment out source=workspaces.conf, then trigger step 2
+    // ── Switching to one global layout ────────────────────────────────────────
+    // general.lua holds the layout, so the reload after the edit applies it.
     Process {
         id: editConfProc
-        property string pendingLayout: ""
-        onExited: {
-            if (pendingLayout !== "") {
-                reloadProc.pendingLayout = pendingLayout
-                reloadProc.running = false
-                reloadProc.running = true
-                pendingLayout = ""
-            }
-        }
+        onExited: Quickshell.execDetached(["hyprctl", "reload"])
     }
 
     function applyLayout(name) {
+        if (name === root.currentLayout)
+            return
         root.currentLayout = name
         if (name === "float") {
             // Float is an overlay — just add float rules, don't touch the tiling layout
@@ -289,7 +371,6 @@ ContentPage {
                 "    # No existing layout key — insert one right after `general = {`\n" +
                 "    new_text = re.sub(r'(?m)^([ \\t]*)general(\\s*=\\s*\\{)', r'\\1general\\2\\n        layout = \"' + layout + r'\",', text, count=1)\n" +
                 "open(gen_lua, 'w').write(new_text)\n"
-            editConfProc.pendingLayout = name
             editConfProc.command = ["python3", "-c", py, root.hyprlandConf, root.hyprGeneralConf, name]
             editConfProc.running = false
             editConfProc.running = true
@@ -355,12 +436,7 @@ ContentPage {
     }
 
     function writeWorkspacesLua() {
-        const py =
-            "import sys\n" +
-            "path = sys.argv[1]\n" +
-            "lines = [\n" + wsRuleLinesPy() +
-            "]\nopen(path, 'w').write('\\n'.join(lines) + '\\n')\n"
-        writeWsConfProc.command = ["python3", "-c", py, root.workspacesConf]
+        writeWsConfProc.command = ["python3", "-c", root.workspacesWriterPy, root.workspacesConf, JSON.stringify(root.workspaceLayouts)]
         writeWsConfProc.running = false
         writeWsConfProc.running = true
     }
@@ -393,298 +469,192 @@ ContentPage {
                 columnSpacing: 16
 
                 // ── Dwindle ───────────────────────────────────────────────────
-                MouseArea {
+                LayoutCard {
                     id: dwindleCard
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    // Lined up at the top, as a caption a line longer would otherwise shift the other card.
-                    Layout.alignment: Qt.AlignTop
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: dwindleCol.implicitHeight
-                    onClicked: root.applyLayout("dwindle")
-                    readonly property bool sel: root.currentLayout === "dwindle"
-
-                    ColumnLayout {
-                        id: dwindleCol
-                        width: parent.width
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            color: dwindleCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: dwindleCard.sel ? 2 : 1
-                            border.color: dwindleCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("dwindle") }
-
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width * 0.54; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 7; y: 15; spacing: 4
-                                        Repeater { model: [38, 28, 40, 24]
-                                            Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                    StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
-                                        text: "1"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.54 + 3; y: 0
-                                    width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
-                                        text: "2"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.54 + 3; y: parent.height * 0.5 + 2
-                                    width: (parent.width * 0.46 - 3) * 0.54; height: parent.height * 0.5 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
-                                        text: "3"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.54 + 3 + (parent.width * 0.46 - 3) * 0.54 + 2
-                                    y: parent.height * 0.5 + 2
-                                    width: (parent.width * 0.46 - 3) * 0.46 - 2; height: parent.height * 0.5 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
-                                        text: "4"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                }
+                    layout: "dwindle"
+                    title: "Dwindle (default)"
+                    subtitle: Translation.tr("Each new window splits the last in half")
+                    Rectangle {
+                        x: 0; y: 0; width: parent.width * 0.54; height: parent.height
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 7; y: 15; spacing: 4
+                            Repeater { model: [38, 28, 40, 24]
+                                Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
                             }
                         }
-
-                        CardCaption { selected: dwindleCard.sel; title: "Dwindle (default)"; subtitle: Translation.tr("Each new window splits the last in half") }
+                        StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
+                            text: "1"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.54 + 3; y: 0
+                        width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
+                        StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                            text: "2"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.54 + 3; y: parent.height * 0.5 + 2
+                        width: (parent.width * 0.46 - 3) * 0.54; height: parent.height * 0.5 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
+                        StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                            text: "3"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.54 + 3 + (parent.width * 0.46 - 3) * 0.54 + 2
+                        y: parent.height * 0.5 + 2
+                        width: (parent.width * 0.46 - 3) * 0.46 - 2; height: parent.height * 0.5 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
+                        StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                            text: "4"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.4 }
                     }
                 }
 
                 // ── Master ────────────────────────────────────────────────────
-                MouseArea {
+                LayoutCard {
                     id: masterCard
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: masterCol.implicitHeight
-                    onClicked: root.applyLayout("master")
-                    readonly property bool sel: root.currentLayout === "master"
-
-                    ColumnLayout {
-                        id: masterCol
-                        width: parent.width
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            color: masterCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: masterCard.sel ? 2 : 1
-                            border.color: masterCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("master") }
-
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width * 0.57; height: parent.height
-                                    radius: 3
-                                    color: masterCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.08) : Appearance.colors.colLayer3
-                                    border.width: 1
-                                    border.color: masterCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.5) : Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 7; y: 15; spacing: 4
-                                        Repeater { model: [38, 26, 42, 20, 36]
-                                            Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                    StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
-                                        text: "M"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.45 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.57 + 3; y: 0
-                                    width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.57 + 3; y: parent.height / 3 + 1
-                                    width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.57 + 3; y: parent.height * 2 / 3 + 2
-                                    width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                }
+                    layout: "master"
+                    title: "Master"
+                    subtitle: Translation.tr("One main window with a side stack")
+                    Rectangle {
+                        x: 0; y: 0; width: parent.width * 0.57; height: parent.height
+                        radius: 3
+                        color: masterCard.sel ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.08) : Appearance.colors.colLayer3
+                        border.width: 1
+                        border.color: masterCard.sel ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.5) : Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 7; y: 15; spacing: 4
+                            Repeater { model: [38, 26, 42, 20, 36]
+                                Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
                             }
                         }
-
-                        CardCaption { selected: masterCard.sel; title: "Master"; subtitle: Translation.tr("One main window with a side stack") }
+                        StyledText { anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
+                            text: "M"; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext; opacity: 0.45 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.57 + 3; y: 0
+                        width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.57 + 3; y: parent.height / 3 + 1
+                        width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.57 + 3; y: parent.height * 2 / 3 + 2
+                        width: parent.width * 0.43 - 3; height: parent.height / 3 - 2
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
                     }
                 }
 
                 // ── Scrolling ─────────────────────────────────────────────────
-                MouseArea {
+                LayoutCard {
                     id: scrollingCard
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: scrollingCol.implicitHeight
-                    onClicked: root.applyLayout("scrolling")
-                    readonly property bool sel: root.currentLayout === "scrolling"
-
-                    ColumnLayout {
-                        id: scrollingCol
-                        width: parent.width
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            clip: true
-                            color: scrollingCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: scrollingCard.sel ? 2 : 1
-                            border.color: scrollingCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("scrolling") }
-
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-
-                                Rectangle {
-                                    x: -18; y: 4; width: 24; height: parent.height - 8
-                                    radius: 3; opacity: 0.45; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    layout: "scrolling"
+                    title: "Scrolling"
+                    subtitle: Translation.tr("Horizontally scrollable window columns")
+                    clipPreview: true
+                    Rectangle {
+                        x: -18; y: 4; width: 24; height: parent.height - 8
+                        radius: 3; opacity: 0.45; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    }
+                    Row {
+                        x: 10; y: 0; width: parent.width - 14; height: parent.height; spacing: 4
+                        Repeater {
+                            model: 3
+                            Rectangle {
+                                width: (parent.width - 8) / 3; height: parent.height
+                                radius: 3; color: Appearance.colors.colLayer3
+                                border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                                Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                                    Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.3 }
                                 }
-                                Row {
-                                    x: 10; y: 0; width: parent.width - 14; height: parent.height; spacing: 4
-                                    Repeater {
-                                        model: 3
-                                        Rectangle {
-                                            width: (parent.width - 8) / 3; height: parent.height
-                                            radius: 3; color: Appearance.colors.colLayer3
-                                            border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                            Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                                Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.3 }
-                                            }
-                                            Column { x: 5; y: 14; spacing: 3
-                                                Repeater { model: [20, 14, 22, 12]
-                                                    Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                                }
-                                            }
-                                        }
+                                Column { x: 5; y: 14; spacing: 3
+                                    Repeater { model: [20, 14, 22, 12]
+                                        Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
                                     }
-                                }
-                                Rectangle {
-                                    x: parent.width - 6; y: 4; width: 20; height: parent.height - 8
-                                    radius: 3; opacity: 0.5; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                }
-                                MaterialSymbol {
-                                    x: -2; anchors.verticalCenter: parent.verticalCenter
-                                    text: "chevron_left"; iconSize: 16; z: 3
-                                    color: scrollingCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75
-                                }
-                                MaterialSymbol {
-                                    anchors.right: parent.right; anchors.rightMargin: -2
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "chevron_right"; iconSize: 16; z: 3
-                                    color: scrollingCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75
                                 }
                             }
                         }
-
-                        CardCaption { selected: scrollingCard.sel; title: "Scrolling"; subtitle: Translation.tr("Horizontally scrollable window columns") }
+                    }
+                    Rectangle {
+                        x: parent.width - 6; y: 4; width: 20; height: parent.height - 8
+                        radius: 3; opacity: 0.5; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    }
+                    MaterialSymbol {
+                        x: -2; anchors.verticalCenter: parent.verticalCenter
+                        text: "chevron_left"; iconSize: 16; z: 3
+                        color: scrollingCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75
+                    }
+                    MaterialSymbol {
+                        anchors.right: parent.right; anchors.rightMargin: -2
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "chevron_right"; iconSize: 16; z: 3
+                        color: scrollingCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75
                     }
                 }
 
                 // ── Monocle ───────────────────────────────────────────────────
-                MouseArea {
+                LayoutCard {
                     id: monocleCard
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: monocleCol.implicitHeight
-                    onClicked: root.applyLayout("monocle")
-                    readonly property bool sel: root.currentLayout === "monocle"
-
-                    ColumnLayout {
-                        id: monocleCol
-                        width: parent.width
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            color: monocleCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: monocleCard.sel ? 2 : 1
-                            border.color: monocleCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("monocle") }
-
-                            Item {
-                                anchors { fill: parent; margins: 10 }
+                    layout: "monocle"
+                    title: "Monocle"
+                    subtitle: Translation.tr("One fullscreen window at a time")
+                    Rectangle {
+                        x: 10; y: 8; width: parent.width - 20; height: parent.height - 18
+                        radius: 3; opacity: 0.38; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    }
+                    Rectangle {
+                        x: 5; y: 4; width: parent.width - 10; height: parent.height - 10
+                        radius: 3; opacity: 0.65; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                    }
+                    Rectangle {
+                        x: 0; y: 0; width: parent.width; height: parent.height
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 8; y: 15; spacing: 4
+                            Repeater { model: [55, 38, 60, 28, 50]
+                                Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
+                            }
+                        }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+                            spacing: 5
+                            Repeater {
+                                model: 4
                                 Rectangle {
-                                    x: 10; y: 8; width: parent.width - 20; height: parent.height - 18
-                                    radius: 3; opacity: 0.38; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                }
-                                Rectangle {
-                                    x: 5; y: 4; width: parent.width - 10; height: parent.height - 10
-                                    radius: 3; opacity: 0.65; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 8; y: 15; spacing: 4
-                                        Repeater { model: [55, 38, 60, 28, 50]
-                                            Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                    Row {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-                                        spacing: 5
-                                        Repeater {
-                                            model: 4
-                                            Rectangle {
-                                                width: index === 0 ? 16 : 6; height: 4; radius: 2
-                                                color: index === 0 ? (monocleCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext) : Appearance.colors.colSubtext
-                                                opacity: index === 0 ? 0.85 : 0.3
-                                            }
-                                        }
-                                    }
+                                    width: index === 0 ? 16 : 6; height: 4; radius: 2
+                                    color: index === 0 ? (monocleCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colSubtext) : Appearance.colors.colSubtext
+                                    opacity: index === 0 ? 0.85 : 0.3
                                 }
                             }
                         }
-
-                        CardCaption { selected: monocleCard.sel; title: "Monocle"; subtitle: Translation.tr("One fullscreen window at a time") }
                     }
                 }
 
@@ -748,80 +718,53 @@ ContentPage {
                 }
 
                 // ── Float ─────────────────────────────────────────────────
-                MouseArea {
+                LayoutCard {
                     id: floatCard
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: floatCol.implicitHeight
-                    onClicked: root.applyLayout("float")
-                    readonly property bool sel: root.currentLayout === "float"
-
-                    ColumnLayout {
-                        id: floatCol
-                        width: parent.width
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            color: floatCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: floatCard.sel ? 2 : 1
-                            border.color: floatCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("float") }
-
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-
-                                // Scattered floating windows at various sizes and positions
-                                Rectangle {
-                                    x: parent.width * 0.05; y: parent.height * 0.35
-                                    width: parent.width * 0.35; height: parent.height * 0.55
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 5; y: 14; spacing: 3
-                                        Repeater { model: [20, 14, 18]
-                                            Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.25; y: parent.height * 0.05
-                                    width: parent.width * 0.42; height: parent.height * 0.52
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 7; y: 15; spacing: 4
-                                        Repeater { model: [28, 20, 30, 16]
-                                            Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.55; y: parent.height * 0.38
-                                    width: parent.width * 0.38; height: parent.height * 0.55
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 5; y: 14; spacing: 3
-                                        Repeater { model: [22, 16, 20]
-                                            Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
-                                    }
-                                }
+                    layout: "float"
+                    title: "Float"
+                    subtitle: Translation.tr("All windows float freely on the desktop")
+                    // Scattered floating windows at various sizes and positions
+                    Rectangle {
+                        x: parent.width * 0.05; y: parent.height * 0.35
+                        width: parent.width * 0.35; height: parent.height * 0.55
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 5; y: 14; spacing: 3
+                            Repeater { model: [20, 14, 18]
+                                Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
                             }
                         }
-
-                        CardCaption { selected: floatCard.sel; title: "Float"; subtitle: Translation.tr("All windows float freely on the desktop") }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.25; y: parent.height * 0.05
+                        width: parent.width * 0.42; height: parent.height * 0.52
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 7; y: 15; spacing: 4
+                            Repeater { model: [28, 20, 30, 16]
+                                Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.55; y: parent.height * 0.38
+                        width: parent.width * 0.38; height: parent.height * 0.55
+                        radius: 3; color: Appearance.colors.colLayer3
+                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                        Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                            Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                        }
+                        Column { x: 5; y: 14; spacing: 3
+                            Repeater { model: [22, 16, 20]
+                                Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
+                            }
+                        }
                     }
                 }
 
@@ -842,7 +785,7 @@ ContentPage {
                             Layout.fillWidth: true
                             implicitHeight: 130 * Appearance.font.roomGrowth
                             radius: Appearance.rounding.normal
-                            color: TitleBars.enabled ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
+                            color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
                             border.width: TitleBars.enabled ? 2 : 1
                             border.color: TitleBars.enabled ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
 
@@ -856,9 +799,9 @@ ContentPage {
                                     border.width: 1; border.color: Appearance.colors.colOutlineVariant
                                     Rectangle {
                                         width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer2
+                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
                                         border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.3)
+                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
                                         Row {
                                             anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
                                             spacing: 2
@@ -887,9 +830,9 @@ ContentPage {
                                     border.width: 1; border.color: Appearance.colors.colOutlineVariant
                                     Rectangle {
                                         width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer2
+                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
                                         border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.3)
+                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
                                         Row {
                                             anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
                                             spacing: 2
@@ -913,9 +856,9 @@ ContentPage {
                                     border.width: 1; border.color: Appearance.colors.colOutlineVariant
                                     Rectangle {
                                         width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer2
+                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
                                         border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.3)
+                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
                                         Row {
                                             anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
                                             spacing: 2
@@ -946,9 +889,7 @@ ContentPage {
                             text: Translation.tr("Title Bars")
                             checked: TitleBars.enabled
                             onCheckedChanged: TitleBars.setEnabled(checked)
-                            StyledToolTip {
-                                text: Translation.tr("Show title bars on windows")
-                            }
+                            tooltipText: Translation.tr("Show title bars on windows")
                         }
                     }
                 }
@@ -961,138 +902,38 @@ ContentPage {
                 Layout.topMargin: 16
                 implicitHeight: perWsCard.implicitHeight
 
-                MouseArea {
+                LayoutCard {
                     id: perWsCard
                     width: parent.width
                     anchors.horizontalCenter: parent.horizontalCenter
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: perWsCol.implicitHeight
-                    onClicked: root.applyLayout("per_workspace")
-                    readonly property bool sel: root.currentLayout === "per_workspace"
+                    layout: "per_workspace"
+                    title: Translation.tr("Per Workspace")
+                    subtitle: Translation.tr("Choose a different layout for each workspace")
+                    previewHeight: wsDiagGrid.implicitHeight + 20
 
-                    ColumnLayout {
-                        id: perWsCol
-                        width: parent.width
-                        spacing: 6
+                    // 2 rows × 5 columns = workspaces 1–10
+                    GridLayout {
+                        id: wsDiagGrid
+                        anchors { top: parent.top; left: parent.left; right: parent.right }
+                        columns: 5; rows: 2; columnSpacing: 4; rowSpacing: 4
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: wsDiagGrid.implicitHeight + 20
-                            radius: Appearance.rounding.normal
-                            color: perWsCard.sel ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: perWsCard.sel ? 2 : 1
-                            border.color: perWsCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLayout("per_workspace") }
+                        // Cell width = (total width minus 4 inner column gaps) / 5 columns
+                        readonly property real cellW: Math.max(1, (width - 4 * columnSpacing) / columns)
+                        // Each tile is 16:9 landscape
+                        readonly property real cellH: Math.round(cellW * 9 / 16)
 
-                            // Diagram: 2 rows × 5 columns — all 10 workspaces,
-                            //          each showing its assigned layout pattern
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-
-                                component MiniWs: Item {
-                                    id: mw
-                                    property int wsNum: 1
-                                    property string wsLayout: "dwindle"
-                                    property bool wsFloat: false
-
-                                    Rectangle {
-                                        anchors.fill: parent; radius: 3
-                                        color: Appearance.colors.colLayer3
-                                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
-
-                                        Rectangle { id: mwTb; width: parent.width; height: 6; radius: 2; color: Appearance.colors.colLayer2 }
-
-                                        // Dwindle: left half + split right
-                                        Item {
-                                            visible: mw.wsLayout === "dwindle" && !mw.wsFloat
-                                            anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                                            Rectangle { x:0; y:0; width:parent.width*0.54; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.54+1; y:0; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.54+1; y:parent.height*0.5+1; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                        }
-
-                                        // Master: big left + 2 stacked right
-                                        Item {
-                                            visible: mw.wsLayout === "master" && !mw.wsFloat
-                                            anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                                            Rectangle { x:0; y:0; width:parent.width*0.57; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.57+1; y:0; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.57+1; y:parent.height*0.5+1; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                        }
-
-                                        // Scrolling: 3 equal columns
-                                        Item {
-                                            visible: mw.wsLayout === "scrolling" && !mw.wsFloat
-                                            anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                                            Repeater {
-                                                model: 3
-                                                Rectangle {
-                                                    x: index * ((parent.width + 1) / 3); y: 0
-                                                    width: (parent.width - 2) / 3; height: parent.height
-                                                    radius: 2; color: Appearance.colors.colLayer2
-                                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                                }
-                                            }
-                                        }
-
-                                        // Monocle: stacked cards hint
-                                        Item {
-                                            visible: mw.wsLayout === "monocle" && !mw.wsFloat
-                                            anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                                            Rectangle { x:2; y:2; width:parent.width-4; height:parent.height-4; radius:2; color:Appearance.colors.colLayer2; opacity:0.45; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:0; y:0; width:parent.width; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                        }
-
-                                        // Float: scattered small windows
-                                        Item {
-                                            visible: mw.wsFloat
-                                            anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                                            Rectangle { x:0; y:parent.height*0.3; width:parent.width*0.4; height:parent.height*0.6; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.25; y:0; width:parent.width*0.45; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                            Rectangle { x:parent.width*0.55; y:parent.height*0.35; width:parent.width*0.4; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                                        }
-                                    }
-
-                                    // Workspace number badge (top-right corner)
-                                    Rectangle {
-                                        anchors { right: parent.right; top: parent.top; margins: 2 }
-                                        width: Appearance.font.scaled(13); height: width; radius: width / 2
-                                        color: perWsCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
-                                        border.width: 1; border.color: perWsCard.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                                        StyledText {
-                                            anchors.centerIn: parent
-                                            text: String(mw.wsNum); font.pixelSize: Appearance.font.scaled(7)
-                                            color: perWsCard.sel ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
-                                        }
-                                    }
-                                }
-
-                                // 2 rows × 5 columns = workspaces 1–10
-                                GridLayout {
-                                    id: wsDiagGrid
-                                    anchors { top: parent.top; left: parent.left; right: parent.right }
-                                    columns: 5; rows: 2; columnSpacing: 4; rowSpacing: 4
-
-                                    // Cell width = (total width minus 4 inner column gaps) / 5 columns
-                                    readonly property real cellW: Math.max(1, (width - 4 * columnSpacing) / columns)
-                                    // Each tile is 16:9 landscape
-                                    readonly property real cellH: Math.round(cellW * 9 / 16)
-
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:1;  wsLayout: root.workspaceLayouts[0]; wsFloat: root.workspaceFloats[0] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:2;  wsLayout: root.workspaceLayouts[1]; wsFloat: root.workspaceFloats[1] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:3;  wsLayout: root.workspaceLayouts[2]; wsFloat: root.workspaceFloats[2] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:4;  wsLayout: root.workspaceLayouts[3]; wsFloat: root.workspaceFloats[3] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:5;  wsLayout: root.workspaceLayouts[4]; wsFloat: root.workspaceFloats[4] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:6;  wsLayout: root.workspaceLayouts[5]; wsFloat: root.workspaceFloats[5] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:7;  wsLayout: root.workspaceLayouts[6]; wsFloat: root.workspaceFloats[6] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:8;  wsLayout: root.workspaceLayouts[7]; wsFloat: root.workspaceFloats[7] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:9;  wsLayout: root.workspaceLayouts[8]; wsFloat: root.workspaceFloats[8] }
-                                    MiniWs { Layout.fillWidth:true; Layout.preferredHeight: wsDiagGrid.cellH; wsNum:10; wsLayout: root.workspaceLayouts[9]; wsFloat: root.workspaceFloats[9] }
-                                }
+                        Repeater {
+                            model: 10
+                            MiniWs {
+                                required property int index
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: wsDiagGrid.cellH
+                                wsNum: index + 1
+                                wsLayout: root.workspaceLayouts[index]
+                                wsFloat: root.workspaceFloats[index]
+                                selected: perWsCard.sel
                             }
                         }
-
-                        CardCaption { selected: perWsCard.sel; title: Translation.tr("Per Workspace"); subtitle: Translation.tr("Choose a different layout for each workspace") }
                     }
                 }
             } // Per Workspace row
