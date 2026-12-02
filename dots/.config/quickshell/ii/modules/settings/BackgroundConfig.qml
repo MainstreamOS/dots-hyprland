@@ -42,9 +42,12 @@ ContentPage {
                 }
             }
             WallpaperTransitionPreview {
+                id: transitionPreview
                 Layout.fillWidth: true
                 Layout.maximumHeight: 220
                 effect: Config.options.background.wallpaperTransition
+                // Each animated frame repaints the whole window, so the loop rests while scrolled out of view.
+                running: backgroundRoot.contentY < transitionPreview.mapToItem(backgroundRoot.contentItem, 0, transitionPreview.height).y
             }
             ConfigSelectionArray {
                 Layout.fillWidth: true

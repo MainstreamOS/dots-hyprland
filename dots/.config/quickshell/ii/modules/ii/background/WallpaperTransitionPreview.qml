@@ -21,7 +21,9 @@ Rectangle {
     radius: Appearance.rounding.normal
     color: Appearance.colors.colLayer1
 
-    readonly property string userWallpaper: Config.options.background.wallpaperPath
+    // An Image can't load a video, so a video wallpaper shows as its thumbnail.
+    readonly property string userWallpaper: Wallpapers.isVideoFile(Config.options.background.wallpaperPath)
+        ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
     readonly property url stockWallpaper: Quickshell.shellPath("assets/images/default_wallpaper.webp")
 
     property real fromOpacity: 1
