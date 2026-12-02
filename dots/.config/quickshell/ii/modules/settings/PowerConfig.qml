@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions as CF
@@ -164,15 +165,12 @@ ContentPage {
 
         ConfigRow {
             ConfigSelectionArray {
-                currentValue: powerProfile
-                onSelected: newValue => {
-                    powerProfile = newValue
-                    Quickshell.execDetached(["powerprofilesctl", "set", newValue])
-                }
+                currentValue: PowerProfiles.profile
+                onSelected: newValue => PowerProfiles.profile = newValue
                 options: [
-                    { displayName: Translation.tr("Performance"), icon: "speed",        value: "performance" },
-                    { displayName: Translation.tr("Balanced"),    icon: "balance",       value: "balanced"    },
-                    { displayName: Translation.tr("Power Saver"), icon: "battery_saver", value: "power-saver" }
+                    { displayName: Translation.tr("Performance"), icon: "speed",        value: PowerProfile.Performance, enabled: PowerProfiles.hasPerformanceProfile },
+                    { displayName: Translation.tr("Balanced"),    icon: "balance",       value: PowerProfile.Balanced    },
+                    { displayName: Translation.tr("Power Saver"), icon: "battery_saver", value: PowerProfile.PowerSaver  }
                 ]
             }
         }
@@ -213,7 +211,8 @@ ContentPage {
         }
 
         ConfigSwitch {
-            visible: Battery.available && !Battery.testMode
+            // Read from UPower, since the Battery service would also notify and suspend from here.
+            visible: UPower.displayDevice.isLaptopBattery && !Config.options.battery.testMode
             buttonIcon: "bedtime"
             text: Translation.tr("Sleep on lid close")
             tooltipText: Translation.tr("Suspend the laptop when the lid is closed without an external display connected.")
