@@ -67,38 +67,34 @@ ContentPage {
     // monitors.lua holds per-monitor hl.monitor({...}) calls;
     // hyprlandGeneralPath holds the cursor block (default_monitor).
     property string monitorsConfPath: `${Quickshell.env("HOME")}/.config/hypr/monitors.lua`
-    property string hyprlandConfPath: `${Quickshell.env("HOME")}/.config/hypr/hyprland.lua`
     property string hyprlandGeneralPath: `${Quickshell.env("HOME")}/.config/hypr/hyprland/general.lua`
     property string defaultMonitor: ""
-    property var confBitdepth: ({})
-    property var confScale: ({})
-    property var confVrr: ({})
-    property var confMirror: ({})
-    property var confPositionMode: ({})
-    // Manual pixel nudge applied on top of a monitor's auto-center-*
-    // position (see the Position card's Horizontal/Vertical Offset
-    // fields). Populated by readConfProc from the ii_position_offset
-    // sidecar comment, same mechanism as confHdrMode below.
-    property var confOffsetX: ({})
-    property var confOffsetY: ({})
-    property var confColorMode: ({})
-    property var confMaxLuminance:    ({})
-    property var confMaxAvgLuminance: ({})
-    property var confMinLuminance:    ({})
-    property var confSdrMaxLuminance: ({})
-    property var confSdrMinLuminance: ({})
-    property var confSdrBrightness:   ({})
-    property var confSdrSaturation:   ({})
-    property var confHdrMode:          ({})
+    // monitors.lua as last read, keyed by monitor name, in pendingChanges'
+    // field names. hdrMode and the position offset come from the ii_* comments.
+    property var conf: ({})
+    readonly property var confFields: ({
+        bitdepth: ["bitdepth", parseInt],
+        scale: ["scale", parseFloat],
+        vrr: ["vrr", parseInt],
+        mirror: ["mirror", String],
+        cm: ["colorMode", String],
+        max_luminance: ["maxLuminance", parseFloat],
+        max_avg_luminance: ["maxAvgLuminance", parseFloat],
+        min_luminance: ["minLuminance", parseFloat],
+        sdr_max_luminance: ["sdrMaxLuminance", parseFloat],
+        sdr_min_luminance: ["sdrMinLuminance", parseFloat],
+        sdrbrightness: ["sdrBrightness", parseFloat],
+        sdrsaturation: ["sdrSaturation", parseFloat],
+        icc: ["iccProfile", String],
+    })
     // Set to true for a monitor name once the calibration wizard has been completed
-    // (either this session via the wizard, or previously — detected from confMaxLuminance)
+    // (this session through the wizard, or earlier when conf has a maxLuminance)
     property var hdrCalibratedMonitors: ({})
 
     // ICC profile state. iccProfileDir is the on-disk library; the import
     // flow copies user-picked .icc/.icm files into this dir so paths in
     // monitors.lua stay stable. iccProfiles is rescanned whenever a file
     // is added or removed.
-    property var confIccProfile: ({})
     property string iccProfileDir: `${Quickshell.env("HOME")}/.icc-profiles`
     property var iccProfiles: []
 
@@ -224,6 +220,13 @@ ContentPage {
     // Each entry: { vrr: bool, tenBit: bool }
     // Only populated after capabilitiesProc finishes; defaults to false while pending.
     property var monitorCapabilities: ({})
+
+    // initPending seeds HDR luminance from the EDID and picks the default monitor, so the
+    // first read of monitors.lua waits for both the capability probe and general.lua.
+    property int startupReads: 2
+    function startupReadDone() {
+        if (--startupReads === 0) parseMonitorsConf();
+    }
 
     function parseMonitorsConf() {
         readConfProc.running = false;
@@ -377,51 +380,32 @@ for card in sorted(glob.glob('/sys/class/drm/card[0-9]')):
 
 print(json.dumps(result))
 `]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => capabilitiesProc.output += data
-        }
+        stdout: StdioCollector { id: capabilitiesOut }
         onExited: {
             try {
-                let parsed = JSON.parse(capabilitiesProc.output.trim());
-                displayConfigPage.monitorCapabilities = parsed;
+                displayConfigPage.monitorCapabilities = JSON.parse(capabilitiesOut.text.trim());
             } catch(e) {
                 console.warn("Failed to parse monitor capabilities:", e);
             }
-            capabilitiesProc.output = "";
+            displayConfigPage.startupReadDone();
         }
     }
 
     Process {
         id: readConfProc
         command: ["cat", displayConfigPage.monitorsConfPath]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => readConfProc.output += data + "\n"
-        }
-        onExited: {
+        stdout: StdioCollector { id: readConfOut }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped by a newer parseMonitorsConf() read nothing; the newer one follows.
+            if (exitStatus === 1) return;
+            const text = readConfOut.text;
             // Cache the raw file content so applyAllChanges can
             // snapshot it for the revert-after-apply banner. Stored
             // before any parsing so a revert restores the file byte-
             // for-byte (preserving comments, ordering, etc.).
-            displayConfigPage.lastReadMonitorsConf = readConfProc.output;
-            let bitdepthResult = {};
-            let scaleResult = {};
-            let vrrResult = {};
-            let mirrorResult = {};
-            let positionModeResult = {};
-            let offsetXResult = {};
-            let offsetYResult = {};
-            let colorModeResult = {};
-            let maxLuminanceResult    = {};
-            let maxAvgLuminanceResult = {};
-            let minLuminanceResult    = {};
-            let sdrMaxLuminanceResult = {};
-            let sdrMinLuminanceResult = {};
-            let sdrBrightnessResult   = {};
-            let sdrSaturationResult   = {};
-            let hdrModeResult = {};
-            let iccProfileResult = {};
+            displayConfigPage.lastReadMonitorsConf = text;
+            let result = {};
+            const entry = name => (result[name] = result[name] ?? {});
             let wsAssignments = {};
             let hasAnyWsBinding = false;
 
@@ -432,7 +416,7 @@ print(json.dumps(result))
             // Strip surrounding quotes/trailing-comma from a captured Lua value.
             const stripLua = v => String(v).replace(/^\s*"/, "").replace(/"?,?\s*$/, "").trim();
             let currentBlock = null;
-            readConfProc.output.split("\n").forEach(line => {
+            text.split("\n").forEach(line => {
                 let trimmed = line.trim();
 
                 // ── hl.monitor({ block start ──────────────────────────────
@@ -442,24 +426,17 @@ print(json.dumps(result))
                 }
                 if (currentBlock !== null) {
                     if (/^\}\s*\)/.test(trimmed) || trimmed === "}") {
-                        // End of block — commit parsed values
+                        // End of block: commit parsed values. The ii_* comments
+                        // come before their block and already sit in the entry.
                         let name = currentBlock["output"];
                         if (name) {
-                            if (currentBlock["bitdepth"])  bitdepthResult[name]    = parseInt(currentBlock["bitdepth"]);
-                            if (currentBlock["scale"])     scaleResult[name]       = parseFloat(currentBlock["scale"]);
-                            if (currentBlock["vrr"])       vrrResult[name]         = parseInt(currentBlock["vrr"]);
-                            if (currentBlock["mirror"])    mirrorResult[name]      = currentBlock["mirror"];
-                            if (currentBlock["cm"])        colorModeResult[name]   = currentBlock["cm"];
-                            if (currentBlock["max_luminance"])     maxLuminanceResult[name]    = parseFloat(currentBlock["max_luminance"]);
-                            if (currentBlock["max_avg_luminance"]) maxAvgLuminanceResult[name] = parseFloat(currentBlock["max_avg_luminance"]);
-                            if (currentBlock["min_luminance"])     minLuminanceResult[name]    = parseFloat(currentBlock["min_luminance"]);
-                            if (currentBlock["sdr_max_luminance"]) sdrMaxLuminanceResult[name] = parseFloat(currentBlock["sdr_max_luminance"]);
-                            if (currentBlock["sdr_min_luminance"]) sdrMinLuminanceResult[name] = parseFloat(currentBlock["sdr_min_luminance"]);
-                            if (currentBlock["sdrbrightness"])     sdrBrightnessResult[name]   = parseFloat(currentBlock["sdrbrightness"]);
-                            if (currentBlock["sdrsaturation"])     sdrSaturationResult[name]   = parseFloat(currentBlock["sdrsaturation"]);
-                            if (currentBlock["icc"])               iccProfileResult[name]      = currentBlock["icc"];
+                            const e = entry(name);
+                            for (const k in displayConfigPage.confFields) {
+                                const f = displayConfigPage.confFields[k];
+                                if (currentBlock[k]) e[f[0]] = f[1](currentBlock[k]);
+                            }
                             let pos = currentBlock["position"] ?? "";
-                            if (pos.startsWith("auto-center-")) positionModeResult[name] = pos;
+                            if (pos.startsWith("auto-center-")) e.positionMode = pos;
                         }
                         currentBlock = null;
                     } else {
@@ -471,19 +448,18 @@ print(json.dumps(result))
 
                 // ── HDR mode metadata (persisted as a Lua comment) ────────
                 let mh = trimmed.match(/^--\s*ii_hdr_mode:(\S+)\s*=\s*(\d+)/);
-                if (mh) hdrModeResult[mh[1]] = parseInt(mh[2]);
+                if (mh) entry(mh[1]).hdrMode = parseInt(mh[2]);
 
                 // ── Position offset metadata (persisted as a Lua comment) ──
                 // Format: -- ii_position_offset:NAME = mode,offsetX,offsetY
-                // Written instead of a bare auto-center-* position whenever
-                // an offset is set (see buildMonitorBlock), since the literal
-                // "XxY" position that gets written can't carry the mode or
-                // offset on its own.
+                // Written whenever buildMonitorBlock writes a literal "XxY"
+                // position, which can't carry the mode or offset on its own.
                 let mo = trimmed.match(/^--\s*ii_position_offset:(\S+)\s*=\s*([\w-]+),(-?\d+),(-?\d+)/);
                 if (mo) {
-                    positionModeResult[mo[1]] = mo[2];
-                    offsetXResult[mo[1]] = parseInt(mo[3], 10);
-                    offsetYResult[mo[1]] = parseInt(mo[4], 10);
+                    const e = entry(mo[1]);
+                    e.positionMode = mo[2];
+                    e.offsetX = parseInt(mo[3], 10);
+                    e.offsetY = parseInt(mo[4], 10);
                 }
 
                 // ── Workspace bindings — hl.workspace_rule({ workspace = "N", monitor = "DP-1" })
@@ -494,26 +470,11 @@ print(json.dumps(result))
                 }
             });
 
-            displayConfigPage.confBitdepth      = bitdepthResult;
-            displayConfigPage.confScale         = scaleResult;
-            displayConfigPage.confVrr            = vrrResult;
-            displayConfigPage.confMirror         = mirrorResult;
-            displayConfigPage.confPositionMode   = positionModeResult;
-            displayConfigPage.confOffsetX        = offsetXResult;
-            displayConfigPage.confOffsetY        = offsetYResult;
-            displayConfigPage.confColorMode      = colorModeResult;
-            displayConfigPage.confMaxLuminance    = maxLuminanceResult;
-            displayConfigPage.confMaxAvgLuminance = maxAvgLuminanceResult;
-            displayConfigPage.confMinLuminance    = minLuminanceResult;
-            displayConfigPage.confSdrMaxLuminance = sdrMaxLuminanceResult;
-            displayConfigPage.confSdrMinLuminance = sdrMinLuminanceResult;
-            displayConfigPage.confSdrBrightness   = sdrBrightnessResult;
-            displayConfigPage.confSdrSaturation   = sdrSaturationResult;
-            displayConfigPage.confHdrMode          = hdrModeResult;
-            displayConfigPage.confIccProfile       = iccProfileResult;
+            displayConfigPage.conf = result;
             // Any monitor that already has max_luminance in conf has been calibrated before
             let calibrated = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
-            Object.keys(maxLuminanceResult).forEach(n => { calibrated[n] = true; });
+            for (const n in result)
+                if (result[n].maxLuminance !== undefined) calibrated[n] = true;
             displayConfigPage.hdrCalibratedMonitors = calibrated;
             displayConfigPage.workspaceAssignments = wsAssignments;
             // Show the extra 10-workspace rows for any binding beyond 10 so
@@ -525,7 +486,6 @@ print(json.dumps(result))
             }
             displayConfigPage.wsRowCounts = rc;
             displayConfigPage.wsBindingMode = hasAnyWsBinding ? "custom" : "default";
-            readConfProc.output = "";
             // Only refresh monitors after conf is parsed so initPending gets correct values
             displayConfigPage.refreshMonitors();
         }
@@ -678,7 +638,7 @@ print(json.dumps(result))
         // output is turned off or on before the reload, here and in a revert.
         const duplicatesAfter = source => monitors.map(mon => mon.name).filter(name =>
             pendingChanges[name]?.enabled && pendingChanges[name]?.mirror === source);
-        const duplicatesBefore = source => monitors.filter(mon => !mon.disabled && confMirror[mon.name] === source).map(mon => mon.name);
+        const duplicatesBefore = source => monitors.filter(mon => !mon.disabled && conf[mon.name]?.mirror === source).map(mon => mon.name);
         const revert = [];
         monitors.forEach(mon => {
             const on = !!pendingChanges[mon.name]?.enabled;
@@ -792,6 +752,7 @@ print(json.dumps(result))
         let name = monitor.name;
         if (!pendingChanges[name]) {
             let isDefault = name === displayConfigPage.defaultMonitor;
+            const c = conf[name] ?? {};
             pendingChanges[name] = {
                 width: monitor.width,
                 height: monitor.height,
@@ -800,21 +761,21 @@ print(json.dumps(result))
                 y: monitor.y,
                 // monitors.lua holds the exact value; hyprctl's JSON rounds
                 // scale to 2 decimals, which corrupts 1.875 and friends.
-                scale: confScale[name] ?? monitor.scale,
+                scale: c.scale ?? monitor.scale,
                 transform: monitor.transform,
                 enabled: !monitor.disabled,
-                bitdepth: confBitdepth[name] ?? 8,
-                vrr: confVrr[name] ?? 0,
-                mirror: confMirror[name] ?? "",
-                positionMode: isDefault ? undefined : (confPositionMode[name] ?? "auto-center-right"),
-                offsetX: isDefault ? 0 : (confOffsetX[name] ?? 0),
-                offsetY: isDefault ? 0 : (confOffsetY[name] ?? 0),
+                bitdepth: c.bitdepth ?? 8,
+                vrr: c.vrr ?? 0,
+                mirror: c.mirror ?? "",
+                positionMode: isDefault ? undefined : (c.positionMode ?? "auto-center-right"),
+                offsetX: isDefault ? 0 : (c.offsetX ?? 0),
+                offsetY: isDefault ? 0 : (c.offsetY ?? 0),
                 // If hdrMode is "Fullscreen Only" (1), cm=hdr isn't in the config file,
                 // but the UI still needs to show HDR as the active color mode.
-                colorMode: (confHdrMode[name] === 1 && !confColorMode[name])
-                    ? "hdr" : (confColorMode[name] ?? "auto"),
-                hdrMode: confHdrMode[name] ?? ((confColorMode[name] === "hdr" || confColorMode[name] === "hdredid") ? 2 : 0),
-                iccProfile: confIccProfile[name] ?? "",
+                colorMode: (c.hdrMode === 1 && !c.colorMode)
+                    ? "hdr" : (c.colorMode ?? "auto"),
+                hdrMode: c.hdrMode ?? ((c.colorMode === "hdr" || c.colorMode === "hdredid") ? 2 : 0),
+                iccProfile: c.iccProfile ?? "",
                 // HDR luminance fallback chain: existing user value
                 // from monitors.lua → manufacturer-suggested defaults
                 // from EDID (CTA-861 HDR Static Metadata block, parsed
@@ -822,13 +783,13 @@ print(json.dumps(result))
                 // HDR users won't need to run the calibration wizard
                 // at all to get sensible starting values; the wizard
                 // becomes "fine-tune" rather than "set up from scratch".
-                maxLuminance:    confMaxLuminance[name]    ?? monitorCapabilities[name]?.hdrMaxLuminance    ?? hdrDefaults.maxLuminance,
-                maxAvgLuminance: confMaxAvgLuminance[name] ?? monitorCapabilities[name]?.hdrMaxAvgLuminance ?? hdrDefaults.maxAvgLuminance,
-                minLuminance:    confMinLuminance[name]    ?? monitorCapabilities[name]?.hdrMinLuminance    ?? hdrDefaults.minLuminance,
-                sdrMaxLuminance: confSdrMaxLuminance[name] ?? hdrDefaults.sdrMaxLuminance,
-                sdrMinLuminance: confSdrMinLuminance[name] ?? hdrDefaults.sdrMinLuminance,
-                sdrBrightness:   confSdrBrightness[name]   ?? hdrDefaults.sdrBrightness,
-                sdrSaturation:   confSdrSaturation[name]   ?? hdrDefaults.sdrSaturation,
+                maxLuminance:    c.maxLuminance    ?? monitorCapabilities[name]?.hdrMaxLuminance    ?? hdrDefaults.maxLuminance,
+                maxAvgLuminance: c.maxAvgLuminance ?? monitorCapabilities[name]?.hdrMaxAvgLuminance ?? hdrDefaults.maxAvgLuminance,
+                minLuminance:    c.minLuminance    ?? monitorCapabilities[name]?.hdrMinLuminance    ?? hdrDefaults.minLuminance,
+                sdrMaxLuminance: c.sdrMaxLuminance ?? hdrDefaults.sdrMaxLuminance,
+                sdrMinLuminance: c.sdrMinLuminance ?? hdrDefaults.sdrMinLuminance,
+                sdrBrightness:   c.sdrBrightness   ?? hdrDefaults.sdrBrightness,
+                sdrSaturation:   c.sdrSaturation   ?? hdrDefaults.sdrSaturation,
             };
         }
     }
@@ -866,7 +827,7 @@ print(json.dumps(result))
     // rotate (transforms 1/3/5/7 are 90°/270°) and divide by the scale.
     // Uses the pending/monitors.lua scale, never hyprctl's 2-decimal rounding.
     function logicalSize(monName, p, mon) {
-        let scale = p.scale ?? confScale[monName] ?? mon.scale;
+        let scale = p.scale ?? conf[monName]?.scale ?? mon.scale;
         if (!(scale > 0)) scale = 1;
         let rot   = ((p.transform ?? mon.transform ?? 0) % 2) === 1;
         let pxW   = p.width  ?? mon.width;
@@ -1049,16 +1010,15 @@ print(json.dumps(result))
     Process {
         id: monitorProc
         command: ["hyprctl", "monitors", "all", "-j"]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => monitorProc.output += data
-        }
-        onExited: {
+        stdout: StdioCollector { id: monitorOut }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped by a newer refreshMonitors() read nothing; the newer one follows.
+            if (exitStatus === 1) return;
             try {
-                let parsed = JSON.parse(monitorProc.output.trim());
-                // Ensure a default monitor is always set.
-                // If general.lua hasn't been read yet (race), or no cursor block exists,
-                // fall back to whichever monitor is at 0x0, or the first monitor.
+                let parsed = JSON.parse(monitorOut.text.trim());
+                // Ensure a default monitor is always set: with no cursor
+                // block in general.lua, fall back to whichever monitor is
+                // at 0x0, or the first monitor.
                 if (!displayConfigPage.defaultMonitor ||
                     !parsed.find(m => m.name === displayConfigPage.defaultMonitor)) {
                     let atOrigin = parsed.find(m => m.x === 0 && m.y === 0);
@@ -1080,7 +1040,6 @@ print(json.dumps(result))
             } catch (e) {
                 console.warn("Failed to parse monitor data:", e);
             }
-            monitorProc.output = "";
         }
     }
 
@@ -1106,18 +1065,15 @@ print(json.dumps(result))
 
     // Read hyprland/general.lua to get the current cursor.default_monitor.
     // In Lua the field is `default_monitor = "DP-1"` inside a `cursor = { ... }`
-    // table — so we capture between quotes and strip them.
+    // table, so we capture between quotes and strip them.
     Process {
         id: readHyprlandConfProc
         command: ["cat", displayConfigPage.hyprlandGeneralPath]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => readHyprlandConfProc.output += data + "\n"
-        }
+        stdout: StdioCollector { id: generalOut }
         onExited: {
             let defaultMon = "";
             let inCursorBlock = false;
-            readHyprlandConfProc.output.split("\n").forEach(line => {
+            generalOut.text.split("\n").forEach(line => {
                 if (/^\s*cursor\s*=\s*\{/.test(line)) inCursorBlock = true;
                 if (inCursorBlock) {
                     let m = line.match(/^\s*default_monitor\s*=\s*"([^"]+)"/);
@@ -1125,19 +1081,8 @@ print(json.dumps(result))
                 }
                 if (/^\s*\}/.test(line)) inCursorBlock = false;
             });
-            if (defaultMon) {
-                displayConfigPage.defaultMonitor = defaultMon;
-                // Re-sort monitor list if it was already populated before this proc finished
-                if (displayConfigPage.monitors.length > 0) {
-                    let sorted = displayConfigPage.monitors.slice().sort((a, b) => {
-                        if (a.name === defaultMon) return -1;
-                        if (b.name === defaultMon) return 1;
-                        return 0;
-                    });
-                    displayConfigPage.monitors = sorted;
-                }
-            }
-            readHyprlandConfProc.output = "";
+            if (defaultMon) displayConfigPage.defaultMonitor = defaultMon;
+            displayConfigPage.startupReadDone();
         }
     }
 
@@ -1351,11 +1296,11 @@ except Exception:
         command: displayConfigPage.inViewCommand
     }
 
+    // monitors.lua is read once both of these finish, see startupReadDone
     Component.onCompleted: {
         capabilitiesProc.running = true;
         readHyprlandConfProc.running = true;
         iccScanProc.running = true;
-        parseMonitorsConf();
     }
 
     // If the page is destroyed (settings tab change, settings window
