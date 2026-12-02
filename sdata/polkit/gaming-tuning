@@ -32,12 +32,27 @@ die() { printf 'gaming-tuning: %s\n' "$*" >&2; exit 1; }
 
 set_kernel_opt() {
     local name="$1" want="$2" on off key line before foreign="" token="" out=() t drop_prev="" prev=""
+    local fstype="" src="" sub=""
     on="${ON[$name]:-}"
     [ -n "$on" ] || die "unknown option: $name"
     off="${OFF[$name]}"
     key="${on%%=*}"
+    # A snapshot started from the boot menu would keep this file on a throwaway
+    # overlay, while the rebuilt images replace the installed system's.
+    read -r fstype src < <(findmnt -n -o FSTYPE,SOURCE / | head -n1) || true
+    if [[ $src == *\[*\] ]]; then sub=${src#*\[}; sub=${sub%\]}; fi
+    if [ "$fstype" = overlay ] || [[ $sub =~ (^|/)(@|@?\.)snapshots/[0-9]+/snapshot$ ]]; then
+        die "started from a snapshot; restart into the installed system first"
+    fi
     [ -w "$CMDLINE" ] || die "cannot write $CMDLINE"
     command -v limine-update >/dev/null || die "limine-update is not installed"
+    # Kernel installs, Secure Boot changes and updates rebuild the same images.
+    { exec 9>>/run/lock/mainstream-kernels.lock 8>>/run/lock/mainstream-system-security.lock \
+        7>>/run/lock/mainstream-update.lock; } 2>/dev/null || die "could not open the boot lock files"
+    flock -n 9 || die "another kernel change is still running; try again when it has finished"
+    flock -n 8 || die "a Secure Boot change is still running; try again when it has finished"
+    flock -n 7 || die "a system update is still running; try again when it has finished"
+    [ ! -e /var/lib/pacman/db.lck ] || die "another package change is still running; try again when it has finished"
 
     line="$(cat "$CMDLINE")"
     before="$line"

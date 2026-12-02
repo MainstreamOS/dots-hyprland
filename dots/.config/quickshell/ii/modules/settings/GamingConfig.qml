@@ -232,7 +232,7 @@ ContentPage {
                 id: splitSwitch
                 buttonIcon: "lock_open"
                 text: Translation.tr("Skip split lock detection")
-                enabled: root.ready && root.helperPresent && root.kernelOptsAvailable && !root.applying
+                enabled: root.canChangeKernelOpts
                 animateChanges: root.ready
                 checked: root.splitLockOff
                 tooltipText: Translation.tr("Mainstream already removes the performance penalty that makes some older games stutter on Intel CPUs. Turning this on disables split lock detection completely, so the kernel stops checking for split locks and logging warnings.")
@@ -247,7 +247,7 @@ ContentPage {
                 id: hugeSwitch
                 buttonIcon: "database"
                 text: Translation.tr("Always use huge memory pages")
-                enabled: root.ready && root.helperPresent && root.kernelOptsAvailable && !root.applying
+                enabled: root.canChangeKernelOpts
                 animateChanges: root.ready
                 checked: root.hugePagesOn
                 tooltipText: Translation.tr("Some games load faster and run smoother.\nOthers gain nothing and use more memory. Off asks for them only where a program requests them.")
