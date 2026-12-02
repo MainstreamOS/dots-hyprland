@@ -465,13 +465,6 @@ ContentPage {
         workspaceAssignments = ({});
     }
 
-    function workspacesForMonitor(monName) {
-        let result = [];
-        for (let ws = 1; ws <= 10; ws++) {
-            if (workspaceAssignments[ws] === monName) result.push(ws);
-        }
-        return result;
-    }
     // Keyed by monitor name (e.g. "DP-1").
     // Each entry: { vrr, tenBit, hdr, hdr*Luminance, colorBT2020 }
     // Only populated after capabilitiesProc finishes.
@@ -2836,6 +2829,7 @@ print(json.dumps(result))
                                 implicitWidth: customPill.implicitWidth
                                 implicitHeight: 26
                                 cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
                                 onClicked: {
                                     if (displayConfigPage.wsBindingMode === "custom") {
                                         displayConfigPage.wsBindingMode = "default";
@@ -2892,9 +2886,7 @@ print(json.dumps(result))
                                     cursorShape: isCustom ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     enabled: isCustom
 
-                                    onClicked: {
-                                        if (isCustom) displayConfigPage.assignWorkspace(wsNum, monitorSection.monName);
-                                    }
+                                    onClicked: displayConfigPage.assignWorkspace(wsNum, monitorSection.monName)
 
                                     Rectangle {
                                         id: wsPill
@@ -2936,12 +2928,10 @@ print(json.dumps(result))
                                 implicitWidth: 26
                                 implicitHeight: 26
                                 cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
                                 onClicked: {
-                                    // Only remove if this is the last row (can only remove from the end)
-                                    if (wsRow.isLastRow) {
-                                        wsSubsection.clearRowAssignments(wsRow.rowIndex);
-                                        wsSubsection.setRowCount(wsSubsection.rowCount - 1);
-                                    }
+                                    wsSubsection.clearRowAssignments(wsRow.rowIndex);
+                                    wsSubsection.setRowCount(wsSubsection.rowCount - 1);
                                 }
 
                                 Rectangle {
@@ -2967,6 +2957,7 @@ print(json.dumps(result))
                                 implicitWidth: 26
                                 implicitHeight: 26
                                 cursorShape: Qt.PointingHandCursor
+                                hoverEnabled: true
                                 onClicked: wsSubsection.setRowCount(wsSubsection.rowCount + 1)
 
                                 Rectangle {
