@@ -88,9 +88,13 @@ Button {
             root.down = false
             if (event.button != Qt.LeftButton) return;
             if (root.releaseAction) root.releaseAction();
-            root.click() // Because the MouseArea already consumed the event
             if (!root.rippleEnabled) return;
             rippleFadeAnim.restart();
+        }
+        // Only a release inside the button clicks, so dragging off cancels.
+        onClicked: (event) => {
+            if (event.button != Qt.LeftButton) return;
+            root.click() // Because the MouseArea already consumed the event
         }
         onCanceled: (event) => {
             root.down = false
