@@ -21,17 +21,23 @@ ContentPage {
     readonly property real lowSpaceShare: 0.1
     readonly property real smallestCleanup: 1024 * 1024
     readonly property int shownEntries: 15
+    readonly property var lowPriority: ["nice", "-n", "10", "ionice", "-c", "3"]
 
     property var disks: []
     property var efi: null
+    readonly property bool efiLow: root.efi !== null && root.efi.free < 150 * 1024 * 1024
     property var usage: ({})
     property var cleanups: ({})
-    property bool rescanWanted: false
     property string cleaningId: ""
     property string cleanError: ""
+    // Cleanups done since the saved scan was last written, so its copy of them is out of date.
+    property var cleanedIds: []
+    // Kept here rather than in the rows, which are rebuilt whenever an update reorders a list.
+    property string confirmingCleanup: ""
+    property string confirmingEntry: ""
     property string browsePath: root.homePath
     property var browseResult: null
-    property var largeFiles: []
+    readonly property var largeFiles: largeFinder.entries
     property string entryError: ""
 
     // What each part of the disk is called, in the order a tie falls. Flatpak's two places read as one.
@@ -156,12 +162,8 @@ ContentPage {
     }
 
     function rescan() {
-        if (scanner.running) {
-            root.rescanWanted = true;
-            scanner.running = false;
-        } else {
-            scanner.running = true;
-        }
+        scanner.running = false;
+        scanner.running = true;
     }
 
     function browse(path) {
@@ -179,6 +181,11 @@ ContentPage {
         largeFinder.running = true;
     }
 
+    function refreshAll() {
+        root.rescan();
+        root.refreshFiles();
+    }
+
     function clean(id) {
         root.cleaningId = id;
         root.cleanError = "";
@@ -192,15 +199,27 @@ ContentPage {
         trasher.running = true;
     }
 
-    Component.onCompleted: {
-        scanner.running = true;
-        root.refreshFiles();
-    }
+    Component.onCompleted: root.refreshAll()
 
     Process {
         id: scanner
-        command: ["nice", "-n", "10", "ionice", "-c", "3", root.script, "scan"]
+        command: [...root.lowPriority, root.script, "scan"]
         property var freshDisks: []
+        // Usage and cleanups land in batches, the saved scan and then the fresh one, so the bar doesn't
+        // reshuffle with every folder measured and the cleanup rows aren't rebuilt with every line.
+        property var freshUsage: ({})
+        property var pendingCleanups: ({})
+        property bool replayed: false
+        property var cleanedAtStart: []
+        function publishUsage() {
+            root.usage = Object.assign({}, root.usage, scanner.freshUsage);
+        }
+        function publishCleanups() {
+            if (Object.keys(scanner.pendingCleanups).length === 0)
+                return;
+            root.cleanups = Object.assign({}, root.cleanups, scanner.pendingCleanups);
+            scanner.pendingCleanups = {};
+        }
         stdout: SplitParser {
             onRead: data => {
                 let entry;
@@ -211,45 +230,80 @@ ContentPage {
                 } else if (entry.kind === "efi") {
                     root.efi = entry;
                 } else if (entry.kind === "usage") {
-                    root.usage = Object.assign({}, root.usage, { [entry.id]: entry });
+                    // Every fresh cleanup comes before the first fresh usage line.
+                    if (scanner.replayed)
+                        scanner.publishCleanups();
+                    scanner.freshUsage[entry.id] = entry;
+                } else if (entry.kind === "cached") {
+                    scanner.replayed = true;
+                    scanner.publishUsage();
+                    scanner.publishCleanups();
                 } else if (entry.kind === "clean") {
-                    root.cleanups = Object.assign({}, root.cleanups, { [entry.id]: entry });
+                    // Only a scan started after a cleanup finished measures it as it is now.
+                    if (!root.cleanedIds.includes(entry.id) || (scanner.replayed && scanner.cleanedAtStart.includes(entry.id)))
+                        scanner.pendingCleanups[entry.id] = entry;
                 }
             }
         }
         onRunningChanged: {
-            if (running)
+            if (running) {
                 scanner.freshDisks = [];
-        }
-        onExited: {
-            if (root.rescanWanted) {
-                root.rescanWanted = false;
-                scanner.running = true;
+                scanner.freshUsage = {};
+                scanner.pendingCleanups = {};
+                scanner.replayed = false;
+                scanner.cleanedAtStart = root.cleanedIds;
             }
+        }
+        onExited: (exitCode, exitStatus) => {
+            scanner.publishUsage();
+            scanner.publishCleanups();
+            // A scan that finished saved fresh sizes for the cleanups done before it started.
+            if (exitCode === 0 && exitStatus === 0)
+                root.cleanedIds = root.cleanedIds.filter(id => !scanner.cleanedAtStart.includes(id));
         }
     }
 
     Process {
         id: browser
         stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.browseResult = JSON.parse(text);
-                } catch (e) {
-                    root.browseResult = { path: root.browsePath, size: 0, entries: [] };
-                }
+            id: browserOutput
+        }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one has no output, which would read as an empty folder.
+            if (exitStatus !== 0)
+                return;
+            let result;
+            try {
+                result = JSON.parse(browserOutput.text);
+            } catch (e) {
+                result = { path: root.browsePath, size: 0, entries: [] };
             }
+            // A run that ended just as another folder was asked for lists the folder before it.
+            const bare = path => String(path ?? "").replace(/\/+$/, "");
+            if (bare(result.path) === bare(root.browsePath))
+                root.browseResult = result;
         }
     }
 
-    Process {
-        id: largeFinder
-        command: ["nice", "-n", "10", "ionice", "-c", "3", root.script, "large"]
+    component ListFinder: Process {
+        id: finder
+        required property string mode
+        property var entries: []
+        command: [...root.lowPriority, root.script, finder.mode]
         stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.largeFiles = JSON.parse(text).entries; } catch (e) { root.largeFiles = []; }
-            }
+            id: finderOutput
         }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one keeps the list it had.
+            if (exitStatus !== 0)
+                return;
+            try { finder.entries = JSON.parse(finderOutput.text).entries; } catch (e) { finder.entries = []; }
+        }
+    }
+
+    ListFinder {
+        id: largeFinder
+        mode: "large"
     }
 
     Process {
@@ -258,11 +312,18 @@ ContentPage {
             id: cleanerErrors
         }
         onExited: exitCode => {
-            if (exitCode !== 0)
+            const id = root.cleaningId;
+            if (exitCode !== 0) {
                 root.cleanError = HelperUtils.failureMessage(exitCode, HelperUtils.helperReason(cleanerErrors.text, "storage"));
+            } else {
+                // Freed at once, while the rescan replays the saved scan and its old size.
+                delete scanner.pendingCleanups[id];
+                root.cleanedIds = root.cleanedIds.concat([id]);
+                root.cleanups = Object.assign({}, root.cleanups, { [id]: Object.assign({}, root.cleanups[id], { size: 0, items: [] }) });
+            }
             root.cleaningId = "";
             root.rescan();
-            root.refreshFiles();
+            root.browse(root.browsePath);
         }
     }
 
@@ -272,10 +333,79 @@ ContentPage {
             id: trasherErrors
         }
         onExited: exitCode => {
-            if (exitCode !== 0)
-                root.entryError = trasherErrors.text.trim().split("\n").pop() || Translation.tr("The change could not be applied.");
-            root.rescan();
-            root.refreshFiles();
+            const error = exitCode === 0 ? ""
+                : HelperUtils.helperReason(trasherErrors.text, "gio") || Translation.tr("The change could not be applied.");
+            // Set after the refresh, since browsing clears it.
+            root.refreshAll();
+            root.entryError = error;
+        }
+    }
+
+    component Caption: StyledText {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: Appearance.font.pixelSize.smaller
+        color: Appearance.colors.colSubtext
+    }
+
+    component ErrorCaption: Caption {
+        visible: text.length > 0
+        color: Appearance.m3colors.m3error
+    }
+
+    component DiskHeadline: RowLayout {
+        id: headline
+        property real free
+        property real used
+        property real total
+        property string mount
+        Layout.fillWidth: true
+        spacing: 8
+        StyledText {
+            text: Translation.tr("%1 free").arg(root.formatSize(headline.free))
+            font.pixelSize: Appearance.font.pixelSize.title
+            color: Appearance.colors.colOnLayer1
+        }
+        DiskUsageLabel {
+            text: Translation.tr("%1 of %2 used on %3").arg(root.formatSize(headline.used))
+                .arg(root.formatSize(headline.total)).arg(headline.mount)
+        }
+    }
+
+    component ShareLine: ColumnLayout {
+        id: share
+        required property string name
+        property int nameElide: Text.ElideRight
+        required property real size
+        required property real largest
+        Layout.fillWidth: true
+        spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            StyledText {
+                Layout.fillWidth: true
+                text: share.name
+                elide: share.nameElide
+                color: Appearance.colors.colOnLayer1
+            }
+            StyledText {
+                text: root.formatSize(share.size)
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 4
+            radius: 2
+            color: Appearance.surfaces.row
+            Rectangle {
+                width: parent.width * Math.min(1, share.size / Math.max(1, share.largest))
+                height: parent.height
+                radius: 2
+                color: Appearance.colors.colPrimary
+            }
         }
     }
 
@@ -337,13 +467,9 @@ ContentPage {
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colOnLayer1
         }
-        StyledText {
-            Layout.fillWidth: true
+        Caption {
             visible: strip.list.length > 0
             text: strip.list
-            wrapMode: Text.Wrap
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
         }
         RowLayout {
             Layout.fillWidth: true
@@ -385,7 +511,10 @@ ContentPage {
         id: entryRow
         required property var entry
         required property real largest
-        property bool confirming: false
+        // With the list in the key, a file shown in both lists opens one strip.
+        required property string listName
+        readonly property string confirmKey: `${entryRow.listName}:${entryRow.entry.path}`
+        readonly property bool confirming: root.confirmingEntry === entryRow.confirmKey
 
         Layout.fillWidth: true
         implicitHeight: entryColumn.implicitHeight
@@ -424,36 +553,11 @@ ContentPage {
                     color: Appearance.colors.colOnLayer1
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: entryRow.entry.name
-                            elide: Text.ElideMiddle
-                            color: Appearance.colors.colOnLayer1
-                        }
-                        StyledText {
-                            text: root.formatSize(entryRow.entry.size)
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colSubtext
-                        }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 4
-                        radius: 2
-                        color: Appearance.surfaces.row
-                        Rectangle {
-                            width: parent.width * Math.min(1, entryRow.entry.size / Math.max(1, entryRow.largest))
-                            height: parent.height
-                            radius: 2
-                            color: Appearance.colors.colPrimary
-                        }
-                    }
+                ShareLine {
+                    name: entryRow.entry.name
+                    nameElide: Text.ElideMiddle
+                    size: entryRow.entry.size
+                    largest: entryRow.largest
                 }
 
                 RowIconButton {
@@ -464,9 +568,8 @@ ContentPage {
                 RowIconButton {
                     iconName: "delete"
                     enabled: !entryRow.entry.protected
-                    opacity: enabled ? 1 : 0.4
                     tip: Translation.tr("Move to Trash")
-                    onClicked: entryRow.confirming = true
+                    onClicked: root.confirmingEntry = entryRow.confirmKey
                 }
             }
 
@@ -474,9 +577,9 @@ ContentPage {
                 visible: entryRow.confirming
                 warning: Translation.tr("Move %1 to the Trash? Its space comes back once the Trash is emptied.").arg(entryRow.entry.name)
                 action: Translation.tr("Move to Trash")
-                onCanceled: entryRow.confirming = false
+                onCanceled: root.confirmingEntry = ""
                 onConfirmed: {
-                    entryRow.confirming = false;
+                    root.confirmingEntry = "";
                     root.moveToTrash(entryRow.entry.path);
                 }
             }
@@ -491,7 +594,7 @@ ContentPage {
             RowIconButton {
                 iconName: "refresh"
                 tip: Translation.tr("Measure again")
-                onClicked: root.rescan()
+                onClicked: root.refreshAll()
             }
         ]
 
@@ -508,22 +611,19 @@ ContentPage {
                 id: diskCard
                 required property var modelData
                 readonly property var parts: root.partsOf(modelData)
+                readonly property var segments: parts.length > 0 ? parts
+                    : [{ size: modelData.used, color: Appearance.colors.colPrimary }]
+                // Measured sizes are before compression, so they can add up past what is used.
+                readonly property real segmentTotal: Math.max(segments.reduce((sum, part) => sum + part.size, 0), modelData.used)
                 Layout.fillWidth: true
                 Layout.bottomMargin: 8
                 spacing: 8
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    StyledText {
-                        text: Translation.tr("%1 free").arg(root.formatSize(diskCard.modelData.free))
-                        font.pixelSize: Appearance.font.pixelSize.title
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    DiskUsageLabel {
-                        text: Translation.tr("%1 of %2 used on %3").arg(root.formatSize(diskCard.modelData.used))
-                            .arg(root.formatSize(diskCard.modelData.total)).arg(diskCard.modelData.mount)
-                    }
+                DiskHeadline {
+                    free: diskCard.modelData.free
+                    used: diskCard.modelData.used
+                    total: diskCard.modelData.total
+                    mount: diskCard.modelData.mount
                 }
 
                 // The whole disk, with what is free left as the track.
@@ -540,16 +640,13 @@ ContentPage {
                         anchors.fill: parent
                         spacing: 2
                         Repeater {
-                            model: diskCard.parts.length > 0 ? diskCard.parts
-                                : [{ size: diskCard.modelData.used, color: Appearance.colors.colPrimary }]
+                            model: diskCard.segments
                             Rectangle {
                                 required property var modelData
                                 required property int index
                                 readonly property bool first: index === 0
-                                readonly property bool last: index === (diskCard.parts.length || 1) - 1
-                                // Measured sizes are before compression, so they can add up past what is used.
-                                readonly property real measuredTotal: diskCard.parts.reduce((sum, part) => sum + part.size, 0)
-                                readonly property real share: modelData.size / Math.max(measuredTotal || modelData.size, diskCard.modelData.used)
+                                readonly property bool last: index === diskCard.segments.length - 1
+                                readonly property real share: modelData.size / diskCard.segmentTotal
                                     * diskCard.modelData.used / diskCard.modelData.total
                                 width: Math.max(0, diskBar.width * share - 2)
                                 visible: width > 1
@@ -656,13 +753,8 @@ ContentPage {
             color: Appearance.colors.colSubtext
         }
 
-        StyledText {
-            Layout.fillWidth: true
-            visible: root.cleanError.length > 0
-            wrapMode: Text.Wrap
+        ErrorCaption {
             text: root.cleanError
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.m3colors.m3error
         }
 
         Repeater {
@@ -671,9 +763,9 @@ ContentPage {
                 id: cleanRow
                 required property var modelData
                 readonly property string searchLabel: modelData.name
-                readonly property var found: root.cleanups[modelData.id] ?? { size: 0, items: [] }
+                readonly property var found: root.cleanups[modelData.id]
                 readonly property bool cleaning: root.cleaningId === modelData.id
-                property bool confirming: false
+                readonly property bool confirming: root.confirmingCleanup === modelData.id
                 Layout.fillWidth: true
                 implicitHeight: cleanColumn.implicitHeight
                 radius: Appearance.rounding.small
@@ -715,12 +807,8 @@ ContentPage {
                                     color: Appearance.colors.colSubtext
                                 }
                             }
-                            StyledText {
-                                Layout.fillWidth: true
+                            Caption {
                                 text: cleanRow.modelData.detail
-                                wrapMode: Text.Wrap
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colSubtext
                             }
                         }
 
@@ -739,7 +827,7 @@ ContentPage {
                             colBackground: Appearance.colors.colSecondaryContainer
                             colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                             colRipple: Appearance.colors.colSecondaryContainerActive
-                            onClicked: cleanRow.confirming = true
+                            onClicked: root.confirmingCleanup = cleanRow.modelData.id
                             contentItem: StyledText {
                                 id: actionLabel
                                 anchors.centerIn: parent
@@ -755,9 +843,9 @@ ContentPage {
                         warning: cleanRow.modelData.warning
                         action: cleanRow.modelData.action
                         list: cleanRow.found.items.join(", ")
-                        onCanceled: cleanRow.confirming = false
+                        onCanceled: root.confirmingCleanup = ""
                         onConfirmed: {
-                            cleanRow.confirming = false;
+                            root.confirmingCleanup = "";
                             root.clean(cleanRow.modelData.id);
                         }
                     }
@@ -806,13 +894,8 @@ ContentPage {
             visible: !root.browseResult
         }
 
-        StyledText {
-            Layout.fillWidth: true
-            visible: root.entryError.length > 0
-            wrapMode: Text.Wrap
+        ErrorCaption {
             text: root.entryError
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.m3colors.m3error
         }
 
         StyledText {
@@ -827,16 +910,14 @@ ContentPage {
             EntryRow {
                 required property var modelData
                 entry: modelData
+                listName: "browse"
                 largest: root.browseResult?.entries[0]?.size ?? 1
             }
         }
 
-        StyledText {
-            Layout.fillWidth: true
+        Caption {
             visible: (root.browseResult?.entries.length ?? 0) > root.shownEntries
             text: Translation.tr("Showing the largest %1.").arg(root.shownEntries)
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
         }
     }
 
@@ -845,12 +926,8 @@ ContentPage {
         title: Translation.tr("Largest files")
         visible: root.largeFiles.length > 0
 
-        StyledText {
-            Layout.fillWidth: true
+        Caption {
             text: Translation.tr("The biggest files in Home, leaving out the hidden folders apps keep their data in.")
-            wrapMode: Text.Wrap
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
         }
 
         Repeater {
@@ -858,12 +935,12 @@ ContentPage {
             EntryRow {
                 required property var modelData
                 entry: modelData
+                listName: "large"
                 largest: root.largeFiles[0]?.size ?? 1
             }
         }
     }
 
-    // ── EFI Boot Partition ──────────────────────────────────────────────────
     ContentSection {
         id: efiSection
         objectName: "efiBootSection"
@@ -884,21 +961,13 @@ ContentPage {
             Layout.bottomMargin: 8
             spacing: 8
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                StyledText {
-                    text: Translation.tr("%1 free").arg(root.formatSize(root.efi ? root.efi.free : 0))
-                    font.pixelSize: Appearance.font.pixelSize.title
-                    color: Appearance.colors.colOnLayer1
-                }
-                DiskUsageLabel {
-                    text: Translation.tr("%1 of %2 used on %3").arg(root.formatSize(root.efi ? root.efi.used : 0))
-                        .arg(root.formatSize(root.efi ? (root.efi.part_bytes ?? root.efi.total) : 0)).arg(root.efi ? root.efi.mount : "/boot/efi")
-                }
+            DiskHeadline {
+                free: root.efi?.free ?? 0
+                used: root.efi?.used ?? 0
+                total: root.efi?.part_bytes ?? 0
+                mount: root.efi?.mount ?? "/boot/efi"
             }
 
-            // Storage bar
             Item {
                 id: efiBar
                 Layout.fillWidth: true
@@ -911,11 +980,11 @@ ContentPage {
                 }
 
                 Rectangle {
-                    readonly property real usedRatio: root.efi && root.efi.total > 0 ? (root.efi.used / root.efi.total) : 0
+                    readonly property real usedRatio: root.efi?.total > 0 ? root.efi.used / root.efi.total : 0
                     width: Math.max(14, efiBar.width * usedRatio)
                     height: parent.height
                     radius: 8
-                    color: (root.efi && root.efi.free < 150 * 1024 * 1024) ? Appearance.colors.colWarning : Appearance.colors.colPrimary
+                    color: root.efiLow ? Appearance.colors.colWarning : Appearance.colors.colPrimary
                 }
             }
 
@@ -925,7 +994,7 @@ ContentPage {
 
                 StyledText {
                     Layout.alignment: Qt.AlignVCenter
-                    text: `${root.efi ? root.efi.device : ""} • FAT32 (ESP)`
+                    text: `${root.efi?.device ?? ""} • FAT32 (ESP)`
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                 }
@@ -941,10 +1010,9 @@ ContentPage {
                 }
             }
 
-            // Low space warning if free space < 150 MB
             NoticeBox {
                 Layout.fillWidth: true
-                visible: root.efi && (root.efi.free < 150 * 1024 * 1024)
+                visible: root.efiLow
                 materialIcon: "warning"
                 text: Translation.tr("Low space on EFI partition. Kernel updates and Unified Kernel Images (UKIs) may fail if this runs out.")
             }
