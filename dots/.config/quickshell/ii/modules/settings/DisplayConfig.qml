@@ -745,58 +745,55 @@ print(json.dumps(result))
         } else {
             pos = m.positionMode ?? `${m.x}x${m.y}`;
         }
-        let mode = `${m.width}x${m.height}@${m.refreshRate.toFixed(6)}`;
+        // A display that has never been on has no mode of its own yet.
+        let mode = m.width > 0 ? `${m.width}x${m.height}@${m.refreshRate.toFixed(6)}` : "preferred";
+        // An ICC profile replaces Hyprland's color management, HDR included.
+        let icc = iccPathWritable(m.iccProfile ?? "") ? (m.iccProfile ?? "") : "";
         let colorMode = m.colorMode ?? "srgb";
-        let isHdr = colorMode === "hdr" || colorMode === "hdredid";
-        let hdrMode = m.hdrMode ?? 0;  // 0=none, 1=Fullscreen Only, 2=Always On
+        let isHdr = !icc && (colorMode === "hdr" || colorMode === "hdredid");
+        let hdrMode = isHdr ? (m.hdrMode ?? 0) : 0;  // 0=none, 1=Fullscreen Only, 2=Always On
         // HDR forces 10-bit; otherwise use the stored bitdepth
-        let bitdepth = (isHdr || hdrMode > 0) ? 10 : (m.bitdepth ?? 8);
+        let bitdepth = isHdr ? 10 : (m.bitdepth ?? 8);
 
         let lines = [];
         // Persist HDR mode as a Lua comment so it survives reloads.
-        if (isHdr && hdrMode > 0)
+        if (hdrMode > 0)
             lines.push(`-- ii_hdr_mode:${name} = ${hdrMode}`);
         if (literal && m.positionMode)
             lines.push(`-- ii_position_offset:${name} = ${m.positionMode},${off.x},${off.y}`);
         // Lua hl.monitor({...}) call. Strings get quoted, numbers and booleans bare.
+        // A display that's off keeps the rest of its settings for when it's back on.
         lines.push(`hl.monitor({`);
         lines.push(`    output = "${name}",`);
-        if (!m.enabled) {
+        if (!m.enabled)
             lines.push(`    disabled = true,`);
-        } else {
-            lines.push(`    mode = "${mode}",`);
-            lines.push(`    position = "${pos}",`);
-            lines.push(`    scale = "${scale}",`);
-            lines.push(`    transform = ${m.transform},`);
-            if (bitdepth !== 8)          lines.push(`    bitdepth = ${bitdepth},`);
-            if ((m.vrr ?? 0) !== 0)      lines.push(`    vrr = ${m.vrr},`);
-            if (m.mirror)                lines.push(`    mirror = "${m.mirror}",`);
-            // "Fullscreen Only" (1, default): don't write cm=hdr — Hyprland's
-            // render:cm_auto_hdr, which general.lua turns on for this mode, handles
-            // fullscreen HDR switching.
-            // "Always On" (2): write cm=hdr/hdredid as usual.
-            if (isHdr && hdrMode === 1) {
-                // Skip cm = hdr so Hyprland only activates HDR for fullscreen apps
-            } else if (colorMode !== "auto") {
-                lines.push(`    cm = "${colorMode}",`);
+        lines.push(`    mode = "${mode}",`);
+        lines.push(`    position = "${pos}",`);
+        lines.push(`    scale = "${scale}",`);
+        lines.push(`    transform = ${m.transform},`);
+        if (bitdepth !== 8)          lines.push(`    bitdepth = ${bitdepth},`);
+        if ((m.vrr ?? 0) !== 0)      lines.push(`    vrr = ${m.vrr},`);
+        if (m.mirror)                lines.push(`    mirror = "${m.mirror}",`);
+        // "Fullscreen Only" (1, default): don't write cm=hdr. Hyprland's
+        // render:cm_auto_hdr, which general.lua turns on for this mode, handles
+        // fullscreen HDR switching.
+        // "Always On" (2): write cm=hdr/hdredid as usual.
+        if (icc)
+            lines.push(`    icc = "${icc}",`);
+        else if (colorMode !== "auto" && !(isHdr && hdrMode === 1))
+            lines.push(`    cm = "${colorMode}",`);
+        if (isHdr) {
+            let d = displayConfigPage.hdrDefaults;
+            lines.push(`    sdrbrightness = ${(m.sdrBrightness   ?? d.sdrBrightness).toFixed(3)},`);
+            lines.push(`    sdrsaturation = ${(m.sdrSaturation   ?? d.sdrSaturation).toFixed(3)},`);
+            lines.push(`    sdr_min_luminance = ${(m.sdrMinLuminance ?? d.sdrMinLuminance).toFixed(4)},`);
+            lines.push(`    sdr_max_luminance = ${Math.round(m.sdrMaxLuminance ?? d.sdrMaxLuminance)},`);
+            if (colorMode === "hdr") {
+                lines.push(`    min_luminance = ${(m.minLuminance    ?? d.minLuminance).toFixed(4)},`);
+                lines.push(`    max_luminance = ${Math.round(m.maxLuminance    ?? d.maxLuminance)},`);
+                lines.push(`    max_avg_luminance = ${Math.round(m.maxAvgLuminance ?? d.maxAvgLuminance)},`);
             }
-            // ICC profile (mutually exclusive with HDR — Hyprland's ICC
-            // pipeline replaces colorspace conversion).
-            let icc = m.iccProfile ?? "";
-            if (icc && !isHdr) lines.push(`    icc = "${icc}",`);
-            if (isHdr) {
-                let d = displayConfigPage.hdrDefaults;
-                lines.push(`    sdrbrightness = ${(m.sdrBrightness   ?? d.sdrBrightness).toFixed(3)},`);
-                lines.push(`    sdrsaturation = ${(m.sdrSaturation   ?? d.sdrSaturation).toFixed(3)},`);
-                lines.push(`    sdr_min_luminance = ${(m.sdrMinLuminance ?? d.sdrMinLuminance).toFixed(4)},`);
-                lines.push(`    sdr_max_luminance = ${Math.round(m.sdrMaxLuminance ?? d.sdrMaxLuminance)},`);
-                if (colorMode === "hdr") {
-                    lines.push(`    min_luminance = ${(m.minLuminance    ?? d.minLuminance).toFixed(4)},`);
-                    lines.push(`    max_luminance = ${Math.round(m.maxLuminance    ?? d.maxLuminance)},`);
-                    lines.push(`    max_avg_luminance = ${Math.round(m.maxAvgLuminance ?? d.maxAvgLuminance)},`);
-                }
-                lines.push(`    sdr_eotf = "srgb",`);
-            }
+            lines.push(`    sdr_eotf = "srgb",`);
         }
         lines.push(`})`);
         return lines.join("\n");
@@ -2233,9 +2230,9 @@ except Exception:
             }
 
             // ── Color Management card ─────────────────────────────────────
-            // Dimmed and click-blocked when an ICC profile is active —
-            // Hyprland's ICC pipeline supersedes its colorspace conversion,
-            // so the cm/HDR/calibration controls below would be no-ops.
+            // Dimmed and disabled while an ICC profile is active: the profile
+            // replaces Hyprland's color management, so the cm/HDR/calibration
+            // controls here and below would be no-ops.
             Rectangle {
                 id: colorMgmtCard
                 Layout.fillWidth: true
@@ -2244,14 +2241,9 @@ except Exception:
                 radius: Appearance.rounding.normal
                 clip: true
                 implicitHeight: colorMgmtCol.implicitHeight
-                opacity: (monitorSection.pending.iccProfile ?? "") !== "" ? 0.38 : 1.0
+                enabled: !monitorSection.iccActive
+                opacity: enabled ? 1.0 : 0.38
                 Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: (monitorSection.pending.iccProfile ?? "") !== ""
-                    propagateComposedEvents: false
-                }
 
                 ColumnLayout {
                     id: colorMgmtCol
@@ -2406,10 +2398,10 @@ except Exception:
                 radius: Appearance.rounding.normal
                 clip: true
                 implicitHeight: 52
-                visible: {
-                    let cm = monitorSection.pending.colorMode ?? "srgb";
-                    return cm === "hdr" || cm === "hdredid";
-                }
+                visible: monitorSection.hdrSelected
+                enabled: !monitorSection.iccActive
+                opacity: enabled ? 1.0 : 0.38
+                Behavior on opacity { NumberAnimation { duration: 150 } }
 
                 Rectangle {
                     anchors.fill: parent
@@ -2462,10 +2454,10 @@ except Exception:
                 color: Appearance.colors.colLayer2
                 radius: Appearance.rounding.normal
                 clip: true
-                visible: {
-                    let cm = monitorSection.pending.colorMode ?? "srgb";
-                    return cm === "hdr" || cm === "hdredid";
-                }
+                visible: monitorSection.hdrSelected
+                enabled: !monitorSection.iccActive
+                opacity: enabled ? 1.0 : 0.38
+                Behavior on opacity { NumberAnimation { duration: 150 } }
                 implicitHeight: fineTuneCol.implicitHeight
 
                 ColumnLayout {
