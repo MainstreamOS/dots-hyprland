@@ -68,7 +68,6 @@ Singleton {
         name: "",
         package: "",
         installed: false,
-        version: "",
         running: false,
         available: false,
         cpuSupported: true,
@@ -113,8 +112,9 @@ Singleton {
         && root.espFreeBytes < root.standardImageBytes * 2 + 32 * 1048576
 
     readonly property alias stateKnown: core.stateKnown
+    // A kernel option change rebuilds the same boot image.
     readonly property bool canChange: root.stateKnown && root.helper && !root.busy
-        && !SystemSecurity.busy && root.unsupportedReason === ""
+        && !SystemSecurity.busy && GamingTuning.busyKind !== "kernelopt" && root.unsupportedReason === ""
     readonly property alias pendingPill: core.pendingPill
 
     // Kept here so it survives the page being rebuilt on a theme change.
@@ -129,8 +129,6 @@ Singleton {
 
     // Closing Settings while the helper runs would cut a change short.
     property alias closeRefused: core.closeRefused
-
-    signal actionSucceeded(string action, string kernel)
 
     function watch() {
         core.watch();
@@ -165,7 +163,6 @@ Singleton {
                 // carry its old name.
                 package: typeof k.package === "string" && k.package.length > 0 ? k.package : k.name,
                 installed: k.installed === true,
-                version: typeof k.version === "string" ? k.version : "",
                 running: k.running === true,
                 available: k.available === true,
                 cpuSupported: k.cpuSupported === true,
@@ -194,7 +191,7 @@ Singleton {
     }
 
     function runHelper(action, kernel) {
-        if (root.busy || SystemSecurity.busy)
+        if (root.busy || SystemSecurity.busy || GamingTuning.busyKind === "kernelopt")
             return;
         SystemSecurity.clearError();
         SystemSecurity.clearStatus();
@@ -263,7 +260,6 @@ Singleton {
             const summary = root.successSummary(action, kernel);
             if (summary.length > 0)
                 SystemSecurity.succeed(root.messageScope, summary);
-            root.actionSucceeded(action, kernel);
         } else {
             if (detail.length > 0)
                 console.warn(`[SystemKernels] ${action} ${kernel} exited with ${code}: ${detail}`);

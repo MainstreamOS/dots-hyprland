@@ -88,12 +88,8 @@ ColumnLayout {
                         }
                     }
 
-                    StyledText {
-                        Layout.fillWidth: true
+                    Caption {
                         visible: root.description.length > 0
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        color: Appearance.colors.colSubtext
                         text: root.description
                     }
                 }

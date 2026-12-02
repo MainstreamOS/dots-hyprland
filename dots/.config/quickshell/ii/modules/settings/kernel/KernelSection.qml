@@ -61,58 +61,20 @@ ContentSection {
 
     Connections {
         target: SystemKernels
-        function onActionSucceeded(action, kernel) {
-            root.closePanel();
-        }
         function onBusyChanged() {
             if (SystemKernels.busy)
                 root.closePanel();
         }
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         Layout.bottomMargin: 4
-        color: Appearance.colors.colSubtext
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
         text: Translation.tr("Installed kernels live side by side and appear in the boot menu. Changes take effect after you restart.")
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: SystemKernels.closeRefused || SystemKernels.probeFailed || SystemKernels.unsupportedText.length > 0
-        spacing: 4
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemKernels.closeRefused
-            materialIcon: "lock"
-            text: Translation.tr("Settings will stay open until this finishes.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemKernels.probeFailed
-            materialIcon: "sync_problem"
-            text: Translation.tr("Couldn't read kernel status. Try refreshing.")
-
-            Item {
-                Layout.fillWidth: true
-            }
-            ActionButton {
-                materialIcon: "refresh"
-                caption: Translation.tr("Refresh")
-                onClicked: SystemKernels.refresh(true)
-            }
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemKernels.unsupportedText.length > 0
-            materialIcon: "block"
-            text: SystemKernels.unsupportedText
-        }
+    ServiceNotices {
+        service: SystemKernels
+        probeFailedText: Translation.tr("Couldn't read kernel status. Try refreshing.")
     }
 
     NoticeBox {
@@ -208,48 +170,29 @@ ContentSection {
             description: card.modelData.about
             detailVisible: card.confirmingInstall || card.confirmingRemove
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: SystemKernels.loaded && card.installed && card.startsNext
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colPrimary
                 text: Translation.tr("Selected for next restart.")
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: SystemKernels.loaded && !card.installed && card.installBlocked.length > 0
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: card.installBlocked
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: SystemKernels.loaded && card.installed && !card.startsNext && card.nextBlocked.length > 0
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: card.nextBlocked
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: SystemKernels.loaded && card.installed && card.removeBlocked.length > 0
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: card.removeBlocked
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: card.busyWith("install")
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Downloading and installing. This can take several minutes.")
             }
 

@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.modules.common
-import qs.modules.common.widgets
 
 // Under the section the change belongs to, where the page is already scrolled.
 ColumnLayout {
@@ -15,19 +14,13 @@ ColumnLayout {
     spacing: 2
     visible: root.hasError || root.hasStatus
 
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         visible: root.hasError
-        wrapMode: Text.WordWrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
         color: Appearance.m3colors.m3error
         text: SystemSecurity.lastError
     }
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         visible: root.hasStatus
-        wrapMode: Text.WordWrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
         color: Appearance.colors.colPrimary
         text: SystemSecurity.statusMessage
     }
