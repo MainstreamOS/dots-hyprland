@@ -2442,20 +2442,9 @@ print(json.dumps(result))
                 active: false
                 source: "HdrCalibration.qml"
                 onLoaded: {
-                    let p = displayConfigPage.pendingChanges[monitorSection.monName] ?? {};
-                    item.monitorName        = monitorSection.monName;
-                    item.fullscreenOnly     = (monitorSection.pending.hdrMode || 1) === 1;
+                    let p = monitorSection.pending;
                     let d = displayConfigPage.hdrDefaults;
-                    item.valMaxLuminance    = p.maxLuminance    ?? d.maxLuminance;
-                    item.valMaxAvgLuminance = p.maxAvgLuminance ?? d.maxAvgLuminance;
-                    item.valMinLuminance    = p.minLuminance    ?? d.minLuminance;
-                    item.valSdrMaxLuminance = p.sdrMaxLuminance ?? d.sdrMaxLuminance;
-                    item.valSdrMinLuminance = p.sdrMinLuminance ?? d.sdrMinLuminance;
-                    item.valSdrBrightness   = p.sdrBrightness   ?? d.sdrBrightness;
-                    item.valSdrSaturation   = p.sdrSaturation   ?? d.sdrSaturation;
-                    // Pass previous values for review comparison (null if never calibrated)
-                    let isCal = displayConfigPage.hdrCalibratedMonitors[monitorSection.monName] ?? false;
-                    item.previousValues = isCal ? {
+                    const vals = {
                         maxLuminance:    p.maxLuminance    ?? d.maxLuminance,
                         maxAvgLuminance: p.maxAvgLuminance ?? d.maxAvgLuminance,
                         minLuminance:    p.minLuminance    ?? d.minLuminance,
@@ -2463,10 +2452,22 @@ print(json.dumps(result))
                         sdrMinLuminance: p.sdrMinLuminance ?? d.sdrMinLuminance,
                         sdrBrightness:   p.sdrBrightness   ?? d.sdrBrightness,
                         sdrSaturation:   p.sdrSaturation   ?? d.sdrSaturation,
-                    } : null;
+                    };
+                    item.monitorName        = monitorSection.monName;
+                    item.fullscreenOnly     = (p.hdrMode || 1) === 1;
+                    item.valMaxLuminance    = vals.maxLuminance;
+                    item.valMaxAvgLuminance = vals.maxAvgLuminance;
+                    item.valMinLuminance    = vals.minLuminance;
+                    item.valSdrMaxLuminance = vals.sdrMaxLuminance;
+                    item.valSdrMinLuminance = vals.sdrMinLuminance;
+                    item.valSdrBrightness   = vals.sdrBrightness;
+                    item.valSdrSaturation   = vals.sdrSaturation;
+                    // Pass previous values for review comparison (null if never calibrated)
+                    let isCal = displayConfigPage.hdrCalibratedMonitors[monitorSection.monName] ?? false;
+                    item.previousValues = isCal ? vals : null;
                     item.done.connect(function(values) {
                         displayConfigPage.updatePendingBatch(monitorSection.monName, values);
-                        // Mark this monitor as calibrated so fine-tune sliders appear
+                        // Marks the monitor calibrated, so the next run shows previous values
                         let cal = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
                         cal[monitorSection.monName] = true;
                         displayConfigPage.hdrCalibratedMonitors = cal;
@@ -2478,6 +2479,9 @@ print(json.dumps(result))
                         hdrCalLoader.active = false;
                     });
                     item.cancelled.connect(function() { hdrCalLoader.active = false; });
+                    // The test patterns have to show on the monitor being calibrated.
+                    const screen = Array.from(Qt.application.screens).find(s => s.name === monitorSection.monName);
+                    if (screen) item.screen = screen;
                     item.showFullScreen();
                 }
             }
