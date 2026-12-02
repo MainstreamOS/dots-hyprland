@@ -849,7 +849,7 @@ def slideshow_folder(cfg):
         return ""
     folder = str(ss.get("folder") or "").strip()
     if not folder:
-        folder = os.path.join(os.path.expanduser("~"), "Pictures", "Wallpapers")
+        folder = ${JSON.stringify(WallpaperSlideshow.defaultFolder)}
     return folder if os.path.isdir(folder) else ""
 
 def slideshow_images(folder):
@@ -869,12 +869,10 @@ def slideshow_images(folder):
 
     Process {
         id: exportProc
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => exportProc.buf += data }
+        stdout: StdioCollector { id: exportOut }
         onExited: {
             root.ioBusy = false
-            const line = (exportProc.buf || "").trim().split("\n").filter(l => l.length).pop() || ""
+            const line = exportOut.text.trim().split("\n").filter(l => l.length).pop() || ""
             if (line.startsWith("OK|"))
                 root.showStatus(Translation.tr("Theme exported to %1").arg(line.slice(3)))
             else if (line !== "CANCEL")
@@ -893,11 +891,11 @@ def slideshow_images(folder):
 
     Process {
         id: exportPreflightProc
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => exportPreflightProc.buf += data }
-        onExited: {
-            const parts = (exportPreflightProc.buf || "").trim().split(/\s+/)
+        stdout: StdioCollector { id: exportPreflightOut }
+        onExited: (exitCode, exitStatus) => {
+            // A stopped run counted nothing, which would export without asking.
+            if (exitStatus !== 0) return
+            const parts = exportPreflightOut.text.trim().split(/\s+/)
             const count = parseInt(parts[0]) || 0
             const bytes = parseInt(parts[1]) || 0
             if (count <= 0) {
@@ -911,7 +909,7 @@ def slideshow_images(folder):
     }
 
     function exportTheme(theme) {
-        if (root.ioBusy) return
+        if (root.ioBusy || root.exportDialogOpen || exportPreflightProc.running) return
         root.exportSlug = theme.slug
         exportPreflightProc.command = ["bash", "-c",
             `python3 - "$1" <<'PY'\n` + root.pyPortable + `import sys
@@ -924,7 +922,6 @@ images = slideshow_images(slideshow_folder(raw))
 print("%d %d" % (len(images), sum(os.path.getsize(p) for p in images)))
 ` + `PY\n`,
             "export-preflight", `${root.themesDir}/${theme.slug}`]
-        exportPreflightProc.running = false
         exportPreflightProc.running = true
     }
 
@@ -970,7 +967,8 @@ meta = json.load(open(os.path.join(theme_dir, "meta.json")))
 meta["formatVersion"] = FORMAT_VERSION
 # The pictures are the bulk of a theme and are already compressed, so the
 # fastest level costs next to nothing in size and much less time.
-with tarfile.open(out_path, "w:gz", compresslevel=1) as tar:
+# Pictures the rotation reaches through a link are packed as the files themselves.
+with tarfile.open(out_path, "w:gz", compresslevel=1, dereference=True) as tar:
     entry(tar, "config.json", cfg)
     entry(tar, "meta.json", meta)
     # Only the picture meta.json names, when it names one: a folder from before
@@ -1004,19 +1002,17 @@ print("OK|" + out_path)
 
     Process {
         id: importProc
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
         // The page is rebuilt on a color change and left on navigation, which
         // ends an import without onExited. Writes are let through again then.
         Component.onDestruction: {
             if (running)
                 Config.blockWrites = false;
         }
-        stdout: SplitParser { onRead: data => importProc.buf += data }
+        stdout: StdioCollector { id: importOut }
         onExited: {
             root.ioBusy = false
             Config.blockWrites = false
-            const line = (importProc.buf || "").trim().split("\n").filter(l => l.length).pop() || ""
+            const line = importOut.text.trim().split("\n").filter(l => l.length).pop() || ""
             if (line.startsWith("OK|")) {
                 ThemeLibrary.refresh()
                 let result = null
@@ -1046,6 +1042,8 @@ print("OK|" + out_path)
                 }
             } else if (line === "ERR|notatheme") {
                 root.showStatus(Translation.tr("That file isn't a Mainstream theme"))
+            } else if (line === "ERR|toolarge") {
+                root.showStatus(Translation.tr("That theme's wallpaper is too big to import"))
             } else if (line !== "CANCEL") {
                 root.showStatus(Translation.tr("Couldn't import that theme"))
             }
@@ -1059,7 +1057,7 @@ print("OK|" + out_path)
         // kept copy, so the adapter is held off for the run, as delete does.
         Config.blockWrites = true
         const script =
-            `IN=$(zenity --file-selection --title="Import theme" ` +
+            `IN=$(zenity --file-selection --title="$1" ` +
             `--file-filter="Mainstream theme | *.mtheme" ` +
             `--file-filter="All files | *" 2>/dev/null) || { echo CANCEL; exit 0; }\n` +
             `[ -n "$IN" ] || { echo CANCEL; exit 0; }\n` +
@@ -1086,6 +1084,9 @@ MAX_ANIM_BYTES = 4 * 1024 * 1024
 # written rather than after the disk is full.
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
+# A video wallpaper can outweigh the rest of a theme many times over, so the
+# wallpaper has a ceiling of its own and says so rather than "not a theme".
+MAX_WALLPAPER_BYTES = 1024 * 1024 * 1024
 
 ANIM_OK = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 def animation_name(name):
@@ -1109,6 +1110,10 @@ def fail():
     print("ERR|notatheme")
     sys.exit(0)
 
+def too_large():
+    print("ERR|toolarge")
+    sys.exit(0)
+
 # Staged inside the themes directory so the final publish is a same-filesystem
 # rename — a half-written theme never appears in the grid.
 tmp = tempfile.mkdtemp(prefix=".importing-", dir=themes_dir)
@@ -1121,7 +1126,7 @@ try:
     except Exception:
         fail()
     with tar:
-        picked, seen, total_bytes = [], set(), 0
+        picked, seen, total_bytes, wp_bytes = [], set(), 0, 0
         ss_picked, ss_seen, ss_bytes = [], set(), 0
         anim_picked, anim_seen, anim_bytes = [], set(), 0
         for m in tar:
@@ -1159,11 +1164,16 @@ try:
             n = os.path.basename(raw)
             if n in seen or not wanted(n):
                 continue
-            if m.size > MAX_MEMBER_BYTES:
-                fail()
-            total_bytes += m.size
-            if total_bytes > MAX_TOTAL_BYTES:
-                fail()
+            if n.startswith("wallpaper."):
+                wp_bytes += m.size
+                if wp_bytes > MAX_WALLPAPER_BYTES:
+                    too_large()
+            else:
+                if m.size > MAX_MEMBER_BYTES:
+                    fail()
+                total_bytes += m.size
+                if total_bytes > MAX_TOTAL_BYTES:
+                    fail()
             seen.add(n)
             m.name = n
             picked.append(m)
@@ -1185,7 +1195,12 @@ try:
     # Keyed on the name the same way saving one is, so a theme called the same
     # thing lands in the same place whatever the file happens to call its slug.
     name = str(meta.get("name") or meta.get("slug") or "theme").strip() or "theme"
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "theme"
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    # A name with no Latin letters or digits gives no slug, as on save, so the
+    # file's own is kept and importing it again still replaces its earlier copy.
+    if not slug:
+        own = str(meta.get("slug") or "")
+        slug = own if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", own) else "theme-%d" % int(time.time() * 1000)
     dest = os.path.join(themes_dir, slug)
     replaced = os.path.isdir(dest)
 
@@ -1335,7 +1350,7 @@ finally:
         shutil.rmtree(tmp, ignore_errors=True)
 ` +
             `PY\n`
-        importProc.command = ["bash", "-c", script, "import-theme"]
+        importProc.command = ["bash", "-c", script, "import-theme", Translation.tr("Import theme")]
         importProc.running = false
         importProc.running = true
     }
@@ -1995,7 +2010,8 @@ finally:
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: `${root.exportImageCount} ${Translation.tr("images")} · ${root.exportImageMib.toFixed(0)} MB`
+                    text: (root.exportImageCount === 1 ? Translation.tr("%1 picture · %2 MB") : Translation.tr("%1 pictures · %2 MB"))
+                        .arg(root.exportImageCount).arg(root.exportImageMib.toFixed(0))
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.m3colors.m3primary
                 }
