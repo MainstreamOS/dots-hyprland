@@ -217,6 +217,14 @@ ContentPage {
         return s || ("theme-" + Date.now())
     }
 
+    // The saved theme a new save under this name would replace. Names slugify
+    // down to lowercase and digits, so "Green!" and "green" are the same theme.
+    function themeNamed(name) {
+        if (root.pendingUpdateSlug || !(name ?? "").trim()) return null
+        const slug = root.slugify(name)
+        return ThemeLibrary.themes.find(t => t.slug === slug) ?? null
+    }
+
     // ── Day/Night helpers ───────────────────────────────────────────────────
     // The side of the schedule in force now, "day" or "night", or "" while it's
     // off. Must match ThemeManager._evaluateSchedule, which applies the same pick.
@@ -287,7 +295,6 @@ ContentPage {
     // parser. Equivalents live under hl.dsp.window.move and hl.dsp.focus.
     Process {
         id: hideWindowProc
-        property string buf: ""
         command: ["bash", "-c",
             "ADDR=$(hyprctl activewindow -j | jq -r '.address') && " +
             "echo \"$ADDR\" && " +
@@ -297,10 +304,9 @@ ContentPage {
             // (LuaBindingsDispatchers.cpp:773-774).
             "hyprctl dispatch \"hl.dsp.window.move({workspace = 'special:themecap', follow = false, window = 'address:$ADDR'})\" >/dev/null"
         ]
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => hideWindowProc.buf += data }
+        stdout: StdioCollector { id: hideWindowOut }
         onExited: {
-            root.hyprWindowAddr = (hideWindowProc.buf || "").trim()
+            root.hyprWindowAddr = hideWindowOut.text.trim()
             root.windowHiddenForShot = true
         }
     }
@@ -336,11 +342,12 @@ ContentPage {
 
     function startCountdownAndCapture() {
         if (!root.pendingUpdateSlug && !root.saveThemeName.trim()) return
+        // Save is dimmed while the name is taken, so this is said before the window hides.
+        if (root.themeNamed(root.saveThemeName)) return
         root.countdownLeft = root.countdownMax
         root.countingDown = true
-        if (root.countdownMax > 0) root.hideWindowForShot()
-        if (root.countdownLeft === 0) doCapture()
-        else countdownTimer.start()
+        root.hideWindowForShot()
+        countdownTimer.start()
     }
 
     Timer {
@@ -356,12 +363,8 @@ ContentPage {
     function doCapture() {
         const slug = root.pendingUpdateSlug || root.slugify(root.saveThemeName)
         const name = (root.saveThemeName || slug).trim() || slug
-        // Saving a new theme onto a slug that already has one replaces it where
-        // it stands, wallpaper and preview included, and the grid just shows the
-        // card under its new name. Names are slugified down to lowercase and
-        // digits, so "Green!", "green" and "Green" are all the same theme here
-        // and the collision is easy to reach by accident. Updating an existing
-        // theme is the one case where landing on its slug is the intention.
+        // Checked again in case the library changed during the delay: saving onto
+        // an existing slug would replace that theme, wallpaper and preview included.
         if (!root.pendingUpdateSlug && ThemeLibrary.themes.some(t => t.slug === slug)) {
             root.countingDown = false
             root.saveDialogOpen = false
@@ -2178,38 +2181,23 @@ finally:
                     color: Appearance.colors.colOnLayer1
                 }
 
-                // Name field
-                Rectangle {
+                MaterialTextField {
                     Layout.fillWidth: true
-                    implicitHeight: 40
-                    radius: Appearance.rounding.small
-                    color: Appearance.colors.colLayer1
-                    border.width: 1
-                    border.color: Appearance.m3colors.m3outlineVariant
+                    placeholderText: Translation.tr("Theme name")
+                    text: root.saveThemeName
+                    onTextChanged: root.saveThemeName = text
+                    enabled: !root.countingDown
+                }
 
-                    TextField {
-                        id: nameField
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        placeholderText: Translation.tr("Theme name")
-                        background: null
-                        color: Appearance.colors.colOnLayer1
-                        placeholderTextColor: Appearance.m3colors.m3outline
-                        font {
-                            family: Appearance.font.family.main
-                            pixelSize: Appearance.font.pixelSize.small
-                            variableAxes: Appearance.font.variableAxes.main
-                        }
-                        text: root.saveThemeName
-                        onTextChanged: root.saveThemeName = text
-                        enabled: !root.countingDown
-
-                        ContextMenu.menu: null
-
-                        TextFieldContextMenuArea {}
-                    }
+                // Said here and Save dimmed, rather than after the window has hidden for the delay.
+                StyledText {
+                    readonly property var taken: root.themeNamed(root.saveThemeName)
+                    Layout.fillWidth: true
+                    visible: taken !== null
+                    text: Translation.tr("You already have a theme called %1. Pick another name, or use Update on that theme.").arg(taken?.name ?? "")
+                    color: Appearance.m3colors.m3error
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    wrapMode: Text.WordWrap
                 }
 
                 // Countdown slider
@@ -2230,31 +2218,18 @@ finally:
                             color: Appearance.colors.colOnLayer1
                         }
                     }
-                    Slider {
-                        id: countdownSlider
+                    StyledSlider {
                         Layout.fillWidth: true
-                        from: 1; to: 30; stepSize: 1
+                        configuration: StyledSlider.Configuration.XS
+                        usePercentTooltip: false
+                        stopIndicatorValues: []
+                        from: 1
+                        to: 30
+                        stepSize: 1
+                        snapMode: Slider.SnapAlways
                         value: root.countdownMax
                         enabled: !root.countingDown
                         onMoved: root.countdownMax = Math.round(value)
-                        background: Rectangle {
-                            x: countdownSlider.leftPadding
-                            y: countdownSlider.topPadding + countdownSlider.availableHeight / 2 - height / 2
-                            width: countdownSlider.availableWidth; height: 3; radius: 2
-                            color: Appearance.colors.colLayer3
-                            Rectangle {
-                                width: countdownSlider.visualPosition * parent.width
-                                height: parent.height; radius: 2
-                                color: Appearance.m3colors.m3primary
-                            }
-                        }
-                        handle: Rectangle {
-                            x: countdownSlider.leftPadding + countdownSlider.visualPosition * (countdownSlider.availableWidth - width)
-                            y: countdownSlider.topPadding + countdownSlider.availableHeight / 2 - height / 2
-                            width: 14; height: 14; radius: 7
-                            color: countdownSlider.pressed ? Qt.lighter(Appearance.m3colors.m3primary, 1.2) : Appearance.m3colors.m3primary
-                            Behavior on color { ColorAnimation { duration: 80 } }
-                        }
                     }
                     StyledText {
                         text: Translation.tr("Settings window hides during delay so the shot doesn't include it")
@@ -2287,7 +2262,8 @@ finally:
                         implicitHeight: 36
                         padding: 10
                         colBackground: Appearance.m3colors.m3primary
-                        enabled: !root.countingDown && (root.pendingUpdateSlug !== "" || root.saveThemeName.trim().length > 0)
+                        enabled: !root.countingDown && (root.pendingUpdateSlug !== ""
+                            || (root.saveThemeName.trim().length > 0 && !root.themeNamed(root.saveThemeName)))
                         opacity: 1
                         buttonColor: enabled
                             ? (hovered ? colBackgroundHover : colBackground)
