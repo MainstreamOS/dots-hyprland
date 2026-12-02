@@ -28,6 +28,8 @@ ContentPage {
     // that bring this page, and a command that cannot start never reports
     // back, so without this check the page would sit empty and say nothing.
     property bool helperMissing: false
+    // Holds "No accounts found" back until the first list has answered.
+    property bool listed: false
     // change-own-password arrives the same way. Until it has, your own
     // password goes through user-manager, behind an administrator.
     property bool ownPasswordHelper: false
@@ -152,12 +154,9 @@ ContentPage {
     Process {
         id: currentUserProc
         command: ["id", "-un"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => currentUserProc.buf += data + "\n" }
+        stdout: StdioCollector { id: currentUserOut }
         onExited: {
-            root.currentUser = currentUserProc.buf.trim()
-            currentUserProc.buf = ""
+            root.currentUser = currentUserOut.text.trim()
             helperCheck.running = true
         }
     }
@@ -172,6 +171,7 @@ ContentPage {
         stdout: StdioCollector { id: listOut }
         stderr: StdioCollector { id: listErr }
         onExited: (code) => {
+            root.listed = true
             if (code !== 0) {
                 root.showStatus(Translation.tr("Could not load accounts: ") + listErr.text.trim(), true)
                 return
@@ -187,16 +187,56 @@ ContentPage {
         }
     }
 
+    // An action pill on an account card. A selected one shows its form is open.
+    component CardAction: RippleButton {
+        id: pill
+        property string symbol
+        property string label
+        property bool selected: false
+        property color selectedColor: Appearance.colors.colPrimary
+        property color selectedHoverColor: Appearance.colors.colPrimaryHover
+        property color selectedTextColor: Appearance.colors.colOnPrimary
+        property color textColor: Appearance.colors.colOnLayer2
+        readonly property color contentColor: selected ? selectedTextColor : textColor
+        implicitWidth: pillContent.implicitWidth + 28
+        implicitHeight: 34
+        buttonRadius: Appearance.rounding.full
+        colBackground: selected ? selectedColor : Appearance.colors.colLayer2
+        colBackgroundHover: selected ? selectedHoverColor : Appearance.colors.colLayer2Hover
+        contentItem: RowLayout {
+            id: pillContent
+            anchors.centerIn: parent
+            spacing: 5
+            MaterialSymbol {
+                text: pill.symbol
+                iconSize: 14
+                color: pill.contentColor
+            }
+            StyledText {
+                text: pill.label
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: pill.contentColor
+            }
+        }
+    }
+
     // ── Account card ──────────────────────────────────────────────────────────
     component AccountItem: Rectangle {
         id: item
         required property var account
 
         property bool expanded: false
-        property bool showChangePassword: false
-        property bool showChangeName: false
-        property bool showRemove: false
+        // "password", "name", "remove" or "": one form open at a time.
+        property string openForm: ""
+        // settings.qml reads these two to hold a restart over typed input.
+        readonly property bool showChangePassword: openForm === "password"
+        readonly property bool showChangeName: openForm === "name"
+        readonly property bool showRemove: openForm === "remove"
         property bool working: actionProc.running || imageApplyProc.running
+
+        function toggleForm(form) {
+            item.openForm = item.openForm === form ? "" : form
+        }
 
         Layout.fillWidth: true
         implicitHeight: itemColumn.implicitHeight + 24
@@ -215,9 +255,7 @@ ContentPage {
             cursorShape: Qt.PointingHandCursor
             onClicked: {
                 item.expanded = !item.expanded
-                item.showChangePassword = false
-                item.showChangeName = false
-                item.showRemove = false
+                item.openForm = ""
             }
         }
 
@@ -239,9 +277,7 @@ ContentPage {
             onExited: (code) => {
                 if (code === 0) {
                     root.showStatus(Translation.tr("Done! Changes have been saved."), false)
-                    item.showChangePassword = false
-                    item.showChangeName = false
-                    item.showRemove = false
+                    item.openForm = ""
                     root.refresh()
                     item.expanded = false
                 } else if (root.helperError(actionErr.text) === "the current password is not correct") {
@@ -278,12 +314,11 @@ ContentPage {
 
         Process {
             id: imagePickerProc
-            property string buf: ""
-            onRunningChanged: if (running) buf = ""
-            stdout: SplitParser { onRead: data => imagePickerProc.buf += data }
+            stdout: StdioCollector { id: imagePickerOut }
             onExited: (code) => {
-                if (code !== 0 || imagePickerProc.buf.trim().length === 0) return
-                const src = imagePickerProc.buf.trim()
+                // zenity ends the path with one newline; a name can end in a space.
+                const src = imagePickerOut.text.replace(/\n$/, "")
+                if (code !== 0 || src.length === 0) return
                 imageApplyProc.command = ["pkexec", "/usr/local/bin/user-manager",
                     "set-avatar", account.name, src]
                 imageApplyProc.running = true
@@ -295,13 +330,11 @@ ContentPage {
             // The helper reports the edge length it settled on, so the status
             // line can say when a picture is smaller than the login screen will
             // draw it instead of letting the result be a surprise at logout.
-            property string buf: ""
-            onRunningChanged: if (running) buf = ""
-            stdout: SplitParser { onRead: data => imageApplyProc.buf += data }
+            stdout: StdioCollector { id: imageApplyOut }
             stderr: StdioCollector { id: imageApplyErr }
             onExited: (code) => {
                 if (code === 0) {
-                    const edge = parseInt(imageApplyProc.buf.trim(), 10)
+                    const edge = parseInt(imageApplyOut.text.trim(), 10)
                     if (edge > 0 && edge < 512)
                         root.showStatus(Translation.tr("Login image updated. At %1 pixels it may look soft on the login screen.").arg(edge), false)
                     else
@@ -316,10 +349,10 @@ ContentPage {
         }
 
         function pickAndApplyLoginImage() {
-            imagePickerProc.command = ["bash", "-c",
-                'zenity --file-selection --filename="$1/" --file-filter="Image Files | *.png *.jpg *.jpeg *.webp *.bmp" --title="$2"',
-                "--", Directories.home, Translation.tr("Choose login image")
-            ]
+            imagePickerProc.command = ["zenity", "--file-selection",
+                "--filename=" + FileUtils.trimFileProtocol(Directories.home) + "/",
+                "--file-filter=Image Files | *.png *.jpg *.jpeg *.webp *.bmp",
+                "--title=" + Translation.tr("Choose login image")]
             imagePickerProc.running = true
         }
 
@@ -431,67 +464,25 @@ ContentPage {
                 Rectangle { Layout.fillWidth: true; height: 1; color: Appearance.colors.colOutlineVariant; opacity: 0.4 }
 
                 // Action buttons, wrapping: there are more of them than fit
-                // one line at this card width, and a fixed row pushed the last
-                // of them outside the card.
+                // one line at this card width.
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    RippleButton {
-                        implicitWidth: changePassContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working
-                        colBackground: item.showChangePassword ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                        colBackgroundHover: item.showChangePassword ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer2Hover
-                        onClicked: {
-                            item.showChangePassword = !item.showChangePassword
-                            item.showChangeName = false
-                            item.showRemove = false
-                        }
-                        contentItem: RowLayout {
-                            id: changePassContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: "lock"
-                                iconSize: 14
-                                color: item.showChangePassword ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: Translation.tr("Change Password")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: item.showChangePassword ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                            }
-                        }
+                        symbol: "lock"
+                        label: Translation.tr("Change Password")
+                        selected: item.showChangePassword
+                        onClicked: item.toggleForm("password")
                     }
 
-                    RippleButton {
-                        id: changeNameButton
-                        implicitWidth: changeNameContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working
-                        colBackground: item.showChangeName ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                        colBackgroundHover: item.showChangeName ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer2Hover
-                        onClicked: {
-                            item.showChangeName = !item.showChangeName
-                            item.showChangePassword = false
-                            item.showRemove = false
-                        }
-                        contentItem: RowLayout {
-                            id: changeNameContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: "edit"
-                                iconSize: 14
-                                color: item.showChangeName ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: Translation.tr("Change Full Name")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: item.showChangeName ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                            }
-                        }
+                        symbol: "edit"
+                        label: Translation.tr("Change Full Name")
+                        selected: item.showChangeName
+                        onClicked: item.toggleForm("name")
                     }
                 }
 
@@ -499,40 +490,21 @@ ContentPage {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    RippleButton {
-                        implicitWidth: changeImageContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working && !imagePickerProc.running
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        symbol: "account_circle"
+                        label: Translation.tr("Change Login Image")
                         onClicked: item.pickAndApplyLoginImage()
-                        contentItem: RowLayout {
-                            id: changeImageContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: "account_circle"
-                                iconSize: 14
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: Translation.tr("Change Login Image")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colOnLayer2
-                            }
-                        }
                     }
 
                     // An account with no administrator rights is asked for
                     // somebody else's password to use its own machine, so the
                     // state is shown here rather than left to be discovered.
-                    RippleButton {
-                        implicitWidth: adminContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working && !adminProc.running && !account.isCurrent
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        symbol: account.admin ? "shield_person" : "person"
+                        label: account.admin ? Translation.tr("Administrator") : Translation.tr("Standard")
+                        textColor: account.admin ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer2
                         onClicked: {
                             adminProc.command = ["pkexec", "/usr/local/bin/user-manager",
                                 "set-admin", account.name, account.admin ? "no" : "yes"]
@@ -546,33 +518,15 @@ ContentPage {
                                 ? Translation.tr("You cannot change your own administrator rights.")
                                 : Translation.tr("An administrator can install software, change system settings and manage other accounts.")
                         }
-                        contentItem: RowLayout {
-                            id: adminContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: account.admin ? "shield_person" : "person"
-                                iconSize: 14
-                                color: account.admin ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: account.admin ? Translation.tr("Administrator") : Translation.tr("Standard")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: account.admin ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer2
-                            }
-                        }
                     }
-
 
                     // Repairing and creating are the same code path, so an
                     // account made before that path existed can be brought up
                     // to what a fresh install would have given it.
-                    RippleButton {
-                        implicitWidth: repairContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working && !repairProc.running
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        symbol: repairProc.running && repairProc.target === account.name ? "hourglass_top" : "healing"
+                        label: Translation.tr("Repair Account")
                         onClicked: {
                             repairProc.target = account.name
                             repairProc.command = ["pkexec", "/usr/local/bin/user-manager",
@@ -583,50 +537,18 @@ ContentPage {
                         StyledToolTip {
                             text: Translation.tr("Give this account the groups, settings and first-run setup a newly installed system gives its first user. Safe to run more than once.")
                         }
-                        contentItem: RowLayout {
-                            id: repairContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: repairProc.running && repairProc.target === account.name ? "hourglass_top" : "healing"
-                                iconSize: 14
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: Translation.tr("Repair Account")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colOnLayer2
-                            }
-                        }
                     }
 
-
-                    RippleButton {
-                        implicitWidth: removeContent.implicitWidth + 28
-                        implicitHeight: 34
-                        buttonRadius: Appearance.rounding.full
+                    CardAction {
                         enabled: !item.working && !account.isCurrent
                         opacity: account.isCurrent ? 0.35 : 1.0
-                        colBackground: item.showRemove ? Appearance.colors.colError : Appearance.colors.colLayer2
-                        colBackgroundHover: item.showRemove ? Qt.rgba(0.9,0.2,0.2,0.9) : Appearance.colors.colLayer2Hover
-                        onClicked: {
-                            item.showRemove = !item.showRemove
-                            item.showChangePassword = false
-                            item.showChangeName = false
-                        }
-                        contentItem: RowLayout {
-                            id: removeContent
-                            anchors.centerIn: parent; spacing: 5
-                            MaterialSymbol {
-                                text: "person_remove"
-                                iconSize: 14
-                                color: item.showRemove ? Appearance.colors.colOnError : Appearance.colors.colOnLayer2
-                            }
-                            StyledText {
-                                text: Translation.tr("Remove Account")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: item.showRemove ? Appearance.colors.colOnError : Appearance.colors.colOnLayer2
-                            }
-                        }
+                        symbol: "person_remove"
+                        label: Translation.tr("Remove Account")
+                        selected: item.showRemove
+                        selectedColor: Appearance.colors.colError
+                        selectedHoverColor: Qt.rgba(0.9, 0.2, 0.2, 0.9)
+                        selectedTextColor: Appearance.colors.colOnError
+                        onClicked: item.toggleForm("remove")
                     }
                 }
 
@@ -711,7 +633,7 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: { item.showChangePassword = false; oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = "" }
+                            onClicked: { item.openForm = ""; oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = "" }
                             contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
@@ -727,9 +649,7 @@ ContentPage {
                                 const user = account.name
                                 // Changing your own password sends the current
                                 // one first, on its own line, for the helper to
-                                // check against the stored hash. Requiring it in
-                                // the field and then not sending it made the
-                                // page look like it verified something.
+                                // check against the stored hash.
                                 const pass = account.isCurrent
                                     ? oldPassField.text + "\n" + newPassField.text
                                     : newPassField.text
@@ -789,7 +709,7 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: { item.showChangeName = false; newNameField.text = account.fullName ?? "" }
+                            onClicked: { item.openForm = ""; newNameField.text = account.fullName ?? "" }
                             contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
@@ -836,7 +756,7 @@ ContentPage {
                             MaterialSymbol { text: "warning"; iconSize: 14; color: Appearance.colors.colError }
                             StyledText {
                                 Layout.fillWidth: true
-                                text: Translation.tr("Are you sure you want to remove the account \"") + account.name + Translation.tr("\"? This cannot be undone.")
+                                text: Translation.tr("Are you sure you want to remove the account \"%1\"? This can't be undone.").arg(account.name)
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colError
                                 wrapMode: Text.WordWrap
@@ -858,7 +778,7 @@ ContentPage {
                             buttonRadius: Appearance.rounding.full
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: item.showRemove = false
+                            onClicked: item.openForm = ""
                             contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
@@ -949,7 +869,7 @@ ContentPage {
         }
 
         ColumnLayout {
-            visible: root.accounts.length === 0 && !root.helperMissing
+            visible: root.listed && root.accounts.length === 0 && !root.helperMissing
             Layout.fillWidth: true
             Layout.topMargin: 20; Layout.bottomMargin: 20
             spacing: 8
