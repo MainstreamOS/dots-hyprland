@@ -165,24 +165,16 @@ ContentPage {
         pendingChanges[monitorName] = p;
         pendingChanges = Object.assign({}, pendingChanges);
 
-        // Re-sort monitors so default is first
-        let sorted = displayConfigPage.monitors.slice().sort((a, b) => {
-            if (a.name === monitorName) return -1;
-            if (b.name === monitorName) return 1;
-            return 0;
-        });
-        displayConfigPage.monitors = sorted;
+        displayConfigPage.monitors = defaultFirst(displayConfigPage.monitors);
 
         // Persist cursor.default_monitor into hyprland/general.lua's
         // `cursor = { ... }` table. We update the existing key if present,
         // otherwise insert it right after `cursor = {`. The rest of the
         // cursor table (zoom_factor, hotspot_padding, etc.) stays intact.
-        let escaped = monitorName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-        let confPath = displayConfigPage.hyprlandGeneralPath.replace(/'/g, "\\'");
         let py =
             "import re\n" +
-            "path = '" + confPath + "'\n" +
-            "name = '" + escaped + "'\n" +
+            "path = " + JSON.stringify(displayConfigPage.hyprlandGeneralPath) + "\n" +
+            "name = " + JSON.stringify(monitorName) + "\n" +
             "try:\n" +
             "    content = open(path, 'r').read()\n" +
             "except FileNotFoundError:\n" +
@@ -199,11 +191,16 @@ ContentPage {
             "        r'\\1\\n        default_monitor = \"' + name + r'\",',\n" +
             "        content, count=1)\n" +
             "open(path, 'w').write(new_text)\n";
-        writeHyprlandProc.command = ["python3", "-c", py];
+        // The reload only picks up the cursor setting: monitors.lua is unchanged, so the page
+        // keeps its staged edits rather than re-reading them away.
+        writeHyprlandProc.command = ["sh", "-c", 'python3 -c "$1" && hyprctl reload', "sh", py];
         writeHyprlandProc.running = false;
         writeHyprlandProc.running = true;
     }
 
+    function defaultFirst(list) {
+        return list.slice().sort((a, b) => (b.name === defaultMonitor) - (a.name === defaultMonitor));
+    }
 
     function clearAllAssignments() {
         workspaceAssignments = ({});
@@ -1026,13 +1023,7 @@ print(json.dumps(result))
                         ? atOrigin.name
                         : (parsed.length > 0 ? parsed[0].name : "");
                 }
-                // Sort so default monitor appears first
-                parsed.sort((a, b) => {
-                    if (a.name === displayConfigPage.defaultMonitor) return -1;
-                    if (b.name === displayConfigPage.defaultMonitor) return 1;
-                    return 0;
-                });
-                displayConfigPage.monitors = parsed;
+                displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
                 displayConfigPage.pendingChanges = ({});
                 parsed.forEach(m => displayConfigPage.initPending(m));
                 // Force reassignment so onPendingChangesChanged fires with fully populated data
@@ -1053,14 +1044,10 @@ print(json.dumps(result))
         }
     }
 
-    // Write general.lua cursor table (default_monitor)
+    // Write general.lua cursor table (default_monitor), then reload; see setDefaultMonitor
     Process {
         id: writeHyprlandProc
         command: []
-        onExited: {
-            reloadProc.running = false;
-            reloadProc.running = true;
-        }
     }
 
     // Read hyprland/general.lua to get the current cursor.default_monitor.
@@ -1269,9 +1256,8 @@ except Exception:
             inViewProc.running = true;
             // If this reload was the tail of an Apply chain, raise the
             // revert banner now that the new mode is on screen. The
-            // flag is consumed (cleared) here so unrelated reloads
-            // (revertChanges, setDefaultMonitor) don't trigger a
-            // banner.
+            // flag is consumed (cleared) here so the reload after a
+            // revertChanges() doesn't trigger a banner.
             if (displayConfigPage._showBannerAfterNextReload) {
                 displayConfigPage._showBannerAfterNextReload = false;
                 displayConfigPage.revertSecondsRemaining = 15;
