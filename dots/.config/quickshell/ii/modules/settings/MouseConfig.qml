@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -32,6 +31,91 @@ ContentPage {
         }
     }
 
+    // One scroll direction to pick, drawn as windows with the device beside them.
+    // The caption goes in as a child, so a search outlines it rather than the card.
+    component ScrollCard: MouseArea {
+        id: card
+        property bool selected
+        property bool natural
+        property bool touchpad
+        default property alias captionData: cardColumn.data
+        readonly property color accent: card.selected ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+        readonly property color deviceFill: card.selected ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer3
+        readonly property color deviceEdge: card.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        cursorShape: Qt.PointingHandCursor
+        implicitHeight: cardColumn.implicitHeight
+
+        ColumnLayout {
+            id: cardColumn
+            width: parent.width
+            spacing: 6
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 130
+                radius: Appearance.rounding.normal
+                color: card.selected ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
+                border.width: card.selected ? 2 : 1
+                border.color: card.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                Item {
+                    id: drawing
+                    anchors { fill: parent; margins: 10 }
+                    Repeater {
+                        model: [[20, 14, 18, 10], [16, 22, 10, 18], [18, 10, 20, 14]]
+                        Rectangle {
+                            id: pageWindow
+                            required property var modelData
+                            required property int index
+                            x: pageWindow.index * (drawing.width / 4 + 1); y: 0; width: drawing.width / 4 - 2; height: drawing.height
+                            radius: 3; color: Appearance.colors.colLayer3
+                            border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                            Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
+                                Rectangle { visible: pageWindow.index !== 1; x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
+                            }
+                            Column { x: 4; y: 13; spacing: 3
+                                Repeater { model: pageWindow.modelData; Rectangle { required property int modelData; width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
+                            }
+                            Rectangle { visible: pageWindow.index === 2; x: parent.width - 6; y: 9; width: 4; height: parent.height - 9; radius: 2; color: Appearance.colors.colLayer2
+                                Rectangle { width: 4; height: 14; radius: 2; y: 2; color: card.accent; opacity: 0.7 }
+                            }
+                            MaterialSymbol { visible: pageWindow.index === 2; anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(parent.height * 0.42); text: "arrow_upward"; iconSize: 14; color: card.accent; opacity: 0.7 }
+                        }
+                    }
+                    // Mouse: the wheel, with the way to turn it below.
+                    Rectangle {
+                        visible: !card.touchpad
+                        x: drawing.width - 42; y: 2
+                        width: 28; height: 52; radius: 14
+                        color: card.deviceFill
+                        border.width: 1; border.color: card.deviceEdge
+                        Rectangle { x: 13; y: 0; width: 1; height: 22; color: Appearance.colors.colOutlineVariant }
+                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 7; width: 5; height: 14; radius: 3; color: Appearance.colors.colSubtext; opacity: 0.6 }
+                    }
+                    MaterialSymbol {
+                        visible: !card.touchpad
+                        x: drawing.width - 36
+                        y: 58
+                        text: card.natural ? "arrow_downward" : "arrow_upward"; iconSize: 16
+                        color: card.accent
+                    }
+                    // Touchpad: two fingers, with the arrow on the side they move toward.
+                    Rectangle {
+                        visible: card.touchpad
+                        x: drawing.width - 58; y: 2
+                        width: 52; height: 50; radius: 6
+                        color: card.deviceFill
+                        border.width: 1; border.color: card.deviceEdge
+                        Rectangle { x: 0; y: parent.height - 13; width: parent.width; height: 1; opacity: 0.35; color: card.deviceEdge }
+                        MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: card.natural ? 24 : 6; text: card.natural ? "arrow_downward" : "arrow_upward"; iconSize: 12; color: card.accent; opacity: 0.8 }
+                        Repeater { model: [9, 25]; Rectangle { required property int modelData; x: modelData; y: card.natural ? 8 : 24; width: 10; height: 13; radius: 5; color: card.accent; opacity: 0.75 } }
+                    }
+                }
+            }
+        }
+    }
+
     property bool ready:           false
     property bool leftHanded:      false
     property bool accelEnabled:    true
@@ -47,8 +131,6 @@ ContentPage {
     property bool forceTouchpadSettingsVisible: false
     property real sensitivity:     0.0
 
-    // 2 cards * 150px + 16px gap
-
     // Targets the Lua-config tree introduced in Hyprland 0.55.
     readonly property string envConf:
         Quickshell.env("HOME") + "/.config/hypr/custom/env.lua"
@@ -57,14 +139,21 @@ ContentPage {
     // Read by the main shell's TouchpadAutoDisable, which does the switching.
     readonly property string disableWithMouseFlag:
         Quickshell.env("HOME") + "/.config/hypr/custom/touchpad.disableWithMouse"
+    // Reads and writes env.lua's input table and the touchpad table inside it.
+    readonly property string inputScript: Quickshell.shellPath("scripts/hypr/touchpad_option.py")
 
     Component.onCompleted: {
-        mouseProc.running     = false; mouseProc.running     = true
-        tpProc.running        = false; tpProc.running        = true
-        tpNameProc.running    = false; tpNameProc.running    = true
-        tpEnabledProc.running = false; tpEnabledProc.running = true
-        tpDwtProc.running     = false; tpDwtProc.running     = true
-        root.applyGestures()
+        inputReader.running = true
+        tpNameProc.running = true
+        tpEnabledProc.running = true
+        root.applyGestures(false)
+    }
+
+    // A speed change still waiting on its timers goes out now, so leaving the
+    // page right after one doesn't lose it.
+    Component.onDestruction: {
+        if (sensitivityApplyTimer.running) root._evalInput("sensitivity", root.sensitivity.toFixed(2))
+        if (sensitivitySaveTimer.running) root._persistInput("sensitivity", root.sensitivity.toFixed(2))
     }
 
     // ── Touchpad gestures ─────────────────────────────────────────────────────
@@ -111,56 +200,30 @@ ContentPage {
         command: ["hyprctl", "reload"]
     }
 
-    // Strip surrounding quotes and trailing comma from a Lua value token.
-    // `"flat",` → `flat`, `0.0,` → `0.0`, `true` → `true`.
-    function _luaUnwrap(val) {
-        return String(val).replace(/^["']/, "").replace(/["']?,?\s*$/, "")
-    }
-
+    // Read through the script that writes them, so the page and Hyprland agree
+    // on which line counts. Writes wait for this; a key without a line keeps its default.
     Process {
-        id: mouseProc
-        // Anchor the exit pattern on the actual `touchpad = {` block opener.
-        // The previous bare `/touchpad/` matched any line containing the
-        // word "touchpad" — including the file's doc comment
-        // `-- (one key per line, touchpad as a nested table).` — and exited
-        // before reading any of the input-table values below it.
-        command: ["awk",
-            "/^[[:space:]]*touchpad[[:space:]]*=[[:space:]]*\\{/{exit} /^[[:space:]]*(sensitivity|left_handed|accel_profile|natural_scroll)[[:space:]]*=/{print}",
-            root.envConf
-        ]
-        stdout: SplitParser {
-            onRead: data => {
-                const m = data.match(/^\s*(\w+)\s*=\s*(.+?)\s*$/)
-                if (!m) return
-                const key = m[1]; const val = root._luaUnwrap(m[2])
-                if (key === "sensitivity")    root.sensitivity   = parseFloat(val) || 0.0
-                if (key === "left_handed")    root.leftHanded    = val === "1" || val === "true"
-                if (key === "accel_profile")  root.accelEnabled  = val !== "flat"
-                if (key === "natural_scroll") root.naturalScroll = val === "1" || val === "true"
+        id: inputReader
+        command: ["python3", root.inputScript, "get", root.envConf,
+            "input.sensitivity", "input.left_handed", "input.accel_profile", "input.natural_scroll",
+            "touchpad.natural_scroll", "touchpad.disable_while_typing"]
+        stdout: StdioCollector { id: inputValues }
+        onExited: {
+            const on = value => value === "true" || value === "1"
+            const take = {
+                "input.sensitivity": value => root.sensitivity = parseFloat(value) || 0.0,
+                "input.left_handed": value => root.leftHanded = on(value),
+                "input.accel_profile": value => root.accelEnabled = value.replace(/^["']|["']$/g, "") !== "flat",
+                "input.natural_scroll": value => root.naturalScroll = on(value),
+                "touchpad.natural_scroll": value => root.naturalScrollTP = on(value),
+                "touchpad.disable_while_typing": value => root.disableWhileTyping = value !== "false" && value !== "0",
             }
-        }
-        onExited: root.ready = true
-    }
-
-    Process {
-        id: tpProc
-        // Anchor on the actual `touchpad = {` block opener so comments
-        // mentioning 'touchpad' don't enter the -A5 search window. The
-        // original bare `grep -A5 touchpad` happened to work because the
-        // comment's window didn't contain a natural_scroll line — but a
-        // single line of file reshuffling could trip it.
-        command: ["bash", "-c",
-            "grep -A5 '^[[:space:]]*touchpad[[:space:]]*=' \"$1\" 2>/dev/null | grep natural_scroll || true",
-            "--", root.envConf
-        ]
-        stdout: SplitParser {
-            onRead: data => {
-                const m = data.match(/natural_scroll\s*=\s*(\S+)/)
-                if (m) {
-                    const v = root._luaUnwrap(m[1])
-                    root.naturalScrollTP = v === "1" || v === "true"
-                }
+            for (const line of inputValues.text.split("\n")) {
+                const tab = line.indexOf("\t")
+                const apply = tab > 0 ? take[line.slice(0, tab)] : undefined
+                if (apply) apply(line.slice(tab + 1))
             }
+            root.ready = true
         }
     }
 
@@ -181,20 +244,6 @@ ContentPage {
                 if (!name) return
                 if (!root.touchpadDeviceName) root.touchpadDeviceName = name
                 if (data.slice(0, tab) === "internal") root.touchpadInternal = true
-            }
-        }
-    }
-
-    // Read through the script that writes it, so the page and Hyprland agree
-    // on which line counts. With no line the setting is Hyprland's default, on.
-    Process {
-        id: tpDwtProc
-        command: ["python3", Quickshell.shellPath("scripts/hypr/touchpad_option.py"),
-            root.envConf, "disable_while_typing"]
-        stdout: SplitParser {
-            onRead: data => {
-                const value = data.trim()
-                if (value) root.disableWhileTyping = value !== "false" && value !== "0"
             }
         }
     }
@@ -221,22 +270,11 @@ ContentPage {
         }
     }
 
-    // Format a QML-passed value as a Lua literal for a given key.
-    // - boolean-keyed values (0/1) become `false`/`true`
-    // - accel_profile is a string → wrap in quotes
-    // - everything else gets stringified (numbers stay bare)
+    // The Lua form of a value: accel_profile is a word, the rest are switches
+    // given as 0 or 1.
     function _luaLiteral(key, value) {
-        const boolKeys = ["left_handed", "natural_scroll"]
-        if (boolKeys.indexOf(key) !== -1) {
-            // accept 0/1/"0"/"1"/true/false
-            const truthy = value === 1 || value === "1" || value === true
-            return truthy ? "true" : "false"
-        }
-        if (key === "accel_profile") {
-            return '"' + String(value) + '"'
-        }
-        // numeric (sensitivity)
-        return String(value)
+        if (key === "accel_profile") return '"' + value + '"'
+        return value === 1 || value === "1" || value === true ? "true" : "false"
     }
 
     // A drag moves in small steps: the live value goes out at most every
@@ -252,46 +290,20 @@ ContentPage {
         onTriggered: root._persistInput("sensitivity", root.sensitivity.toFixed(2))
     }
 
-    // Persist into env.lua. Replaces the first matching key in the
-    // OUTER input table (skipping the nested touchpad block). The
-    // touchpad-detection regex anchors on `touchpad = {` so comment
-    // lines mentioning 'touchpad' (e.g. the file-top doc comment)
-    // don't falsely latch in_tp and block legitimate matches.
+    function applySensitivity() {
+        if (!root.ready) return
+        if (!sensitivityApplyTimer.running) sensitivityApplyTimer.start()
+        sensitivitySaveTimer.restart()
+    }
+
+    // Kept in env.lua's input table. The script adds the line when the table
+    // has none, and takes the lock the other writers of the file take.
     function _persistInput(key, luaVal) {
-        const mouseScript =
-            "import sys, re\n" +
-            "key, val, conf = sys.argv[1], sys.argv[2], sys.argv[3]\n" +
-            "lines = open(conf).read().split('\\n')\n" +
-            "in_tp = False\n" +
-            "done = False\n" +
-            "result = []\n" +
-            "for line in lines:\n" +
-            "    stripped = line.strip()\n" +
-            "    # Only the actual `touchpad = {` opener flips in_tp;\n" +
-            "    # comments and unrelated 'touchpad' mentions ignored.\n" +
-            "    if re.match(r'touchpad\\s*=\\s*\\{', stripped):\n" +
-            "        in_tp = True\n" +
-            "    elif in_tp and re.match(r'\\},?\\s*$', stripped):\n" +
-            "        in_tp = False\n" +
-            "    elif not in_tp and not done and stripped.startswith(key + ' '):\n" +
-            "        line = '        ' + key + ' = ' + val + ','\n" +
-            "        done = True\n" +
-            "    result.append(line)\n" +
-            "if not done:\n" +
-            "    # Couldn't find an existing slot — bail rather than corrupt\n" +
-            "    # the file by appending bare assignments after the closing }).\n" +
-            "    sys.exit(0)\n" +
-            "open(conf, 'w').write('\\n'.join(result))\n"
-        Quickshell.execDetached(["python3", "-c", mouseScript, String(key), luaVal, root.envConf])
+        Quickshell.execDetached(["python3", root.inputScript, "set", root.envConf, "input." + key, luaVal])
     }
 
     function applyInput(key, value) {
         if (!root.ready) return
-        if (key === "sensitivity") {
-            if (!sensitivityApplyTimer.running) sensitivityApplyTimer.start()
-            sensitivitySaveTimer.restart()
-            return
-        }
         const luaVal = root._luaLiteral(key, value)
         root._evalInput(key, luaVal)
         root._persistInput(key, luaVal)
@@ -307,65 +319,6 @@ ContentPage {
             "hyprctl", "eval",
             'hl.config({ input = { ["' + key + '"] = ' + luaVal + ' } })'
         ])
-    }
-
-    // Write mouse natural_scroll - skips inside touchpad block.
-    // chr(123)='{' chr(125)='}' avoids QML brace counting.
-    function applyMouseNaturalScroll(value) {
-        if (!root.ready) return
-        const luaVal = root._luaLiteral("natural_scroll", value)
-        // Live apply via hyprctl eval — Lua mode rejects `hyprctl keyword`.
-        Quickshell.execDetached([
-            "hyprctl", "eval",
-            'hl.config({ input = { natural_scroll = ' + luaVal + ' } })'
-        ])
-        const py =
-            "import sys\n" +
-            "val, conf = sys.argv[1], sys.argv[2]\n" +
-            "ob = chr(123)\n" +
-            "cb = chr(125)\n" +
-            "lines = open(conf).read().split('\\n')\n" +
-            "in_tp = False\n" +
-            "result = []\n" +
-            "for line in lines:\n" +
-            "    if 'touchpad' in line and ob in line:\n" +
-            "        in_tp = True\n" +
-            "    if in_tp and cb in line and ob not in line:\n" +
-            "        in_tp = False\n" +
-            "    if not in_tp and 'natural_scroll' in line:\n" +
-            "        line = '        natural_scroll = ' + val + ','\n" +
-            "    result.append(line)\n" +
-            "open(conf, 'w').write('\\n'.join(result))\n"
-        Quickshell.execDetached(["python3", "-c", py, luaVal, root.envConf])
-    }
-
-    // Write touchpad natural_scroll - only inside touchpad block.
-    function applyTouchpadInput(value) {
-        if (!root.ready) return
-        const luaVal = root._luaLiteral("natural_scroll", value)
-        // Live apply via hyprctl eval — Lua mode rejects `hyprctl keyword`.
-        // Nested-table form so the inner natural_scroll under `touchpad` is
-        // targeted, not the outer one.
-        Quickshell.execDetached([
-            "hyprctl", "eval",
-            'hl.config({ input = { touchpad = { natural_scroll = ' + luaVal + ' } } })'
-        ])
-        const py =
-            "import sys\n" +
-            "val, conf = sys.argv[1], sys.argv[2]\n" +
-            "ob = chr(123)\n" +
-            "lines = open(conf).read().split('\\n')\n" +
-            "in_tp = False\n" +
-            "result = []\n" +
-            "for line in lines:\n" +
-            "    if 'touchpad' in line and ob in line:\n" +
-            "        in_tp = True\n" +
-            "    if in_tp and 'natural_scroll' in line:\n" +
-            "        line = '            natural_scroll = ' + val + ','\n" +
-            "        in_tp = False\n" +
-            "    result.append(line)\n" +
-            "open(conf, 'w').write('\\n'.join(result))\n"
-        Quickshell.execDetached(["python3", "-c", py, luaVal, root.envConf])
     }
 
     // `enabled` is a per-device option, unlike the settings under
@@ -398,10 +351,7 @@ ContentPage {
             "hyprctl", "eval",
             'hl.config({ input = { touchpad = { ' + key + ' = ' + luaVal + ' } } })'
         ])
-        Quickshell.execDetached([
-            "python3", Quickshell.shellPath("scripts/hypr/touchpad_option.py"),
-            root.envConf, key, luaVal
-        ])
+        Quickshell.execDetached(["python3", root.inputScript, "set", root.envConf, "touchpad." + key, luaVal])
     }
 
     function applyDisableWithMouse(value) {
@@ -483,7 +433,7 @@ ContentPage {
                 const stepped = Math.round(value * 20) / 20
                 if (stepped === root.sensitivity) return
                 root.sensitivity = stepped
-                root.applyInput("sensitivity", stepped.toFixed(2))
+                root.applySensitivity()
             }
         }
 
@@ -494,7 +444,7 @@ ContentPage {
             buttonText: Translation.tr("Reset to default speed")
             onClicked: {
                 root.sensitivity = 0
-                root.applyInput("sensitivity", "0.00")
+                root.applySensitivity()
             }
         }
 
@@ -518,153 +468,16 @@ ContentPage {
                 columns: 2
                 columnSpacing: 16
                 rowSpacing: 0
-                MouseArea {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: mouseScrollTradCol.implicitHeight
-                    onClicked: { root.naturalScroll = false; root.applyMouseNaturalScroll(0) }
-                    ColumnLayout {
-                        id: mouseScrollTradCol
-                        width: parent.width
-                        spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130
-                            radius: Appearance.rounding.normal
-                            color: !root.naturalScroll ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: !root.naturalScroll ? 2 : 1
-                            border.color: !root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: { root.naturalScroll = false; root.applyMouseNaturalScroll(0) } }
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [20, 14, 18, 10]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 4 + 1; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [16, 22, 10, 18]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 2 + 2; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [18, 10, 20, 14]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                    Rectangle { x: parent.width - 6; y: 9; width: 4; height: parent.height - 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { width: 4; height: 14; radius: 2; y: 2; color: !root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                    }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(parent.height * 0.42); text: "arrow_upward"; iconSize: 14; color: !root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                }
-                                Rectangle {
-                                    x: parent.width - 42; y: 2
-                                    width: 28; height: 52; radius: 14
-                                    color: !root.naturalScroll ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer3
-                                    border.width: 1; border.color: !root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                                    Rectangle { x: 13; y: 0; width: 1; height: 22; color: Appearance.colors.colOutlineVariant }
-                                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 7; width: 5; height: 14; radius: 3; color: Appearance.colors.colSubtext; opacity: 0.6 }
-                                }
-                                MaterialSymbol {
-                                    x: parent.width - 36
-                                    y: 58
-                                    text: "arrow_upward"; iconSize: 16
-                                    color: !root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
-                                }
-                            }
-                        }
-                        CardCaption { selected: !root.naturalScroll; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
-                    }
+                ScrollCard {
+                    selected: !root.naturalScroll
+                    onClicked: { root.naturalScroll = false; root.applyInput("natural_scroll", 0) }
+                    CardCaption { selected: !root.naturalScroll; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
                 }
-                 MouseArea {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: mouseScrollNatCol.implicitHeight
-                    onClicked: { root.naturalScroll = true; root.applyMouseNaturalScroll(1) }
-                    ColumnLayout {
-                        id: mouseScrollNatCol
-                        width: parent.width
-                        spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130
-                            radius: Appearance.rounding.normal
-                            color: root.naturalScroll ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: root.naturalScroll ? 2 : 1
-                            border.color: root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: { root.naturalScroll = true; root.applyMouseNaturalScroll(1) } }
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [20, 14, 18, 10]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 4 + 1; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [16, 22, 10, 18]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 2 + 2; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [18, 10, 20, 14]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                    Rectangle { x: parent.width - 6; y: 9; width: 4; height: parent.height - 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { width: 4; height: 14; radius: 2; y: 2; color: root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                    }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(parent.height * 0.42); text: "arrow_upward"; iconSize: 14; color: root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                }
-                                Rectangle {
-                                    x: parent.width - 42; y: 2
-                                    width: 28; height: 52; radius: 14
-                                    color: root.naturalScroll ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer3
-                                    border.width: 1; border.color: root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                                    Rectangle { x: 13; y: 0; width: 1; height: 22; color: Appearance.colors.colOutlineVariant }
-                                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 7; width: 5; height: 14; radius: 3; color: Appearance.colors.colSubtext; opacity: 0.6 }
-                                }
-                                MaterialSymbol {
-                                    x: parent.width - 36
-                                    y: 58
-                                    text: "arrow_downward"; iconSize: 16
-                                    color: root.naturalScroll ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
-                                }
-                            }
-                        }
-                        CardCaption { selected: root.naturalScroll; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
-                    }
+                ScrollCard {
+                    selected: root.naturalScroll
+                    natural: true
+                    onClicked: { root.naturalScroll = true; root.applyInput("natural_scroll", 1) }
+                    CardCaption { selected: root.naturalScroll; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
                 }
             }
         }
@@ -745,147 +558,18 @@ ContentPage {
                 columns: 2
                 columnSpacing: 16
                 rowSpacing: 0
-                MouseArea {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: tpScrollTradCol.implicitHeight
-                    onClicked: { root.naturalScrollTP = false; root.applyTouchpadInput(0) }
-                    ColumnLayout {
-                        id: tpScrollTradCol
-                        width: parent.width
-                        spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130
-                            radius: Appearance.rounding.normal
-                            color: !root.naturalScrollTP ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: !root.naturalScrollTP ? 2 : 1
-                            border.color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: { root.naturalScrollTP = false; root.applyTouchpadInput(0) } }
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [20, 14, 18, 10]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 4 + 1; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [16, 22, 10, 18]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 2 + 2; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [18, 10, 20, 14]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                    Rectangle { x: parent.width - 6; y: 9; width: 4; height: parent.height - 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { width: 4; height: 14; radius: 2; y: 2; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                    }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(parent.height * 0.42); text: "arrow_upward"; iconSize: 14; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                }
-                                // Touchpad — Natural: fingers swipe UP, content follows fingers
-                                Rectangle {
-                                    x: parent.width - 58; y: 2
-                                    width: 52; height: 50; radius: 6
-                                    color: !root.naturalScrollTP ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer3
-                                    border.width: 1; border.color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                                    Rectangle { x: 0; y: parent.height - 13; width: parent.width; height: 1; opacity: 0.35; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: 6; text: "arrow_upward"; iconSize: 12; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.8 }
-                                    Rectangle { x: 9; y: 24; width: 10; height: 13; radius: 5; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75 }
-                                    Rectangle { x: 25; y: 24; width: 10; height: 13; radius: 5; color: !root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75 }
-                                }
-                            }
-                        }
-                        CardCaption { selected: !root.naturalScrollTP; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
-                    }
+                ScrollCard {
+                    selected: !root.naturalScrollTP
+                    touchpad: true
+                    onClicked: { root.naturalScrollTP = false; root.applyTouchpadOption("natural_scroll", false) }
+                    CardCaption { selected: !root.naturalScrollTP; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
                 }
-                MouseArea {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    cursorShape: Qt.PointingHandCursor
-                    implicitHeight: tpScrollNatCol.implicitHeight
-                    onClicked: { root.naturalScrollTP = true; root.applyTouchpadInput(1) }
-                    ColumnLayout {
-                        id: tpScrollNatCol
-                        width: parent.width
-                        spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130
-                            radius: Appearance.rounding.normal
-                            color: root.naturalScrollTP ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.1) : Appearance.colors.colLayer2
-                            border.width: root.naturalScrollTP ? 2 : 1
-                            border.color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                            MouseArea { anchors.fill: parent; z: 1; cursorShape: Qt.PointingHandCursor; onClicked: { root.naturalScrollTP = true; root.applyTouchpadInput(1) } }
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [20, 14, 18, 10]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 4 + 1; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2 }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [16, 22, 10, 18]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width / 2 + 2; y: 0; width: parent.width / 4 - 2; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle { width: parent.width; height: 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { x: 3; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                    }
-                                    Column { x: 4; y: 13; spacing: 3
-                                        Repeater { model: [18, 10, 20, 14]; Rectangle { width: modelData; height: 4; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 } }
-                                    }
-                                    Rectangle { x: parent.width - 6; y: 9; width: 4; height: parent.height - 9; radius: 2; color: Appearance.colors.colLayer2
-                                        Rectangle { width: 4; height: 14; radius: 2; y: 2; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                    }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(parent.height * 0.42); text: "arrow_upward"; iconSize: 14; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.7 }
-                                }
-                                // Touchpad — Traditional: fingers swipe DOWN, view scrolls up
-                                Rectangle {
-                                    x: parent.width - 58; y: 2
-                                    width: 52; height: 50; radius: 6
-                                    color: root.naturalScrollTP ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.18) : Appearance.colors.colLayer3
-                                    border.width: 1; border.color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-                                    Rectangle { x: 0; y: parent.height - 13; width: parent.width; height: 1; opacity: 0.35; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant }
-                                    Rectangle { x: 9; y: 8; width: 10; height: 13; radius: 5; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75 }
-                                    Rectangle { x: 25; y: 8; width: 10; height: 13; radius: 5; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.75 }
-                                    MaterialSymbol { anchors.horizontalCenter: parent.horizontalCenter; y: 24; text: "arrow_downward"; iconSize: 12; color: root.naturalScrollTP ? Appearance.colors.colPrimary : Appearance.colors.colSubtext; opacity: 0.8 }
-                                }
-                            }
-                        }
-                        CardCaption { selected: root.naturalScrollTP; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
-                    }
+                ScrollCard {
+                    selected: root.naturalScrollTP
+                    natural: true
+                    touchpad: true
+                    onClicked: { root.naturalScrollTP = true; root.applyTouchpadOption("natural_scroll", true) }
+                    CardCaption { selected: root.naturalScrollTP; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
                 }
             }
         }

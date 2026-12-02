@@ -1,28 +1,32 @@
-# Reads or sets one key in the touchpad table of custom/env.lua, where
-# Settings > Mouse keeps the input settings it owns:
+# Reads or sets keys in custom/env.lua's input table and the touchpad table
+# inside it, where Settings > Mouse keeps the input settings it owns:
 #
-#   touchpad_option.py <env.lua> <key>                       prints its value
-#   touchpad_option.py <env.lua> <key> <true|false|number>  sets it
+#   touchpad_option.py get <env.lua> <table>.<key>...       prints <table>.<key>, a tab and the value, for each key set
+#   touchpad_option.py set <env.lua> <table>.<key> <value>  sets one
 #
-# Both look in the same place, so the page never shows one value while
-# Hyprland reads another: the first "touchpad = {" that ends its line, and a
-# key at that table's own level wherever it sits on its line, the closing
-# brace's line included. Of a key given twice, the last is the one Lua keeps,
-# so that is the one read and rewritten.
+# <table> is input or touchpad. Both look in the same place, so the page never
+# shows one value while Hyprland reads another: the first "<table> = {" that
+# ends its line, and a key at that table's own level wherever it sits on its
+# line, the closing brace's line included. Of a key given twice, the last is
+# the one Lua keeps, so that is the one read and rewritten.
 #
 # A key the table does not have yet gets a line of its own, because a file
 # from before a setting existed has no line for it; a file without the table
-# gets one of its own at the end. Values are limited to Lua booleans and
-# numbers so nothing written can break out of the table.
-import os
+# gets one of its own at the end. Values are limited to Lua booleans, numbers
+# and quoted lowercase words so nothing written can break out of the table.
 import re
 import sys
 
 from managed_block import rewrite
 
-OPENER = re.compile(r'^\s*touchpad\s*=\s*\{\s*(--.*)?$')
-VALUE = re.compile(r'^(true|false|-?\d+(\.\d+)?)$')
-KEY = re.compile(r'^[a-z_]+$')
+# What a file without the table gets appended, with the key's line in it.
+TEMPLATES = {
+    'input': '\nhl.config({\n    input = {\n        %s = %s,\n    },\n})\n',
+    'touchpad': ('\nhl.config({\n    input = {\n        touchpad = {\n'
+                 '            %s = %s,\n        },\n    },\n})\n'),
+}
+NAME = re.compile(r'^(input|touchpad)\.([a-z_]+)$')
+VALUE = re.compile(r'^(true|false|-?\d+(\.\d+)?|"[a-z]+")$')
 
 
 def code_part(line):
@@ -32,8 +36,9 @@ def code_part(line):
 # The opener's line, the closing line, the last line before it that holds an
 # entry, and the key's last assignment as (line, value match). Each is None
 # when not found.
-def scan(lines, key):
-    start = next((i for i, line in enumerate(lines) if OPENER.match(line)), None)
+def scan(lines, table, key):
+    opener = re.compile(r'^\s*' + table + r'\s*=\s*\{\s*(--.*)?$')
+    start = next((i for i, line in enumerate(lines) if opener.match(line)), None)
     if start is None:
         return None, None, None, None
     assignment = re.compile(r'(?<![\w.])' + re.escape(key) + r'\s*=\s*([^\s,;{}]+)')
@@ -54,19 +59,18 @@ def scan(lines, key):
     return start, None, last_entry, found
 
 
-def get_key(text, key):
-    found = scan(text.split('\n'), key)[3]
+def get_key(lines, table, key):
+    found = scan(lines, table, key)[3]
     return found[1].group(1) if found else None
 
 
-def set_key(text, key, value):
+def set_key(text, table, key, value):
     lines = text.split('\n')
-    start, close, last_entry, found = scan(lines, key)
+    start, close, last_entry, found = scan(lines, table, key)
     if start is None:
         if text and not text.endswith('\n'):
             text += '\n'
-        return text + ('\nhl.config({\n    input = {\n        touchpad = {\n'
-                       '            %s = %s,\n        },\n    },\n})\n' % (key, value))
+        return text + TEMPLATES[table] % (key, value)
     if found is not None:
         i, match = found
         lines[i] = lines[i][:match.start(1)] + value + lines[i][match.end(1):]
@@ -87,23 +91,32 @@ def set_key(text, key, value):
 
 
 def main(argv):
-    if len(argv) not in (3, 4) or not KEY.match(argv[2]) or (len(argv) == 4 and not VALUE.match(argv[3])):
-        sys.stderr.write('usage: touchpad_option.py <env.lua> <key> [true|false|number]\n')
+    args = argv[1:]
+    if len(args) >= 3 and args[0] == 'get':
+        names = [NAME.match(arg) for arg in args[2:]]
+    elif len(args) == 4 and args[0] == 'set' and VALUE.match(args[3]):
+        names = [NAME.match(args[2])]
+    else:
+        names = [None]
+    if not all(names):
+        sys.stderr.write('usage: touchpad_option.py get <env.lua> <table>.<key>...\n'
+                         '       touchpad_option.py set <env.lua> <table>.<key> <true|false|number|"word">\n')
         return 2
-    path, key = argv[1], argv[2]
+    path = args[1]
+    if args[0] == 'set':
+        table, key = names[0].groups()
+        # Read under the lock: another writer may be changing the file.
+        rewrite(path, lambda current: set_key(current, table, key, args[3]))
+        return 0
     try:
         with open(path) as handle:
-            text = handle.read()
+            lines = handle.read().split('\n')
     except FileNotFoundError:
-        text = ''
-    if len(argv) == 3:
-        value = get_key(text, key)
+        lines = []
+    for name in names:
+        value = get_key(lines, *name.groups())
         if value is not None:
-            print(value)
-        return 0
-    # Read again under the lock: another writer may have changed the file
-    # since the read above.
-    rewrite(path, lambda current: set_key(current, key, argv[3]))
+            print('%s\t%s' % (name[0], value))
     return 0
 
 
