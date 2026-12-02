@@ -20,7 +20,6 @@ ContentSection {
     readonly property string captureSubmapName: "qs_keybind_capture"
     readonly property string editorScript: Quickshell.shellPath("scripts/hyprland/edit_keybinds.py")
 
-    property bool showHidden: true
     property string searchTerm: ""
 
     Dispatchers {
@@ -151,7 +150,6 @@ ContentSection {
     }
 
     function _filterBind(b) {
-        if (!root.showHidden && b.isHidden) return false
         if (b.submap && b.submap !== "global") return false
         const term = root.searchTerm.toLowerCase()
         if (!term) return true
@@ -165,23 +163,13 @@ ContentSection {
         return shortcut.indexOf(term) >= 0 || name.indexOf(term) >= 0 || cat.indexOf(term) >= 0
     }
 
+    // Hidden binds collect into one group at the bottom instead of their
+    // categories, which keeps the main view tidy.
     function _binsByCategory() {
-        // Only non-hidden binds go into per-dispatcher categories.
-        // Hidden binds collect into _hiddenBinds and render as a single
-        // group at the bottom — keeps the main view tidy when there are
-        // many [hidden]-tagged defaults.
         const result = {}
         for (const cat of dispatchers.categories) result[cat.id] = []
-        const owned = (merged.owned || []).filter(_filterBind)
-        const locked = (merged.locked || []).filter(_filterBind)
-        for (const b of owned) {
-            if (b.isHidden) continue
-            const cid = dispatchers.categorizeBind(b.bindType || "", b.dispatcher || "")
-            if (!result[cid]) result[cid] = []
-            result[cid].push(b)
-        }
-        for (const b of locked) {
-            if (b.isHidden) continue
+        for (const b of (merged.owned || []).concat(merged.locked || [])) {
+            if (b.isHidden || !_filterBind(b)) continue
             const cid = dispatchers.categorizeBind(b.bindType || "", b.dispatcher || "")
             if (!result[cid]) result[cid] = []
             result[cid].push(b)
@@ -190,7 +178,6 @@ ContentSection {
     }
 
     function _collectHidden() {
-        if (!showHidden) return []
         const all = (merged.owned || []).concat(merged.locked || [])
         return all.filter(b => b && b.isHidden && _filterBind(b))
     }
@@ -203,7 +190,6 @@ ContentSection {
     }
 
     onMergedChanged:    _recomputeCategoryMap()
-    onShowHiddenChanged: _recomputeCategoryMap()
     onSearchTermChanged: _recomputeCategoryMap()
 
     function _totalVisible() {
@@ -214,48 +200,19 @@ ContentSection {
     }
 
     // ── Edit dialog state ─────────────────────────────────────────────────
-    property var _editingOldBind: null
-    property var _overridingLockedBind: null
+    // The bind being edited or overridden; null while adding.
+    property var _dialogBind: null
 
-    function openAdd() {
-        editDialog.mode = "add"
-        editDialog.initialBindType = "bind"
-        editDialog.initialMods = []
-        editDialog.initialKey = ""
-        editDialog.initialDispatcher = "exec"
-        editDialog.initialArgs = ""
-        editDialog.initialCategoryId = "apps"
+    function _openDialog(mode, bind) {
+        editDialog.mode = mode
+        editDialog.initialBindType = bind ? (bind.bindType || "bind") : "bind"
+        editDialog.initialMods = bind ? (bind.mods || []) : []
+        editDialog.initialKey = bind ? (bind.key || "") : ""
+        editDialog.initialDispatcher = bind ? (bind.dispatcher || "") : "exec"
+        editDialog.initialArgs = bind ? (bind.args || "") : ""
+        editDialog.initialCategoryId = bind ? dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "") : "apps"
         editDialog.allBinds = (merged.owned || []).concat(merged.locked || [])
-        _editingOldBind = null
-        _overridingLockedBind = null
-        editDialog.show = true
-    }
-
-    function openEdit(bind) {
-        editDialog.mode = "edit"
-        editDialog.initialBindType = bind.bindType || "bind"
-        editDialog.initialMods = bind.mods || []
-        editDialog.initialKey = bind.key || ""
-        editDialog.initialDispatcher = bind.dispatcher || ""
-        editDialog.initialArgs = bind.args || ""
-        editDialog.initialCategoryId = dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "")
-        editDialog.allBinds = (merged.owned || []).concat(merged.locked || [])
-        _editingOldBind = bind
-        _overridingLockedBind = null
-        editDialog.show = true
-    }
-
-    function openOverride(bind) {
-        editDialog.mode = "override"
-        editDialog.initialBindType = bind.bindType || "bind"
-        editDialog.initialMods = bind.mods || []
-        editDialog.initialKey = bind.key || ""
-        editDialog.initialDispatcher = bind.dispatcher || ""
-        editDialog.initialArgs = bind.args || ""
-        editDialog.initialCategoryId = dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "")
-        editDialog.allBinds = (merged.owned || []).concat(merged.locked || [])
-        _editingOldBind = null
-        _overridingLockedBind = bind
+        _dialogBind = bind
         editDialog.show = true
     }
 
@@ -294,7 +251,7 @@ ContentSection {
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
                         }
-                        onClicked: root.openAdd()
+                        onClicked: root._openDialog("add", null)
                     }
                 }
 
@@ -328,11 +285,8 @@ ContentSection {
                             required property int index
                             Layout.fillWidth: true
                             bind: modelData
-                            categoryIcon: root._bindsByCat[modelData.dispatcherCategory] !== undefined
-                                ? root._bindsByCat[modelData.dispatcherCategory].icon
-                                : ""
-                            onEditRequested: root.openEdit(modelData)
-                            onOverrideRequested: root.openOverride(modelData)
+                            onEditRequested: root._openDialog("edit", modelData)
+                            onOverrideRequested: root._openDialog("override", modelData)
                             onDeleteRequested: root.actionDelete(modelData)
                         }
                     }
@@ -364,8 +318,8 @@ ContentSection {
                         required property int index
                         Layout.fillWidth: true
                         bind: modelData
-                        onEditRequested: root.openEdit(modelData)
-                        onOverrideRequested: root.openOverride(modelData)
+                        onEditRequested: root._openDialog("edit", modelData)
+                        onOverrideRequested: root._openDialog("override", modelData)
                         onDeleteRequested: root.actionDelete(modelData)
                     }
                 }
@@ -399,7 +353,6 @@ ContentSection {
     component BindRow: Rectangle {
         id: bindRow
         property var bind
-        property string categoryIcon: ""
         signal editRequested()
         signal overrideRequested()
         signal deleteRequested()
@@ -557,22 +510,26 @@ ContentSection {
         z: 1000
         dispatchers: dispatchers
         onApplied: (bindType, mods, key, dispatcher, args) => {
+            const src = root._dialogBind
+            // A description names the action, so it stays only while the
+            // action does; the hidden tag is where the row lives, so it stays.
+            const sameAction = src && (src.dispatcher || "") === dispatcher && (src.args || "") === args
             const newBind = {
                 bindType: bindType,
                 mods: mods,
                 key: key,
                 dispatcher: dispatcher,
-                args: args
+                args: args,
+                comment: sameAction ? (src.comment || "") : "",
+                isHidden: src ? !!src.isHidden : false
             }
-            if (root._editingOldBind) {
-                root.actionEdit(root._editingOldBind, newBind)
-            } else if (root._overridingLockedBind) {
-                root.actionOverride(root._overridingLockedBind, newBind)
-            } else {
+            if (editDialog.mode === "edit")
+                root.actionEdit(src, newBind)
+            else if (editDialog.mode === "override")
+                root.actionOverride(src, newBind)
+            else
                 root.actionAdd(newBind)
-            }
             editDialog.show = false
         }
-        onDismissed: { /* no-op */ }
     }
 }

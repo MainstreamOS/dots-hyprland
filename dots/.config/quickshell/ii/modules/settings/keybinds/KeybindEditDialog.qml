@@ -33,7 +33,6 @@ Rectangle {
     property string initialCategoryId: ""
 
     signal applied(string bindType, var mods, string key, string dispatcher, string args)
-    signal dismissed()
 
     // Internal mutable state
     property string _bindType: "bind"
@@ -47,7 +46,6 @@ Rectangle {
     property string _args: ""
     property bool _isMouseMode: false
     property string _mouseButton: ""
-    property bool _modelReady: false
 
     // Reparent to the Window's content item so the modal scrim covers the
     // full window, not just the layout slot inside ContentPage's flickable.
@@ -80,7 +78,8 @@ Rectangle {
         _ctrlMod  = initialMods.indexOf("CTRL")  >= 0 || initialMods.indexOf("Ctrl")  >= 0
                                                        || initialMods.indexOf("CONTROL") >= 0
         _altMod   = initialMods.indexOf("ALT")   >= 0 || initialMods.indexOf("Alt")   >= 0
-        _isMouseMode = (_bindType === "bindm") || /^mouse:/.test(initialKey)
+        // A plain bind on a mouse button stays a key bind, with mouse:N as its key.
+        _isMouseMode = (_bindType === "bindm")
         if (_isMouseMode) {
             _mouseButton = initialKey
             _key = ""
@@ -90,19 +89,7 @@ Rectangle {
         }
         _dispatcher = initialDispatcher || ""
         _args = initialArgs || ""
-
-        if (initialCategoryId && initialCategoryId.length > 0) {
-            _categoryId = initialCategoryId
-        } else if (_isMouseMode) {
-            _categoryId = "mouse_button"
-        } else if (initialDispatcher && root.dispatchers) {
-            _categoryId = root.dispatchers.categorizeBind(_bindType, initialDispatcher)
-            if (_categoryId === "advanced" && _bindType.indexOf("bind") === 0)
-                _categoryId = "apps"
-        } else {
-            _categoryId = "apps"
-        }
-        _modelReady = true
+        _categoryId = initialCategoryId || "apps"
     }
 
     function _collectMods() {
@@ -119,42 +106,70 @@ Rectangle {
     }
 
     function _conflictMessage() {
-        const mods = _collectMods()
         const key = _effectiveKey()
-        if (!key) return ""
-        const probe = root.dispatchers ? root.dispatchers.combo(mods, key) : null
-        if (!probe) return ""
-        for (let i = 0; i < allBinds.length; i++) {
-            const b = allBinds[i]
-            const c = root.dispatchers.combo(b.mods || [], b.key || "")
-            if (c === probe) {
-                if (root.mode === "edit"
-                        && (b.mods || []).join("+") === root.initialMods.join("+")
-                        && b.key === root.initialKey)
-                    continue
-                if (root.mode === "override" && !b.isOwned) continue
-                return Translation.tr("Conflicts with %1: %2")
-                    .arg(root.dispatchers.formatShortcut(b.mods || [], b.key || ""))
-                    .arg(root.dispatchers.formatBindAction(b.bindType || "bind", b.dispatcher || "", b.args || ""))
+        if (!key || !root.dispatchers) return ""
+        const probe = HyprlandKeybindsRaw._comboKey(_collectMods(), key)
+        // The bind being edited is no conflict, and neither is anything on an
+        // overridden combo: its unbind takes every bind there away.
+        const own = root.mode === "add" ? "" : HyprlandKeybindsRaw._comboKey(root.initialMods, root.initialKey)
+        if (probe === own) return ""
+        const b = allBinds.find(b => (!b.submap || b.submap === "global")
+            && HyprlandKeybindsRaw._comboKey(b.mods, b.key) === probe)
+        if (!b) return ""
+        return Translation.tr("Conflicts with %1: %2")
+            .arg(root.dispatchers.formatShortcut(b.mods || [], b.key || ""))
+            .arg(root.dispatchers.formatBindAction(b.bindType || "bind", b.dispatcher || "", b.args || ""))
+    }
+
+    // Lua the parser couldn't name arrives as its source text.
+    function _isRawAction(d) {
+        return !/^[a-z][a-z-]*$/.test(d)
+    }
+
+    // A bind spread over several lines reaches the editor as a cut-off
+    // fragment, which can't be written back.
+    function _isWholeExpression(s) {
+        let depth = 0, quote = ""
+        for (let i = 0; i < s.length; i++) {
+            const c = s[i]
+            if (quote) {
+                if (c === "\\") i++
+                else if (c === quote) quote = ""
+            } else if (c === '"' || c === "'") {
+                quote = c
+            } else if ("({[".indexOf(c) >= 0) {
+                depth++
+            } else if (")}]".indexOf(c) >= 0 && --depth < 0) {
+                return false
             }
         }
-        return ""
+        return depth === 0 && !quote
+    }
+
+    // Keysym names, code:N, mouse:N and switch names: what Hyprland can bind.
+    function _keyIsValid(k) {
+        return /^[A-Za-z0-9_]+$/.test(k) || /^(code|mouse):[0-9]+$/.test(k) || /^switch:[^"\\]+$/.test(k)
     }
 
     function _canApply() {
-        if (!_effectiveKey()) return false
-        if (!_dispatcher) return false
+        if (!root.dispatchers || !_keyIsValid(_effectiveKey()) || !_dispatcher) return false
+        if (_isRawAction(_dispatcher)) {
+            // Raw Lua only survives a rewrite in the file it came from; a
+            // default's can lean on locals the custom file doesn't have.
+            return root.mode === "edit" && _isWholeExpression(_dispatcher)
+        }
+        if (_isMouseMode) return !!root.dispatchers.bindmDispatchers[_dispatcher]
+        const info = root.dispatchers.dispatcherInfo(_dispatcher)
+        if (info && info.enabled === false) return false
         const argType = _argType()
-        if (argType === "command" && (!_args || _args.length === 0)) return false
+        if ((argType === "command" || argType === "direction" || argType === "workspace") && !_args.trim()) return false
+        if (info && info.argPattern && !new RegExp(info.argPattern).test(_args.trim())) return false
         return true
     }
 
     function _argType() {
-        if (_isMouseMode) {
-            // bindm only takes movewindow / resizewindow with no args
-            return "none"
-        }
-        if (!root.dispatchers) return "none"
+        // Mouse binds take no argument, and raw Lua carries its own.
+        if (_isMouseMode || !root.dispatchers || _isRawAction(_dispatcher)) return "none"
         const info = root.dispatchers.dispatcherInfo(_dispatcher)
         return info ? info.argType : "text"
     }
@@ -171,7 +186,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
-        onPressed: { root.show = false; root.dismissed() }
+        onPressed: root.show = false
         cursorShape: Qt.ArrowCursor
     }
 
@@ -312,7 +327,6 @@ Rectangle {
                             root._key = key
                         }
                     }
-                    onCancelled: { /* no-op */ }
                 }
 
                 // ── Manual modifier toggles ──────────────────────────────────
@@ -535,6 +549,7 @@ Rectangle {
                         StyledText { text: Translation.tr("Argument"); Layout.preferredWidth: 90 * Appearance.font.textGrowth; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.small }
                         MaterialTextField {
                             Layout.fillWidth: true
+                            placeholderText: root.dispatchers?.dispatcherInfo(root._dispatcher)?.argHint ?? ""
                             text: root._args
                             onTextEdited: root._args = text
                         }
@@ -609,7 +624,7 @@ Rectangle {
                                     if (modes[i].value === root._args) return i
                                 return 0
                             }
-                            onActivated: (idx) => { if (idx >= 0 && idx < modes.length) root._args = modes[idx].value }
+                            onActivated: (idx) => { if (idx >= 0 && idx < modes.length && modes[idx].enabled !== false) root._args = modes[idx].value }
                         }
                     }
                 }
@@ -749,7 +764,7 @@ Rectangle {
 
                     DialogButton {
                         buttonText: Translation.tr("Cancel")
-                        onClicked: { root.show = false; root.dismissed() }
+                        onClicked: root.show = false
                     }
                     DialogButton {
                         buttonText: root.mode === "override" ? Translation.tr("Override") : Translation.tr("Apply")

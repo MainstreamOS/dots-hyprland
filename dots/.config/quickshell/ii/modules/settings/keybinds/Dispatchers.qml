@@ -56,6 +56,9 @@ QtObject {
     //   fullscreen_mode → combo: 0/1/2
     //   group_dir      → combo: forward/back
     //   dpms           → combo: on/off/toggle
+    // argPattern checks a typed argument before it can be applied, and
+    // argHint shows its form. enabled: false dims an action Hyprland's Lua
+    // config has no form for.
 
     readonly property var categories: [
         {
@@ -76,8 +79,9 @@ QtObject {
                 { id: "forcekillactive",  label: Translation.tr("Force kill window"),    argType: "none" },
                 { id: "togglefloating",   label: Translation.tr("Toggle floating"),      argType: "none" },
                 { id: "fullscreen",       label: Translation.tr("Toggle fullscreen"),    argType: "fullscreen_mode" },
-                { id: "fullscreenstate",  label: Translation.tr("Set fullscreen state"), argType: "text" },
-                { id: "fakefullscreen",   label: Translation.tr("Toggle fake fullscreen"), argType: "none" },
+                { id: "fullscreenstate",  label: Translation.tr("Set fullscreen state"), argType: "text",
+                  argPattern: "^-?\\d+\\s+-?\\d+(\\s+(toggle|set|unset))?$", argHint: "0 3" },
+                { id: "fakefullscreen",   label: Translation.tr("Toggle fake fullscreen"), argType: "none", enabled: false },
                 { id: "pin",              label: Translation.tr("Pin window"),           argType: "none" },
                 { id: "centerwindow",     label: Translation.tr("Center window"),        argType: "none" },
                 { id: "pseudo",           label: Translation.tr("Toggle pseudo-tiling"), argType: "none" },
@@ -104,7 +108,8 @@ QtObject {
                 { id: "movewindow",         label: Translation.tr("Move window"),         argType: "direction" },
                 { id: "swapwindow",         label: Translation.tr("Swap window"),         argType: "direction" },
                 { id: "movewindoworgroup",  label: Translation.tr("Move window or group"), argType: "direction" },
-                { id: "resizeactive",       label: Translation.tr("Resize window"),       argType: "text" },
+                { id: "resizeactive",       label: Translation.tr("Resize window"),       argType: "text",
+                  argPattern: "^(exact\\s+)?-?\\d+(\\.\\d+)?\\s+-?\\d+(\\.\\d+)?$", argHint: "40 -40, exact 800 600" },
                 { id: "cyclenext",          label: Translation.tr("Cycle focus next"),    argType: "none" },
                 { id: "swapnext",           label: Translation.tr("Swap with next"),      argType: "none" },
                 { id: "focuscurrentorlast", label: Translation.tr("Focus last window"),   argType: "none" },
@@ -128,9 +133,12 @@ QtObject {
                 { id: "moveoutofgroup",      label: Translation.tr("Remove from group"),     argType: "none" },
                 { id: "moveintogroup",       label: Translation.tr("Move into group"),       argType: "direction" },
                 { id: "movegroupwindow",     label: Translation.tr("Reorder in group"),      argType: "group_dir" },
-                { id: "lockgroups",          label: Translation.tr("Lock all groups"),       argType: "text" },
-                { id: "lockactivegroup",     label: Translation.tr("Lock active group"),     argType: "text" },
-                { id: "denywindowfromgroup", label: Translation.tr("Deny window from group"), argType: "text" }
+                { id: "lockgroups",          label: Translation.tr("Lock all groups"),       argType: "text",
+                  argPattern: "^(lock|unlock|toggle)?$", argHint: "lock, unlock, toggle" },
+                { id: "lockactivegroup",     label: Translation.tr("Lock active group"),     argType: "text",
+                  argPattern: "^(lock|unlock|toggle)?$", argHint: "lock, unlock, toggle" },
+                { id: "denywindowfromgroup", label: Translation.tr("Deny window from group"), argType: "text",
+                  argPattern: "^(on|off|toggle)?$", argHint: "on, off, toggle" }
             ]
         },
         {
@@ -138,10 +146,14 @@ QtObject {
             label: Translation.tr("Monitor Control"),
             icon: "monitor",
             dispatchers: [
-                { id: "focusmonitor",                  label: Translation.tr("Focus monitor"),            argType: "text" },
-                { id: "movecurrentworkspacetomonitor", label: Translation.tr("Move workspace to monitor"), argType: "text" },
-                { id: "moveworkspacetomonitor",        label: Translation.tr("Move specific workspace to monitor"), argType: "text" },
-                { id: "swapactiveworkspaces",          label: Translation.tr("Swap workspaces between monitors"), argType: "text" },
+                { id: "focusmonitor",                  label: Translation.tr("Focus monitor"),            argType: "text",
+                  argPattern: "^\\S+$", argHint: "DP-1" },
+                { id: "movecurrentworkspacetomonitor", label: Translation.tr("Move workspace to monitor"), argType: "text",
+                  argPattern: "^\\S+$", argHint: "DP-1" },
+                { id: "moveworkspacetomonitor",        label: Translation.tr("Move specific workspace to monitor"), argType: "text",
+                  argPattern: "^\\S+\\s+\\S+$", argHint: "3 DP-1" },
+                { id: "swapactiveworkspaces",          label: Translation.tr("Swap workspaces between monitors"), argType: "text",
+                  argPattern: "^\\S+\\s+\\S+$", argHint: "DP-1 HDMI-A-1" },
                 { id: "focusworkspaceoncurrentmonitor", label: Translation.tr("Focus workspace on current monitor"), argType: "workspace" },
                 { id: "dpms",                          label: Translation.tr("Screen on/off"),            argType: "dpms" }
             ]
@@ -186,7 +198,8 @@ QtObject {
     readonly property var fullscreenModes: [
         { value: "0", label: Translation.tr("Fullscreen") },
         { value: "1", label: Translation.tr("Maximize") },
-        { value: "2", label: Translation.tr("Fullscreen (no gaps)") }
+        // Hyprland's Lua dispatcher only has fullscreen and maximized.
+        { value: "2", label: Translation.tr("Fullscreen (no gaps)"), enabled: false }
     ]
 
     readonly property var directionChoices: [
@@ -377,11 +390,5 @@ QtObject {
         if (filtered.length === 0)
             return key || "";
         return filtered.join(" + ") + (key ? " + " + key : "");
-    }
-
-    function combo(mods, key) {
-        // Normalized combo string for conflict detection.
-        const sorted = mods.slice().map(m => m.toLowerCase()).sort();
-        return sorted.join("+") + "|" + (key || "").toLowerCase();
     }
 }
