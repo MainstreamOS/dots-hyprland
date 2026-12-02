@@ -102,24 +102,15 @@ ContentPage {
         isRunning = true;
     }
 
-    function startRepair() {
-        if (isRunning) return;
-        outputText = "";
-        keyringMode = false;
-        repairProc.command = ["pkexec", "/usr/bin/mainstream-repair"];
-        repairProc.running = true;
-        isRunning = true;
-    }
-
     // Selects the completion wording; a keyring repair fixes pacman, not the
     // running shell, so telling the user to restart Hyprland would misdirect.
     property bool keyringMode: false
 
-    function startKeyringRepair() {
+    function startRepair(helper, keyring) {
         if (isRunning) return;
-        outputText = "";
-        keyringMode = true;
-        repairProc.command = ["pkexec", "/usr/local/bin/mainstream-keyring-repair"];
+        outputBox.clear();
+        keyringMode = keyring;
+        repairProc.command = ["pkexec", helper];
         repairProc.running = true;
         isRunning = true;
     }
@@ -142,6 +133,8 @@ ContentPage {
                 root.outputText += "\n\n" + Translation.tr("Package keys repaired. Updates work again.");
             } else if (exitCode === 0) {
                 root.outputText += "\n\n" + Translation.tr("Repair complete. Restart Hyprland for rebuilt components to load.");
+            } else if (exitCode === 3 && !root.keyringMode) {
+                root.outputText += "\n\n" + Translation.tr("An update or another repair is already running, so this repair didn't start.");
             } else if (exitCode === 126 || exitCode === 127) {
                 root.outputText += "\n\n" + Translation.tr("Repair was cancelled or not authorized.");
             } else {
@@ -272,13 +265,17 @@ ContentPage {
                 materialIcon: "build"
                 mainText: Translation.tr("Repair Install")
                 enabled: !root.isRunning
-                onClicked: root.startRepair()
+                onClicked: root.startRepair("/usr/bin/mainstream-repair", false)
             },
             RippleButtonWithIcon {
                 materialIcon: "key"
                 mainText: Translation.tr("Repair Package Keys")
-                enabled: !root.isRunning
-                onClicked: root.startKeyringRepair()
+                enabled: !root.isRunning && root.keyRepairPresent
+                onClicked: root.startRepair("/usr/local/bin/mainstream-keyring-repair", true)
+                StyledToolTip {
+                    extraVisibleCondition: !root.keyRepairPresent
+                    text: Translation.tr("Your PC doesn't have the key repair tool yet. Run an update once, then try again.")
+                }
             },
             RippleButtonWithIcon {
                 materialIcon: "content_copy"

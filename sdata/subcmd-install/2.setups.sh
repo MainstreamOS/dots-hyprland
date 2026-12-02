@@ -1110,6 +1110,29 @@ function setup_updatems_system(){
       /usr/local/bin/updatems-system
 }
 
+function setup_pacman_keyring(){
+  # The keyring check and Settings > Recovery's key repair, placed as the ISO
+  # and updatems-system place them, so a script install has them before its first update.
+  if [[ "$OS_GROUP_ID" != "arch" ]]; then
+    echo -e "${STY_YELLOW}[$0]: pacman keyring setup is currently Arch-only. Skipping.${STY_RST}"
+    return 0
+  fi
+  x sudo install -Dm755 "${REPO_ROOT}/sdata/keyring/mainstream-keyring-init" \
+      /usr/local/bin/mainstream-keyring-init
+  x sudo install -Dm755 "${REPO_ROOT}/sdata/keyring/mainstream-keyring-repair" \
+      /usr/local/bin/mainstream-keyring-repair
+  x sudo install -Dm644 "${REPO_ROOT}/sdata/keyring/pacman-keyring-init.service" \
+      /etc/systemd/system/pacman-keyring-init.service
+  x sudo install -Dm644 "${REPO_ROOT}/sdata/keyring/pacman-keyring-init.timer" \
+      /etc/systemd/system/pacman-keyring-init.timer
+  if [[ ${MS_INSTALL_OFFLINE:-0} == 1 ]]; then
+    x sudo systemctl enable pacman-keyring-init.timer
+  else
+    try sudo systemctl daemon-reload
+    x sudo systemctl enable --now pacman-keyring-init.timer
+  fi
+}
+
 function setup_pacman_nopasswd(){
   # Grant NOPASSWD for pacman so makepkg and the package installs can run
   # (e.g. limine-snapper-sync) without prompting mid-install.
@@ -1431,6 +1454,9 @@ v setup_updatems
 # Install the updatems-system root-context companion (section 5b).
 showfun setup_updatems_system
 v setup_updatems_system
+
+showfun setup_pacman_keyring
+v setup_pacman_keyring
 
 showfun setup_limine_snapper
 v setup_limine_snapper

@@ -17,6 +17,16 @@ fi
 ORIG_HOME=$(getent passwd "$ORIG_USER" | cut -d: -f6)
 [[ -n "$ORIG_HOME" && -d "$ORIG_HOME" ]] || { echo "mainstream-repair: cannot resolve home for $ORIG_USER" >&2; exit 1; }
 
+# The update helper's lock, taken before the sudoers rule below: a second run
+# would remove the first's, and both would reset the same clone and run pacman.
+exec 9>/run/lock/mainstream-update.lock
+if ! flock -n 9; then
+    echo ">>> An update or another repair is running. Let it finish, then try again." >&2
+    exit 3
+fi
+# Held by this shell alone, so a child that outlives it can't keep later updates out.
+{ enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec 9; } 2>/dev/null
+
 CLONE_DIR="${MAINSTREAM_DOTFILES_DIR:-$ORIG_HOME/.cache/dots-hyprland}"
 TAG_REGEX='^[0-9]{1,2}\.[0-9]+\.[0-9]+$'
 REPO_URL="${MAINSTREAM_DOTFILES_REPO:-https://github.com/MainstreamOS/dots-hyprland.git}"
