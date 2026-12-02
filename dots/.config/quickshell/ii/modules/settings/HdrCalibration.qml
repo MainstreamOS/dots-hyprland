@@ -106,7 +106,7 @@ Window {
             patternType: "blackFloor",
             title:       Translation.tr("Black Floor"),
             setting:     "min_luminance",
-            hint:        Translation.tr("The absolute minimum brightness your panel can produce. OLED and QD-OLED panels can reach true 0; LCD panels typically fall between 0.02 and 0.1 nits.\n\nIncrease until the second-lightest shadow bar is just barely visible. Leave at 0 for OLED/QD-OLED."),
+            hint:        Translation.tr("The darkest level your panel can show. OLED and QD-OLED panels reach a true 0, while LCD panels usually sit between 0.02 and 0.1 nits.\n\nSet this to your panel's black level from its spec sheet or a review. Leave it at 0 for OLED or QD-OLED."),
             propName:    "valMinLuminance",
             minVal: 0, maxVal: 0.5, sliderStep: 0.001, decimals: 3, unit: " nits",
             recMin: 0, recMax: 0.1,
@@ -448,7 +448,8 @@ Window {
                             visible: root.previousValues !== null
                             Layout.fillWidth: true
                             Layout.bottomMargin: 4
-                            anchors { leftMargin: 12; rightMargin: 12 }
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
                             Text { text: Translation.tr("setting"); color: "#333333"; font.pixelSize: 11; font.family: "monospace"; Layout.fillWidth: true }
                             Text { text: Translation.tr("previous"); color: "#333333"; font.pixelSize: 11; font.family: "monospace"; horizontalAlignment: Text.AlignRight; Layout.minimumWidth: 80 }
                             Text { text: "→"; color: "#222222"; font.pixelSize: 11; Layout.minimumWidth: 20; horizontalAlignment: Text.AlignHCenter }
@@ -543,19 +544,7 @@ Window {
                     anchors.fill: parent
                     visible: root.step && root.step.stepType === "slider"
 
-                    property real liveValue: {
-                        if (!root.step) return 0;
-                        switch (root.step.propName) {
-                            case "valMaxLuminance":    return root.valMaxLuminance;
-                            case "valMaxAvgLuminance": return root.valMaxAvgLuminance;
-                            case "valMinLuminance":    return root.valMinLuminance;
-                            case "valSdrMaxLuminance": return root.valSdrMaxLuminance;
-                            case "valSdrMinLuminance": return root.valSdrMinLuminance;
-                            case "valSdrBrightness":   return root.valSdrBrightness;
-                            case "valSdrSaturation":   return root.valSdrSaturation;
-                            default: return 0;
-                        }
-                    }
+                    property real liveValue: root.currentValue()
 
                     property string patternType: root.step && root.step.patternType ? root.step.patternType : ""
 
@@ -662,11 +651,6 @@ Window {
                             ctx.fillStyle = "rgb(" + c + "," + c + "," + c + ")";
                             ctx.fillRect(startX + i * (bw + gap), startY, bw, bh);
 
-                            // Highlight the bar closest to the current min_luminance
-                            if (Math.abs(lum - nits) === levels.reduce((prev, cur) =>
-                                    Math.abs(cur - nits) < Math.abs(prev - nits) ? cur : prev, Infinity) - 0) {
-                                // simple closest: skip complex reduce, just mark i===0 special
-                            }
                             ctx.fillStyle = "#2a2a2a";
                             ctx.font = "10px monospace";
                             ctx.textAlign = "center";
@@ -689,7 +673,7 @@ Window {
                         ctx.fillStyle = "#333333";
                         ctx.font = "12px monospace";
                         ctx.textAlign = "center";
-                        ctx.fillText(Translation.tr("Black floor  ·  %1 nits — raise until lightest shadow bar becomes just visible").arg(nits.toFixed(3)), w / 2, startY - 22);
+                        ctx.fillText(Translation.tr("Black floor  ·  %1 nits").arg(nits.toFixed(3)), w / 2, startY - 22);
                     }
 
                     // ── Pattern: white reference — SDR paper white ─────────
@@ -699,14 +683,12 @@ Window {
                         let bx = (w - bw) / 2;
                         let by = (h - bh) / 2 - 10;
 
-                        // Reference at 203 nits = "broadcast white"
-                        let refNits = 203;
                         let scaledBrightness = Math.min(1, nits / 400);
                         let c = Math.round(200 + scaledBrightness * 55);
                         ctx.fillStyle = "rgb(" + c + "," + c + "," + c + ")";
                         ctx.fillRect(bx, by, bw, bh);
 
-                        ctx.fillStyle = c > 180 ? "#000000" : "#aaaaaa";
+                        ctx.fillStyle = "#000000";
                         ctx.font = "bold 14px sans-serif";
                         ctx.textAlign = "center";
                         ctx.textBaseline = "middle";
@@ -925,22 +907,12 @@ Window {
                             }
                         }
 
-                        // Numeric readout — reactive binding reads each val* directly
+                        // Numeric readout; the binding tracks the val* that currentValue() reads
                         Text {
                             text: {
                                 if (!root.step || root.step.stepType !== "slider") return "";
                                 let dec = root.step.decimals !== undefined ? root.step.decimals : 0;
-                                let unit = root.step.unit ?? "";
-                                switch (root.step.propName) {
-                                    case "valMaxLuminance":    return root.valMaxLuminance.toFixed(dec)    + unit;
-                                    case "valMaxAvgLuminance": return root.valMaxAvgLuminance.toFixed(dec) + unit;
-                                    case "valMinLuminance":    return root.valMinLuminance.toFixed(dec)    + unit;
-                                    case "valSdrMaxLuminance": return root.valSdrMaxLuminance.toFixed(dec) + unit;
-                                    case "valSdrMinLuminance": return root.valSdrMinLuminance.toFixed(dec) + unit;
-                                    case "valSdrBrightness":   return root.valSdrBrightness.toFixed(dec)   + unit;
-                                    case "valSdrSaturation":   return root.valSdrSaturation.toFixed(dec)   + unit;
-                                    default: return "";
-                                }
+                                return root.currentValue().toFixed(dec) + (root.step.unit ?? "");
                             }
                             color: "#ffffff"
                             font.pixelSize: 15
