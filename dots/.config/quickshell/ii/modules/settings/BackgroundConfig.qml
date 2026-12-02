@@ -269,7 +269,9 @@ ContentPage {
 
         ConfigSwitch {
             buttonIcon: "layers"
-            visible: Config.options.background.widgets.clock.enable && !Config.options.background.widgets.clock.showOnlyWhenLocked
+            visible: Config.options.background.widgets.clock.enable
+            enabled: !Config.options.background.widgets.clock.showOnlyWhenLocked
+                && !Wallpapers.isVideoFile(Config.options.background.wallpaperPath)
             text: Translation.tr("Depth effect")
             tooltipText: Translation.tr("Lets what is in front in your wallpaper pass in front of the clock. The first time downloads about 75 MB. Not available with video wallpapers.")
             checked: Config.options.background.widgets.clock.depthEffect
