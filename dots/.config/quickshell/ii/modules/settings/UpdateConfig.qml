@@ -88,6 +88,20 @@ ContentPage {
     // Mainstream ships no AUR helper, so the AUR switch only shows when yay or paru is installed.
     property bool aurHelperPresent: false
 
+    // sudo names a refused account only in the session's language; Mainstream's administrators are the wheel group.
+    property bool isAdmin: true
+    Process {
+        running: true
+        command: ["id", "-nG"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const groups = this.text.trim();
+                if (groups.length > 0)
+                    root.isAdmin = groups.split(/\s+/).indexOf("wheel") !== -1;
+            }
+        }
+    }
+
     readonly property bool flagSkipSystem: Config.options.updates.advanced.skipSystem
     readonly property bool flagSkipAur: Config.options.updates.advanced.skipAur
     readonly property bool flagSkipFlatpak: Config.options.updates.advanced.skipFlatpak
@@ -232,32 +246,27 @@ ContentPage {
         outputBox.flush();
         // So the auto-scroll lands on the summary, not the log's trailing blank lines.
         root.outputText = root.outputText.replace(/\s+$/, "");
-        // Whatever the run did, it may have finished what an earlier one left.
+        // Whatever the run did, it may have finished what an earlier one left,
+        // and an earlier run's pending reboot stands.
         leftoverCheck.running = true;
+        rebootMarkCheck.running = true;
         if (exitCode === 106)
             root.bootBroken = true;
-        if (root.userStopped || exitCode === 143 || exitCode === 130) {
-            root.outputText += "\n\n" + Translation.tr("Update stopped by user.");
+        const stopped = root.userStopped || exitCode === 143 || exitCode === 130;
+        if (stopped || exitCode < 0) {
+            root.outputText += "\n\n" + (stopped ? Translation.tr("Update stopped by user.")
+                : Translation.tr("The update did not finish. The record above stops where it stopped."));
             if (root.bootBroken)
                 root.outputText += "\n" + root.bootBrokenText();
             if (root.rebootRequired)
                 root.outputText += "\n" + Translation.tr("Parts of the running desktop were already replaced. Reboot, then run the update again to finish it; until then some controls may not work.");
-            return;
-        }
-        if (exitCode < 0) {
-            root.outputText += "\n\n" + Translation.tr("The update did not finish. The record above stops where it stopped.");
-            if (root.bootBroken)
-                root.outputText += "\n" + root.bootBrokenText();
-            if (root.rebootRequired)
-                root.outputText += "\n" + Translation.tr("Parts of the running desktop were already replaced. Reboot, then run the update again to finish it; until then some controls may not work.");
-            rebootMarkCheck.running = true;
             return;
         }
         // sudo refuses a standard account even with the right password, so it
         // must not be told the password was wrong.
         const sudoNotAllowed = root.outputText.indexOf("is not in the sudoers file") !== -1
             || root.outputText.indexOf("is not allowed to run sudo") !== -1;
-        if (exitCode === 1 && !root.helperStarted && sudoNotAllowed) {
+        if (exitCode === 1 && !root.helperStarted && (sudoNotAllowed || !root.isAdmin)) {
             root.outputText += "\n\n" + Translation.tr("This account cannot install updates. An administrator can run the update, or make this account an administrator in Settings > Accounts.");
             return;
         }
@@ -286,6 +295,9 @@ ContentPage {
             root.outputText += "\n\n" + Translation.tr("Update finished, but the system part of the Mainstream update did not finish. See the System bits line in the summary above.");
         } else if (exitCode === 105) {
             root.outputText += "\n\n" + Translation.tr("System packages were held back: the EFI partition, which holds the boot menu, is too full to rebuild the boot image safely. No system package was changed. Free some space on the EFI partition, then run the update again.");
+        } else if (exitCode === 107) {
+            // Refused before any package step; the boot menu may still have been repaired.
+            root.outputText += "\n\n" + Translation.tr("No packages were updated. The new Hyprland needs its Lua configuration in place first, and the message above says how.");
         } else if (exitCode === 0 || exitCode === 100 || exitCode === 106) {
             // 106 set bootBroken above, so its message below stands in for this one.
             if (!root.bootBroken)
@@ -306,7 +318,6 @@ ContentPage {
                 rebootMarkProc.running = true;
             seenProc.running = true;
         }
-        rebootMarkCheck.running = true;
     }
 
     // "<0|1> [package ...]" from the check script or a marker line; only yes or no is used.
@@ -338,7 +349,7 @@ ContentPage {
         running: false
         command: ["bash", root.rebootCheck, "predict"]
         stdout: StdioCollector {
-            onStreamFinished: root.readRebootAnswer(this.text.replace(/\n/g, " "), "predict")
+            onStreamFinished: root.readRebootAnswer(this.text, "predict")
         }
     }
 
