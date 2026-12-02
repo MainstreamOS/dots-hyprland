@@ -32,7 +32,7 @@ ContentPage {
         // A click breaks the binding, so a refused or canceled prompt would
         // otherwise leave the switch showing a change that never happened.
         function onRefreshed() {
-            mainSwitch.checked = FileSharing.isOn;
+            mainSwitch.checked = root.canManage && FileSharing.isOn;
         }
         function onPasswordSuggested(suggestion) {
             newPasswordField.text = suggestion;
@@ -292,7 +292,6 @@ ContentPage {
 
         ConfigSwitch {
             id: mainSwitch
-            visible: !FileSharing.loaded || root.canManage
             buttonIcon: "folder_shared"
             text: Translation.tr("Share folders with other computers")
             // True whether sharing is off, on, or on without this account.
@@ -308,7 +307,9 @@ ContentPage {
             // Held still until the first read, so a restored switch snaps into
             // place instead of sliding across every time the page opens.
             animateChanges: FileSharing.loaded
-            checked: FileSharing.isOn
+            // Off whenever the page can't manage sharing, so a dimmed switch
+            // never speaks for a Samba setup it doesn't run.
+            checked: root.canManage && FileSharing.isOn
             onCheckedChanged: {
                 if (!root.canManage || checked === FileSharing.isOn)
                     return;
@@ -759,7 +760,7 @@ ContentPage {
                     StyledText {
                         visible: shareRow.missing
                         Layout.fillWidth: false
-                        Layout.preferredWidth: 220
+                        Layout.preferredWidth: 220 * Appearance.font.textGrowth
                         horizontalAlignment: Text.AlignRight
                         wrapMode: Text.WordWrap
                         text: Translation.tr("Folder not found")
@@ -830,7 +831,10 @@ ContentPage {
                 buttonIcon: networkSwitch.wired ? "settings_ethernet" : "wifi"
                 text: networkSwitch.modelData.name
                 checked: networkSwitch.modelData.trusted
-                enabled: !FileSharing.busy
+                // Trusting needs an eligible network and the firewall, as
+                // FileSharing.trust checks. A trusted one stays live to undo.
+                enabled: !FileSharing.busy && (networkSwitch.modelData.trusted
+                    || (networkSwitch.modelData.eligible && FileSharing.firewall))
                 tooltipText: {
                     if ((networkSwitch.modelData.reason ?? "") !== "")
                         return FileSharing.ineligibleMessage(networkSwitch.modelData);

@@ -981,7 +981,8 @@ Singleton {
         id: pickerProc
         stdout: StdioCollector {
             onStreamFinished: {
-                const picked = this.text.trim();
+                // Only the newline zenity adds: a folder name can end in a space.
+                const picked = this.text.replace(/\n$/, "");
                 if (picked.length > 0)
                     root.add(picked, "view");
             }
