@@ -1190,15 +1190,23 @@ ContentPage {
                 currentIndex: Math.max(0, model.findIndex(p => p.value === Appearance.sizes.notificationPosition))
                 onActivated: index => {
                     Config.options.notifications.position = model[index].value;
-                    // A sample in the new spot shows where it is. Settings runs
-                    // in its own process, where the shell's notification
-                    // service would start a second server, so the sample goes
-                    // out through notify-send like any app's, and transient so
-                    // it stays out of the history.
-                    Quickshell.execDetached(["notify-send", "--transient", "-a", Translation.tr("Settings"),
-                        Translation.tr("Notifications"), model[index].displayName]);
+                    notificationSample.body = model[index].displayName;
+                    notificationSample.restart();
                 }
             }
+        }
+
+        // A sample in the new spot shows where it is, sent once the shell has
+        // reloaded the position. Settings runs in its own process, where the
+        // shell's notification service would start a second server, so the
+        // sample goes out through notify-send like any app's, and transient so
+        // it stays out of the history.
+        Timer {
+            id: notificationSample
+            property string body: ""
+            interval: 250
+            onTriggered: Quickshell.execDetached(["notify-send", "--transient", "-a", Translation.tr("Settings"),
+                Translation.tr("Notifications"), notificationSample.body])
         }
 
         // How long a popup stays up when the app sending it leaves that to
