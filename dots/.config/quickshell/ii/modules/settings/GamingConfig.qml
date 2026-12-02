@@ -193,20 +193,12 @@ ContentPage {
                 }
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: Tearing.customOverride
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Your custom/general.lua sets tearing itself, so this switch won't change it.")
             }
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: !Tearing.customOverride && Tearing.enabled && Tearing.intelScreen
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.")
             }
         }

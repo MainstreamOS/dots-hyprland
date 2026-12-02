@@ -52,15 +52,21 @@ Singleton {
         onLoadFailed: root.customOverride = false
     }
 
-    // The same test as general.lua's screenOnIntel().
+    // The same test as general.lua's screenOnIntel(), over the screens Hyprland
+    // lists, which leaves out disabled and mirrored ones.
     Process {
         id: intelCheck
         running: true
-        command: ["sh", "-c", "for s in /sys/class/drm/card*-*/status; do "
+        command: ["sh", "-c", "for n in $(hyprctl -j monitors 2>/dev/null | jq -r '.[].name' 2>/dev/null); do "
+            + "for s in /sys/class/drm/card*-\"$n\"/status; do "
             + "[ \"$(cat \"$s\" 2>/dev/null)\" = connected ] || continue; "
             + "grep -qE '^DRIVER=(i915|xe)$' \"${s%%-*}/device/uevent\" 2>/dev/null && exit 0; "
-            + "done; exit 1"]
-        onExited: code => root.intelScreen = code === 0
+            + "done; done; exit 1"]
+        // A run stopped for a newer one says nothing about the screens.
+        onExited: (code, status) => {
+            if (status === 0)
+                root.intelScreen = code === 0;
+        }
     }
 
     Connections {
@@ -70,7 +76,7 @@ Singleton {
                 flag.reload();
                 customConfig.reload();
             }
-            if (event.name === "configreloaded" || event.name.startsWith("monitoradded") || event.name.startsWith("monitorremoved")) {
+            if (event.name === "configreloaded" || event.name === "monitoradded" || event.name === "monitorremoved") {
                 intelCheck.running = false;
                 intelCheck.running = true;
             }
