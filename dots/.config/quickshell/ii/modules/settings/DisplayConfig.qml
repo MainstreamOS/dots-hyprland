@@ -3014,14 +3014,12 @@ print(json.dumps(result))
     }
 
     // ── Section divider ─────────────────────────────────────────────────────
-    // Clear separation between staged monitor geometry canvas above and instant
-    // laptop lid / power settings below.
+    // Separates the staged monitor settings above from the instant ones below.
     Rectangle {
         Layout.fillWidth: true
         Layout.topMargin: 8
         Layout.bottomMargin: 8
         implicitHeight: 1
-        visible: displayConfigPage.isLaptop
         color: Appearance.colors.colOutlineVariant
     }
 
@@ -3204,13 +3202,10 @@ print(json.dumps(result))
                 // automatic/scheduleMode/Hyprsunset state is derived FROM
                 // this, not the other way around, so the dropdown can't
                 // drift out of sync with the user's intent.
-                readonly property var modeIndex: ({
-                    "disabled": 0, "automatic": 1, "manual": 2, "enabled": 3
-                })
                 readonly property var indexMode: [
                     "disabled", "automatic", "manual", "enabled"
                 ]
-                currentIndex: modeIndex[Config.options.light.night.mode] ?? 0
+                currentIndex: Math.max(0, indexMode.indexOf(Config.options.light.night.mode))
                 onActivated: index => Hyprsunset.applyNightLightMode(indexMode[index])
             }
         }
