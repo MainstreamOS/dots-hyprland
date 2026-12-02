@@ -44,10 +44,30 @@ import os
 import re
 import sys
 
+STR = r'"((?:[^"\\]|\\.)*)"'
+NUM = r'(-?\d+(?:\.\d+)?)'
+HL_BIND_START_RE = re.compile(r'^([ \t]*)hl\.bind\(')
 HL_BIND_RE = re.compile(r'^([ \t]*)hl\.bind\(\s*"([^"]+)"\s*,\s*(.+?)\)\s*(?:--\s*(.*))?$')
-HL_UNBIND_RE = re.compile(r'^([ \t]*)hl\.unbind\(\s*"([^"]+)"\s*\)\s*(?:--\s*(.*))?$')
+HL_UNBIND_RE = re.compile(r'^([ \t]*)hl\.unbind\(\s*' + STR + r'\s*\)\s*(?:--\s*(.*))?$')
 HL_DEFINE_SUBMAP_RE = re.compile(r'^[ \t]*hl\.define_submap\(\s*"([^"]+)"\s*,')
+TRAILING_RE = re.compile(r'^\s*(?:--\s*(.*))?$')
 HIDDEN_TAG = "[hidden]"
+
+
+def lua_unescape(s: str):
+    """Undoes the writer's string escaping. None when the string holds other
+    escapes, which would not survive being written back."""
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\":
+            if i + 1 >= len(s) or s[i + 1] not in '\\"':
+                return None
+            c = s[i + 1]
+            i += 1
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def parse_lua_key(key_str: str) -> tuple[list[str], str]:
@@ -58,57 +78,99 @@ def parse_lua_key(key_str: str) -> tuple[list[str], str]:
     return parts[:-1], parts[-1]
 
 
-# Inverse of the dispatcher map in KeybindsConfig.qml's _editFile.
-# Pattern → (hyprlang dispatcher name, capture-group index for args, or None)
+def form(lua: str) -> re.Pattern:
+    """A dispatcher's Lua form as a pattern: $s is a string argument, $n a
+    number, and spacing around punctuation is free."""
+    out = []
+    for tok in re.findall(r'\$[sn]|[{}(),=]|[^\s{}(),=$]+', lua):
+        if tok == "$s":
+            out.append(STR)
+        elif tok == "$n":
+            out.append(NUM)
+        elif tok in "{}(),=":
+            out.append(r'\s*' + re.escape(tok) + r'\s*')
+        else:
+            out.append(re.escape(tok))
+    return re.compile("^" + "".join(out) + "$")
+
+
+LOCK_ACTIONS = {"toggle": "toggle", "enable": "lock", "disable": "unlock"}
+DPMS_ACTIONS = {"enable": "on", "disable": "off"}
+
+# The inverse of edit_keybinds.py's DSP_MAP: (form, dispatcher, args), where
+# args is a fixed string, a function of the captures, or None to join them.
+# More specific forms come before the ones they extend.
 INVERSE_DSP = [
-    (re.compile(r'^hl\.dsp\.exec_cmd\("(.*)"\)$', re.S),                        ("exec", 1)),
-    (re.compile(r'^hl\.dsp\.exit\(\)$'),                                          ("exit", None)),
-    (re.compile(r'^hl\.dsp\.window\.close\(\)$'),                                 ("killactive", None)),
-    (re.compile(r'^hl\.dsp\.window\.pin\(\)$'),                                   ("pin", None)),
-    (re.compile(r'^hl\.dsp\.window\.pseudo\(\)$'),                                ("pseudo", None)),
-    (re.compile(r'^hl\.dsp\.window\.center\(\)$'),                                ("centerwindow", None)),
-    (re.compile(r'^hl\.dsp\.window\.float\(\{action\s*=\s*"toggle"\}\)$'),        ("togglefloating", None)),
-    (re.compile(r'^hl\.dsp\.window\.fullscreen\(\{mode\s*=\s*"maximized"\}\)$'),  ("fullscreen", "1")),
-    (re.compile(r'^hl\.dsp\.window\.fullscreen\(\{mode\s*=\s*"fullscreen"\}\)$'), ("fullscreen", "0")),
-    (re.compile(r'^hl\.dsp\.window\.move\(\{direction\s*=\s*"(.+?)"\}\)$'),       ("movewindow", 1)),
-    (re.compile(r'^hl\.dsp\.window\.move\(\{workspace\s*=\s*"(.+?)",\s*follow\s*=\s*false\}\)$'), ("movetoworkspacesilent", 1)),
-    (re.compile(r'^hl\.dsp\.window\.move\(\{workspace\s*=\s*"(.+?)"\}\)$'),       ("movetoworkspace", 1)),
-    (re.compile(r'^hl\.dsp\.window\.resize\(\)$'),                                ("resizewindow", None)),
-    (re.compile(r'^hl\.dsp\.window\.swap\(\{direction\s*=\s*"(.+?)"\}\)$'),       ("swapwindow", 1)),
-    (re.compile(r'^hl\.dsp\.window\.bring_to_top\(\)$'),                          ("bringactivetotop", None)),
-    (re.compile(r'^hl\.dsp\.window\.alter_zorder\("(.+?)"\)$'),                   ("alterzorder", 1)),
-    (re.compile(r'^hl\.dsp\.focus\(\{direction\s*=\s*"(.+?)"\}\)$'),              ("movefocus", 1)),
-    (re.compile(r'^hl\.dsp\.focus\(\{workspace\s*=\s*"(.+?)"\}\)$'),              ("workspace", 1)),
-    (re.compile(r'^hl\.dsp\.focus\(\{window\s*=\s*"(.+?)"\}\)$'),                 ("focuswindow", 1)),
-    (re.compile(r'^hl\.dsp\.focus\(\{monitor\s*=\s*"(.+?)"\}\)$'),                ("focusmonitor", 1)),
-    (re.compile(r'^hl\.dsp\.focus\(\{last\s*=\s*true\}\)$'),                      ("focuscurrentorlast", None)),
-    (re.compile(r'^hl\.dsp\.focus\(\{urgent_or_last\s*=\s*true\}\)$'),            ("focusurgentorlast", None)),
-    (re.compile(r'^hl\.dsp\.workspace\.toggle_special\("(.*)"\)$'),               ("togglespecialworkspace", 1)),
-    (re.compile(r'^hl\.dsp\.layout\("(.+?)"\)$'),                                 ("layoutmsg", 1)),
-    (re.compile(r'^hl\.dsp\.submap\("(.+?)"\)$'),                                 ("submap", 1)),
-    (re.compile(r'^hl\.dsp\.global\("(.+?)"\)$'),                                 ("global", 1)),
-    (re.compile(r'^hl\.dsp\.event\("(.+?)"\)$'),                                  ("event", 1)),
-    (re.compile(r'^hl\.dsp\.dpms\(\{action\s*=\s*"(.+?)"\}\)$'),                  ("dpms", 1)),
-    (re.compile(r'^hl\.dsp\.pass\(\{window\s*=\s*"(.+?)"\}\)$'),                  ("pass", 1)),
-    (re.compile(r'^hl\.dsp\.group\.toggle\(\)$'),                                 ("togglegroup", None)),
-    (re.compile(r'^hl\.dsp\.group\.next\(\)$'),                                   ("changegroupactive", "f")),
-    (re.compile(r'^hl\.dsp\.group\.prev\(\)$'),                                   ("changegroupactive", "b")),
-    (re.compile(r'^hl\.dsp\.group\.move_window\(\{forward\s*=\s*true\}\)$'),      ("moveoutofgroup", None)),
+    (form('hl.dsp.exec_cmd($s)'), "exec", None),
+    (form('hl.dsp.exec_raw($s)'), "execr", None),
+    (form('hl.dsp.exit()'), "exit", ""),
+    (form('hl.dsp.window.close()'), "killactive", ""),
+    (form('hl.dsp.window.kill()'), "forcekillactive", ""),
+    (form('hl.dsp.window.pin()'), "pin", ""),
+    (form('hl.dsp.window.pseudo()'), "pseudo", ""),
+    (form('hl.dsp.window.center()'), "centerwindow", ""),
+    (form('hl.dsp.window.float({action = "toggle"})'), "togglefloating", ""),
+    (form('hl.dsp.window.fullscreen({mode = "maximized"})'), "fullscreen", "1"),
+    (form('hl.dsp.window.fullscreen({mode = "fullscreen"})'), "fullscreen", "0"),
+    (form('hl.dsp.window.fullscreen_state({internal = $n, client = $n})'), "fullscreenstate", None),
+    (form('hl.dsp.window.fullscreen_state({internal = $n, client = $n, action = $s})'), "fullscreenstate", None),
+    (form('hl.dsp.window.drag()'), "movewindow", ""),
+    (form('hl.dsp.window.move({direction = $s})'), "movewindow", None),
+    (form('hl.dsp.window.move({direction = $s, group_aware = true})'), "movewindoworgroup", None),
+    (form('hl.dsp.window.move({workspace = $s, follow = false})'), "movetoworkspacesilent", None),
+    (form('hl.dsp.window.move({workspace = $s})'), "movetoworkspace", None),
+    (form('hl.dsp.window.move({into_group = $s})'), "moveintogroup", None),
+    (form('hl.dsp.window.move({out_of_group = true})'), "moveoutofgroup", ""),
+    (form('hl.dsp.window.resize()'), "resizewindow", ""),
+    (form('hl.dsp.window.resize({x = $n, y = $n, relative = true})'), "resizeactive", None),
+    (form('hl.dsp.window.resize({x = $n, y = $n})'), "resizeactive", lambda x, y: "exact " + x + " " + y),
+    (form('hl.dsp.window.swap({direction = $s})'), "swapwindow", None),
+    (form('hl.dsp.window.swap({next = true})'), "swapnext", ""),
+    (form('hl.dsp.window.cycle_next()'), "cyclenext", ""),
+    (form('hl.dsp.window.bring_to_top()'), "bringactivetotop", ""),
+    (form('hl.dsp.window.alter_zorder($s)'), "alterzorder", None),
+    (form('hl.dsp.window.alter_zorder({mode = $s})'), "alterzorder", None),
+    (form('hl.dsp.window.deny_from_group({action = $s})'), "denywindowfromgroup", None),
+    (form('hl.dsp.focus({direction = $s})'), "movefocus", None),
+    (form('hl.dsp.focus({workspace = $s})'), "workspace", None),
+    (form('hl.dsp.focus({workspace = $s, on_current_monitor = true})'), "focusworkspaceoncurrentmonitor", None),
+    (form('hl.dsp.focus({window = $s})'), "focuswindow", None),
+    (form('hl.dsp.focus({monitor = $s})'), "focusmonitor", None),
+    (form('hl.dsp.focus({last = true})'), "focuscurrentorlast", ""),
+    (form('hl.dsp.focus({urgent_or_last = true})'), "focusurgentorlast", ""),
+    (form('hl.dsp.workspace.toggle_special($s)'), "togglespecialworkspace", None),
+    (form('hl.dsp.workspace.move({monitor = $s})'), "movecurrentworkspacetomonitor", None),
+    (form('hl.dsp.workspace.move({workspace = $s, monitor = $s})'), "moveworkspacetomonitor", None),
+    (form('hl.dsp.workspace.swap_monitors({monitor1 = $s, monitor2 = $s})'), "swapactiveworkspaces", None),
+    (form('hl.dsp.layout($s)'), "layoutmsg", None),
+    (form('hl.dsp.submap($s)'), "submap", None),
+    (form('hl.dsp.global($s)'), "global", None),
+    (form('hl.dsp.event($s)'), "event", None),
+    (form('hl.dsp.dpms({action = $s})'), "dpms", lambda a: DPMS_ACTIONS.get(a, a)),
+    (form('hl.dsp.pass({window = $s})'), "pass", None),
+    (form('hl.dsp.group.toggle()'), "togglegroup", ""),
+    (form('hl.dsp.group.next()'), "changegroupactive", "f"),
+    (form('hl.dsp.group.prev()'), "changegroupactive", "b"),
+    (form('hl.dsp.group.move_window({forward = true})'), "movegroupwindow", "f"),
+    (form('hl.dsp.group.move_window({forward = false})'), "movegroupwindow", "b"),
+    (form('hl.dsp.group.lock({all = true, action = $s})'), "lockgroups", lambda a: LOCK_ACTIONS.get(a, a)),
+    (form('hl.dsp.group.lock({action = $s})'), "lockactivegroup", lambda a: LOCK_ACTIONS.get(a, a)),
 ]
 
 
 def map_dispatcher_back(expr: str) -> tuple[str, str]:
     """Reverse the dispatcher mapping. Returns (dispatcher, args)."""
     e = expr.strip().rstrip(",")
-    for pat, info in INVERSE_DSP:
+    for pat, disp, args in INVERSE_DSP:
         m = pat.match(e)
-        if m:
-            disp, arg_spec = info
-            if arg_spec is None:
-                return disp, ""
-            if isinstance(arg_spec, int):
-                return disp, m.group(arg_spec)
-            return disp, arg_spec
+        if not m:
+            continue
+        values = [lua_unescape(g) for g in m.groups()]
+        if None in values:
+            continue
+        if isinstance(args, str):
+            return disp, args
+        return disp, args(*values) if args else " ".join(values)
     # Unknown — pass the whole expression through so the editor can show it.
     return e, ""
 
@@ -176,8 +238,9 @@ def parse_opts(opts_str: str) -> dict:
         if not m:
             continue
         k, v = m.group(1), m.group(2).strip()
-        if v.startswith('"') and v.endswith('"'):
-            out[k] = v[1:-1]
+        if re.fullmatch(STR, v):
+            text = lua_unescape(v[1:-1])
+            out[k] = v[1:-1] if text is None else text
         elif v == "true":
             out[k] = True
         elif v == "false":
@@ -224,6 +287,50 @@ def parse_bind_line(rest_after_open_paren: str) -> tuple[str, str, str]:
     return key_str, dispatcher, opts_str
 
 
+def close_call(s: str, start: int):
+    """Splits s at the paren closing the call opened just before start,
+    reading past strings. Returns (inside, after), or None if it stays open."""
+    depth, quote, i = 1, "", start
+    while i < len(s):
+        c = s[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'":
+            quote = c
+        elif c in "({[":
+            depth += 1
+        elif c in ")}]":
+            depth -= 1
+            if depth == 0:
+                return s[start:i], s[i + 1:]
+        i += 1
+    return None
+
+
+def match_bind(raw: str):
+    """(indent, key, dispatcher, opts, comment) of an hl.bind line, or None."""
+    start = HL_BIND_START_RE.match(raw)
+    if not start:
+        return None
+    call = close_call(raw, start.end())
+    trailing = TRAILING_RE.match(call[1]) if call else None
+    if trailing:
+        parts = split_top_level(call[0])
+        key = lua_unescape(parts[0][1:-1]) if parts and re.fullmatch(STR, parts[0]) else None
+        if key is not None and len(parts) > 1:
+            return start.group(1), key, parts[1], parts[2] if len(parts) > 2 else "", (trailing.group(1) or "").strip()
+    # A bind spread over several lines is still listed, as a fragment the
+    # editor shows but won't rewrite.
+    m = HL_BIND_RE.match(raw)
+    if not m:
+        return None
+    _, dispatcher_expr, opts_str = parse_bind_line('"' + m.group(2) + '", ' + m.group(3))
+    return m.group(1), m.group(2), dispatcher_expr, opts_str, (m.group(4) or "").strip()
+
+
 def parse_file(path: str) -> dict:
     expanded = os.path.expanduser(os.path.expandvars(path))
     out = {
@@ -265,18 +372,12 @@ def parse_file(path: str) -> dict:
 
         current_submap = submap_stack[-1]
 
-        m = HL_BIND_RE.match(raw)
-        if m:
-            indent = m.group(1)
-            key_str = m.group(2)
-            tail = m.group(3)
-            comment = (m.group(4) or "").strip()
+        bind = match_bind(raw)
+        if bind:
+            indent, key_str, dispatcher_expr, opts_str, comment = bind
             is_hidden = comment.startswith(HIDDEN_TAG)
             if is_hidden:
                 comment = comment[len(HIDDEN_TAG):].strip()
-            # Reconstruct the inner CSV from "key", dispatcher[, opts]
-            inner = '"' + key_str + '", ' + tail
-            _, dispatcher_expr, opts_str = parse_bind_line(inner)
             opts = parse_opts(opts_str) if opts_str else {}
             mods, key = parse_lua_key(key_str)
             dispatcher, args = map_dispatcher_back(dispatcher_expr)
@@ -300,7 +401,9 @@ def parse_file(path: str) -> dict:
         u = HL_UNBIND_RE.match(raw)
         if u:
             indent = u.group(1)
-            key_str = u.group(2)
+            key_str = lua_unescape(u.group(2))
+            if key_str is None:
+                continue
             mods, key = parse_lua_key(key_str)
             out["unbinds"].append({
                 "lineNumber": line_no,
