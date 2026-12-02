@@ -156,8 +156,9 @@ ContentPage {
             onExited: (code) => {
                 if (code !== 0)
                     dateTime.problem = timeChangerErrors.text.trim() || Translation.tr("The change was not made.");
-                // A refused change leaves the switch where the click put it.
+                // A refused change leaves the switch and the zone where the click put them.
                 automaticSwitch.checked = Qt.binding(() => dateTime.automatic);
+                zoneBox.currentIndex = Qt.binding(() => dateTime.zones.findIndex(zone => zone.value === dateTime.timezone));
                 timeState.running = true;
                 dateTime.now = new Date();
             }
@@ -208,6 +209,7 @@ ContentPage {
                 color: Appearance.colors.colOnSecondaryContainer
             }
             StyledComboBox {
+                id: zoneBox
                 textRole: "displayName"
                 Layout.fillWidth: false
                 Layout.preferredWidth: 300 * Appearance.font.textGrowth
