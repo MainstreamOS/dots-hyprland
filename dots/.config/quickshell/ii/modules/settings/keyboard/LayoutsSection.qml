@@ -22,29 +22,23 @@ ContentSection {
     property var selectedLayouts: []
     property bool catalogLoaded: false
 
-    function layoutForCode(code) {
-        return availableLayouts.find(layout => layout.code === code && !layout.variant)
-    }
-
     function layoutId(layout) {
         return layout.code + ":" + (layout.variant || "")
     }
 
     function displayName(layout) {
-        const selected = typeof layout === "string" ? { code: layout, variant: "" } : layout
-        const known = availableLayouts.find(candidate => layoutId(candidate) === layoutId(selected))
-        return known ? known.name : selected.code + (selected.variant ? " — " + selected.variant : "")
+        const known = availableLayouts.find(candidate => layoutId(candidate) === layoutId(layout))
+        return known ? known.name : layout.code + (layout.variant ? " — " + layout.variant : "")
     }
 
+    // XKB's `custom` layout stays on the list like any other: it's the
+    // person's own symbols file, and only they decide to drop it.
     function setSelectedLayouts(codes, variants) {
-        const layouts = codes
-            .map((code, index) => ({
-                code: code,
-                variant: (variants && variants[index]) || ""
-            }))
-            .filter(layout => layout.code !== "custom")
+        const layouts = codes.map((code, index) => ({
+            code: code,
+            variant: (variants && variants[index]) || ""
+        }))
         selectedLayouts = layouts.length > 0 ? layouts : [{ code: "us", variant: "" }]
-        return layouts.length !== codes.length
     }
 
     function addLayout(layout) {
@@ -162,30 +156,26 @@ ContentSection {
     // wrote, in the order it wrote it. Without one, ask Hyprland, whose
     // devices JSON carries the layouts and their variants; on a fresh install
     // that is the list the installer recorded.
-    Process {
-        id: persistedLayoutsProc
-        command: ["cat", root.customGeneralConf]
-        property string configText: ""
-        onRunningChanged: if (running) configText = ""
-        stdout: StdioCollector {
-            onStreamFinished: persistedLayoutsProc.configText = text
+    function loadPersistedLayouts(configText) {
+        const block = configText.match(/-- BEGIN keyboard-layouts \(managed by Settings\)\n([\s\S]*?)-- END keyboard-layouts/)
+        const layoutsMatch = block && block[1].match(/kb_layout\s*=\s*"([^"]+)"/)
+        const variantsMatch = block && block[1].match(/kb_variant\s*=\s*"([^"]*)"/)
+        if (layoutsMatch) {
+            root.setSelectedLayouts(
+                layoutsMatch[1].split(",").filter(Boolean),
+                variantsMatch ? variantsMatch[1].split(",") : []
+            )
+        } else {
+            currentLayoutsProc.running = false
+            currentLayoutsProc.running = true
         }
-        onExited: {
-            const block = configText.match(/-- BEGIN keyboard-layouts \(managed by Settings\)\n([\s\S]*?)-- END keyboard-layouts/)
-            const layoutsMatch = block && block[1].match(/kb_layout\s*=\s*"([^"]+)"/)
-            const variantsMatch = block && block[1].match(/kb_variant\s*=\s*"([^"]*)"/)
-            if (layoutsMatch) {
-                const removedCustom = root.setSelectedLayouts(
-                    layoutsMatch[1].split(",").filter(Boolean),
-                    variantsMatch ? variantsMatch[1].split(",") : []
-                )
-                if (removedCustom)
-                    root.applyLayouts()
-            } else {
-                currentLayoutsProc.running = false
-                currentLayoutsProc.running = true
-            }
-        }
+    }
+
+    FileView {
+        path: root.customGeneralConf
+        printErrors: false
+        onLoaded: root.loadPersistedLayouts(text())
+        onLoadFailed: root.loadPersistedLayouts("")
     }
 
     Process {
@@ -194,13 +184,14 @@ ContentSection {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const keyboards = JSON.parse(text).keyboards || []
+                    // An input method's virtual keyboard keeps the layouts it
+                    // started with, so it's no witness to the current list.
+                    const keyboards = (JSON.parse(text).keyboards || [])
+                        .filter(keyboard => !(keyboard.name || "").startsWith("hl-virtual"))
                     const mainKeyboard = keyboards.find(keyboard => keyboard.main) || keyboards[0]
                     const layouts = mainKeyboard?.layout?.split(",").filter(Boolean) || []
                     const variants = mainKeyboard?.variant?.split(",") || []
-                    const removedCustom = root.setSelectedLayouts(layouts.length > 0 ? layouts : ["us"], variants)
-                    if (removedCustom)
-                        root.applyLayouts()
+                    root.setSelectedLayouts(layouts.length > 0 ? layouts : ["us"], variants)
                 } catch (error) {
                     // Keep a dependable default when Hyprland is not running,
                     // such as when the Settings window is inspected standalone.
@@ -210,18 +201,10 @@ ContentSection {
         }
     }
 
-    Process {
-        id: layoutWriter
-        onExited: {
-            if (exitCode === 0)
-                Quickshell.execDetached(["hyprctl", "reload"])
-        }
-    }
+    // write-layouts.py --apply already sets the list live, so no reload follows.
+    Process { id: layoutWriter }
 
-    Component.onCompleted: {
-        layoutCatalogProc.running = true
-        persistedLayoutsProc.running = true
-    }
+    Component.onCompleted: layoutCatalogProc.running = true
 
         ConfigRow {
             Layout.fillWidth: true
