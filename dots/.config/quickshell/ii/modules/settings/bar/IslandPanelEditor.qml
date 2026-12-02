@@ -18,7 +18,11 @@ ColumnLayout {
         buttonIcon: "share_reviews"
         text: Translation.tr("LocalSend when dragging files")
         checked: IslandPanels.enabled("localsend")
-        onCheckedChanged: IslandPanels.setEnabled("localsend", checked)
+        // Reset panels rebuilds the rows above but not this, so after a click it goes back to following the list.
+        onCheckedChanged: {
+            IslandPanels.setEnabled("localsend", checked);
+            checked = Qt.binding(() => IslandPanels.enabled("localsend"));
+        }
     }
     Repeater {
         model: IslandPanels.hiddenOrder
