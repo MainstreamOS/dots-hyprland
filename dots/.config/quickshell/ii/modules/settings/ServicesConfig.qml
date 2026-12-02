@@ -331,24 +331,6 @@ ContentPage {
             }
         }
     }
-    /*
-    ContentSection {
-        icon: "memory"
-        title: Translation.tr("Resources")
-
-        ConfigSpinBox {
-            icon: "av_timer"
-            text: Translation.tr("Polling interval (ms)")
-            value: Config.options.resources.updateInterval
-            from: 100
-            to: 10000
-            stepSize: 100
-            onValueChanged: {
-                Config.options.resources.updateInterval = value;
-            }
-        }
-    }
-    */
 
     ContentSection {
         icon: "file_open"
@@ -478,45 +460,31 @@ ContentPage {
         }
     }
 
-    // There's no update indicator in ii for now so we shouldn't show this yet
-    // ContentSection {
-    //     icon: "deployed_code_update"
-    //     title: Translation.tr("System updates (Arch only)")
-
-    //     ConfigSwitch {
-    //         text: Translation.tr("Enable update checks")
-    //         checked: Config.options.updates.enableCheck
-    //         onCheckedChanged: {
-    //             Config.options.updates.enableCheck = checked;
-    //         }
-    //     }
-
-    //     ConfigSpinBox {
-    //         icon: "av_timer"
-    //         text: Translation.tr("Check interval (mins)")
-    //         value: Config.options.updates.checkInterval
-    //         from: 60
-    //         to: 1440
-    //         stepSize: 60
-    //         onValueChanged: {
-    //             Config.options.updates.checkInterval = value;
-    //         }
-    //     }
-    // }
-
     WeatherSection {
         icon: "weather_mix"
     }
 
     ContentSection {
+        id: brightnessSection
         // Only worth a row when there is a real choice to make. A machine
         // with one backlight, or none at all, has nothing this can pick
         // between: Automatic already resolves to the only one there is. The
         // case it exists for is a laptop that reports a second, dead
         // backlight alongside the panel.
-        visible: Brightness.availableDevices.length > 1
+        visible: devices.length > 1
         icon: "brightness_medium"
         title: Translation.tr("Brightness")
+
+        // Listed here, since the Brightness service would also set the brightness from this process.
+        property list<string> devices: []
+        Process {
+            running: true
+            command: ["brightnessctl", "--list", "--machine-readable"]
+            stdout: StdioCollector {
+                onStreamFinished: brightnessSection.devices = text.trim().split("\n").map(line => line.split(","))
+                    .filter(fields => fields[1] === "backlight").map(fields => fields[0])
+            }
+        }
 
         ContentSubsection {
             title: Translation.tr("Device")
@@ -533,7 +501,7 @@ ContentPage {
                         icon: "auto_mode",
                         value: ""
                     },
-                    ...Brightness.availableDevices.map(device => ({
+                    ...brightnessSection.devices.map(device => ({
                                 displayName: device,
                                 icon: "light_mode",
                                 value: device
