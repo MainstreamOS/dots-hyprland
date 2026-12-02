@@ -174,7 +174,7 @@ ContentSection {
 
         NoticeBox {
             Layout.fillWidth: true
-            visible: SystemSecurity.acStartSkipped
+            visible: SystemSecurity.acStartSkipped && !SystemSecurity.restarting
             materialIcon: "info"
             text: Translation.tr("Your PC booted into your normal system instead. Turn off Fast Boot in UEFI setup and try again, or choose \"Mainstream OS (Anti-Cheat)\" from your UEFI boot menu at startup (F12 on Gigabyte, F8 on ASUS, F11 on MSI/ASRock).")
         }

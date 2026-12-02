@@ -65,7 +65,6 @@ Singleton {
     // session came through it.
     property bool acKernelInstalled: false
     property bool acStartReady: false
-    property bool acCertificateEnrolled: false
     property bool acStartedThroughIt: false
     // The last restart was meant to go through it and the firmware passed over that.
     property bool acStartSkipped: false
@@ -89,8 +88,9 @@ Singleton {
 
     // Closing Settings while the helper runs would cut a change short.
     property alias closeRefused: core.closeRefused
-
-    signal actionSucceeded(string action)
+    // An Anti-Cheat restart is under way, so the session is about to end. The
+    // probe still sees this boot as skipped, which is no longer news.
+    property bool restarting: false
 
     function clearError() {
         root.lastError = "";
@@ -164,7 +164,6 @@ Singleton {
         root.bpfLsm = ac.bpfLsm === true;
         root.acKernelInstalled = ac.kernelInstalled === true;
         root.acStartReady = ac.startReady === true;
-        root.acCertificateEnrolled = ac.certificateEnrolled === true;
         root.acStartedThroughIt = ac.startedThroughIt === true;
         root.acStartSkipped = ac.startSkipped === true;
         return true;
@@ -232,7 +231,8 @@ Singleton {
             const summary = root.successSummary(action);
             if (summary.length > 0)
                 root.succeed(scope, summary);
-            root.actionSucceeded(action);
+            if (action === "ac-start")
+                root.restarting = true;
         } else {
             if (detail.length > 0)
                 console.warn(`[SystemSecurity] ${action} exited with ${code}: ${detail}`);
