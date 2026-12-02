@@ -273,14 +273,14 @@ Singleton {
                 // Capture common error messages
                 if (root.wifiConnectTarget) {
                     if (line.includes("Secrets were required") || line.includes("No secrets")) {
-                        root.wifiConnectTarget.connectionError = "Wrong password";
+                        root.wifiConnectTarget.connectionError = Translation.tr("Wrong password");
                         root.wifiConnectTarget.askingPassword = true;
                     } else if (line.includes("Not authorized") || line.includes("not authorized")) {
-                        root.wifiConnectTarget.connectionError = "Not authorized";
+                        root.wifiConnectTarget.connectionError = Translation.tr("Not authorized");
                     } else if (line.includes("No network")) {
-                        root.wifiConnectTarget.connectionError = "Network not found";
+                        root.wifiConnectTarget.connectionError = Translation.tr("Network not found");
                     } else if (line.includes("timeout") || line.includes("Timeout")) {
-                        root.wifiConnectTarget.connectionError = "Connection timed out";
+                        root.wifiConnectTarget.connectionError = Translation.tr("Connection timed out");
                     }
                 }
             }
@@ -302,7 +302,7 @@ Singleton {
         interval: 30000 // 30 seconds timeout
         onTriggered: {
             if (root.wifiConnectTarget) {
-                root.wifiConnectTarget.connectionError = "Connection timed out";
+                root.wifiConnectTarget.connectionError = Translation.tr("Connection timed out");
                 root.wifiConnectTarget.askingPassword = false;
             }
             changePasswordProc.signal(15); // SIGTERM
@@ -332,9 +332,20 @@ Singleton {
         id: subscriber
         running: true
         command: ["nmcli", "monitor"]
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
         stdout: SplitParser {
-            onRead: root.update()
+            onRead: line => root.monitorEvent(line)
         }
+    }
+
+    // A network joined or forgotten anywhere changes which rows offer Forget and Share.
+    function monitorEvent(line) {
+        if (/: connection profile (created|removed)$/.test(line))
+            getSavedConnections.running = true;
+        root.update();
     }
 
     function applyStatus(text) {

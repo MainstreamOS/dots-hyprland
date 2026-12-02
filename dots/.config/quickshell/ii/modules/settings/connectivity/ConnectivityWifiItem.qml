@@ -33,9 +33,10 @@ Rectangle {
         return sec;
     }
     
-    // Frequency band (2.4GHz vs 5GHz)
+    // Frequency band from nmcli's FREQ, in MHz
     property string frequencyBand: {
         const freq = wifiNetwork?.frequency ?? 0;
+        if (freq >= 5925) return "6 GHz";
         if (freq >= 5000) return "5 GHz";
         if (freq >= 2400) return "2.4 GHz";
         return "";
@@ -59,38 +60,6 @@ Rectangle {
             onClosed: shareLoader.active = false
         }
         onLoaded: item.open()
-    }
-
-    component QrShareButton: Item {
-        id: qrButton
-        signal clicked
-        implicitWidth: 36
-        implicitHeight: 36
-        Rectangle {
-            anchors.fill: parent
-            radius: 18
-            color: qrMouse.containsMouse ? Appearance.colors.colLayer3Hover : Appearance.colors.colLayer3
-            Behavior on color {
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-            }
-        }
-        MaterialSymbol {
-            anchors.centerIn: parent
-            text: "qr_code_2"
-            iconSize: 20
-            color: Appearance.colors.colOnLayer3
-        }
-        MouseArea {
-            id: qrMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: qrButton.clicked()
-        }
-        StyledToolTip {
-            extraVisibleCondition: qrMouse.containsMouse
-            text: Translation.tr("Share with a QR code")
-        }
     }
 
     Behavior on color {
@@ -146,8 +115,7 @@ Rectangle {
                           strength > 20 ? "network_wifi_1_bar" : "signal_wifi_0_bar"
                     iconSize: 26
                     color: root.isActive ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
-                    opacity: 1.0
-                    
+
                     // Pulsing animation when connecting
                     NumberAnimation on opacity {
                         running: root.isConnecting
@@ -156,12 +124,9 @@ Rectangle {
                         duration: 800
                         loops: Animation.Infinite
                         easing.type: Easing.InOutSine
-                    }
-
-                    onOpacityChanged: {
-                        if (!root.isConnecting && opacity !== 1.0) {
-                            opacity = 1.0;
-                        }
+                        // A stop keeps the opacity it reached, which would
+                        // leave a failed or canceled row faded.
+                        onStopped: signalIcon.opacity = 1
                     }
                 }
             }
@@ -309,109 +274,38 @@ Rectangle {
             }
 
             // Disconnect icon for active network
-            Item {
+            CircleIconButton {
                 visible: root.isActive && !root.expanded
-                implicitWidth: 36
-                implicitHeight: 36
-                
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 18
-                    color: disconnectMouseArea.containsMouse ? Appearance.colors.colErrorHover : Appearance.colors.colError
-                    
-                    Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                    }
-                }
-                
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "link_off"
-                    iconSize: 20
-                    color: Appearance.colors.colOnError
-                }
-                
-                MouseArea {
-                    id: disconnectMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Network.disconnectWifiNetwork()
-                }
+                icon: "link_off"
+                colBackground: Appearance.colors.colError
+                colBackgroundHover: Appearance.colors.colErrorHover
+                colIcon: Appearance.colors.colOnError
+                onClicked: Network.disconnectWifiNetwork()
             }
 
             // Cancel button (when connecting)
-            Item {
+            CircleIconButton {
                 visible: root.isConnecting
-                implicitWidth: 36
-                implicitHeight: 36
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 18
-                    color: cancelMouseArea.containsMouse ? Appearance.colors.colLayer3Hover : Appearance.colors.colLayer3
-
-                    Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                    }
-                }
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "close"
-                    iconSize: 20
-                    color: Appearance.colors.colOnLayer3
-                }
-
-                MouseArea {
-                    id: cancelMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Network.cancelConnection()
-                }
+                icon: "close"
+                onClicked: Network.cancelConnection()
             }
 
             // Delete button (for saved networks, not active/connecting)
-            Item {
+            CircleIconButton {
+                id: deleteButton
                 visible: (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword
-                implicitWidth: 36
-                implicitHeight: 36
-                
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 18
-                    color: deleteMouseArea.containsMouse ? Appearance.colors.colErrorHover : Appearance.colors.colLayer3
-                    
-                    Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                    }
-                }
-                
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "delete"
-                    iconSize: 20
-                    color: deleteMouseArea.containsMouse ? Appearance.colors.colOnError : Appearance.colors.colOnLayer3
-                }
-                
-                MouseArea {
-                    id: deleteMouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
-                }
-
-                StyledToolTip {
-                    extraVisibleCondition: deleteMouseArea.containsMouse
-                    text: Translation.tr("Forget network")
-                }
+                icon: "delete"
+                tip: Translation.tr("Forget network")
+                colBackgroundHover: Appearance.colors.colErrorHover
+                colIcon: deleteButton.hovered ? Appearance.colors.colOnError : Appearance.colors.colOnLayer3
+                onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
             }
 
             // Share button (for saved networks, not active/connecting)
-            QrShareButton {
+            CircleIconButton {
                 visible: (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword && !root.isFrameProfile
+                icon: "qr_code_2"
+                tip: Translation.tr("Share with a QR code")
                 onClicked: shareLoader.active = true
             }
         }
@@ -487,82 +381,27 @@ Rectangle {
                 Layout.topMargin: 4
                 spacing: 12
 
-                // Disconnect button
-                Item {
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    property bool hovered: expandedDisconnectMouse.containsMouse
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: expandedDisconnectMouse.containsMouse ? Appearance.colors.colErrorHover : Appearance.colors.colError
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "link_off"
-                        iconSize: 20
-                        color: Appearance.colors.colOnError
-                    }
-                    
-                    MouseArea {
-                        id: expandedDisconnectMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Network.disconnectWifiNetwork()
-                    }
-
-                    StyledToolTip {
-                        extraVisibleCondition: root.expanded && root.isActive
-                        text: Translation.tr("Disconnect")
-                    }
-                }
-                
-                // Forget button
-                Item {
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    property bool hovered: forgetMouseArea.containsMouse
-                    
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 18
-                        color: forgetMouseArea.containsMouse ? Appearance.colors.colErrorHover : Appearance.colors.colError
-                        
-                        Behavior on color {
-                            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                        }
-                    }
-                    
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "delete"
-                        iconSize: 20
-                        color: Appearance.colors.colOnError
-                    }
-                    
-                    MouseArea {
-                        id: forgetMouseArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
-                    }
-                    
-                    StyledToolTip {
-                        extraVisibleCondition: root.expanded && root.isActive
-                        text: Translation.tr("Forget Network")
-                    }
+                CircleIconButton {
+                    icon: "link_off"
+                    tip: Translation.tr("Disconnect")
+                    colBackground: Appearance.colors.colError
+                    colBackgroundHover: Appearance.colors.colErrorHover
+                    colIcon: Appearance.colors.colOnError
+                    onClicked: Network.disconnectWifiNetwork()
                 }
 
-                // Share button
-                QrShareButton {
+                CircleIconButton {
+                    icon: "delete"
+                    tip: Translation.tr("Forget Network")
+                    colBackground: Appearance.colors.colError
+                    colBackgroundHover: Appearance.colors.colErrorHover
+                    colIcon: Appearance.colors.colOnError
+                    onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
+                }
+
+                CircleIconButton {
+                    icon: "qr_code_2"
+                    tip: Translation.tr("Share with a QR code")
                     onClicked: shareLoader.active = true
                 }
             }
@@ -582,7 +421,10 @@ Rectangle {
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData
                 
+                // An empty password would reset a saved profile's key.
                 onAccepted: {
+                    if (passwordField.text.length === 0)
+                        return;
                     Network.changePassword(root.wifiNetwork, passwordField.text);
                     passwordField.text = "";
                 }
