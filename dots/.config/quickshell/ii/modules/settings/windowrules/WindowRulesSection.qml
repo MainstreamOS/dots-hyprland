@@ -101,13 +101,17 @@ ContentSection {
         return { state: "matches", list: list };
     }
 
-    readonly property bool draftSaveable: (root.dClass.length > 0 || root.dTitle.length > 0)
+    // What the editor keeps aside counts too: a rule matched only by
+    // initialClass, or doing only what no widget shows, is still a rule.
+    readonly property bool draftSaveable: (root.dClass.length > 0 || root.dTitle.length > 0
+            || Object.keys(root.dExtraMatch).length > 0)
         && (root.dOpacityOn || root.dNoBlur || root.dFloat || root.dWorkspaceOn
             || root.dPin || root.dFullscreen || root.dMaximize
             || root.dNoBorder || root.dNoShadow || root.dNoRounding || root.dNoDim
             || root.dNoAnim || root.dTearing || root.dKeepAspect
             || root.dIdleInhibit.length > 0
-            || root.dCustom.some(c => c.field.length > 0 && c.value.length > 0))
+            || root.dCustom.some(c => c.field.length > 0 && c.value.length > 0)
+            || Object.keys(root.dExtraEffects).length > 0)
 
     function exactPattern(text) {
         return "^(" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")$";
@@ -187,10 +191,15 @@ ContentSection {
     // collapses.
     onEditIndexChanged: if (editIndex < 0) Qt.callLater(root.scrollBackToSection)
 
-    function scrollBackToSection() {
+    function findFlickable() {
         let flick = root.parent;
         while (flick && flick.contentY === undefined)
             flick = flick.parent;
+        return flick;
+    }
+
+    function scrollBackToSection() {
+        const flick = root.findFlickable();
         if (!flick) return;
         const y = flick.contentItem.mapFromItem(root, 0, 0).y - 12;
         scrollBackAnim.target = flick;
@@ -214,9 +223,7 @@ ContentSection {
     // editor when it is taller than the view, bottom-aligns it otherwise, so
     // the fields you fill in first are what lands in frame.
     function scrollToEditor(item) {
-        let flick = root.parent;
-        while (flick && flick.contentY === undefined)
-            flick = flick.parent;
+        const flick = root.findFlickable();
         if (!flick || !item) return;
         const top = flick.contentItem.mapFromItem(item, 0, 0).y;
         const target = item.height > flick.height
@@ -322,7 +329,12 @@ ContentSection {
 
     function saveDraft() {
         let next = root.rules.slice();
-        next[root.editIndex] = collectDraft();
+        const draft = root.collectDraft();
+        // The card's own switch stays live while the editor is open, so its
+        // state is the current one, not what the editor opened with.
+        if (root.editIndex < root.rules.length)
+            draft.enabled = root.rules[root.editIndex].enabled;
+        next[root.editIndex] = draft;
         root.rules = next;
         root.editIndex = -1;
         root.writeRules();
