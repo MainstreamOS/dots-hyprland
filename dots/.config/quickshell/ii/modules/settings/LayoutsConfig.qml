@@ -1023,8 +1023,6 @@ if len(sys.argv) > 3:
                         RowLayout {
                             id: wsRow
                             required property int index
-                            // Capture outer workspace index before inner Repeater shadows it
-                            property int wsIdx: index
 
                             Layout.fillWidth: true
                             Layout.bottomMargin: 6
@@ -1038,14 +1036,14 @@ if len(sys.argv) > 3:
                                 border.width: 1; border.color: Appearance.colors.colOutlineVariant
                                 StyledText {
                                     anchors.centerIn: parent
-                                    text: String(wsRow.wsIdx + 1)
+                                    text: String(wsRow.index + 1)
                                     font.pixelSize: Appearance.font.pixelSize.small
                                     color: Appearance.colors.colOnLayer1
                                 }
                             }
 
                             StyledText {
-                                text: Translation.tr("Workspace %1").arg(wsRow.wsIdx + 1)
+                                text: Translation.tr("Workspace %1").arg(wsRow.index + 1)
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colSubtext
                                 Layout.fillWidth: true
@@ -1069,13 +1067,13 @@ if len(sys.argv) > 3:
                                     cursorShape: root.perWorkspace ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     // Only fire if this option isn't already the active one (radio)
                                     onClicked: {
-                                        if (root.perWorkspace && root.workspaceLayouts[wsRow.wsIdx] !== modelData.key)
-                                            root.applyWorkspaceLayout(wsRow.wsIdx, modelData.key)
+                                        if (root.perWorkspace && !active)
+                                            root.applyWorkspaceLayout(wsRow.index, modelData.key)
                                     }
                                     // Active when THIS workspace's layout matches THIS pill's key
                                     readonly property bool active: modelData.key === "float"
-                                        ? root.workspaceFloats[wsRow.wsIdx] === true
-                                        : (!root.workspaceFloats[wsRow.wsIdx] && root.workspaceLayouts[wsRow.wsIdx] === modelData.key)
+                                        ? root.workspaceFloats[wsRow.index] === true
+                                        : (!root.workspaceFloats[wsRow.index] && root.workspaceLayouts[wsRow.index] === modelData.key)
 
                                     Rectangle {
                                         id: pill
