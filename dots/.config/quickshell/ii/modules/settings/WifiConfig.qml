@@ -10,8 +10,9 @@ import qs.modules.common.models
 import qs.modules.common.widgets
 import "connectivity"
 
-Item {
+ContentPage {
     id: root
+    forceWidth: true
 
     readonly property string countryHelper: "/usr/local/bin/mainstream-wifi-country"
     readonly property string countryConf: "/etc/conf.d/wireless-regdom"
@@ -28,18 +29,19 @@ Item {
     // The kernel drops any other code and stays on 00.
     property string countryRegdb: ""
     property var countryNames: ({})
+    property string hiddenError: ""
 
     readonly property bool countryCanChange: root.countryReady && root.countryInstalled && !root.countryApplying
+    // Countries regulatory.db has no rules for are listed but dimmed.
     readonly property var countries: Object.keys(root.countryNames)
-        .filter(code => root.countryHasRules(code))
-        .map(code => ({ displayName: root.countryNames[code], icon: "", value: code }))
+        .map(code => ({ displayName: root.countryNames[code], icon: "", value: code, enabled: root.countryHasRules(code) }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
     // Every row carries an icon, even an empty one: StyledComboBox reads a
     // missing one as undefined and warns on each change.
     readonly property var countryModel: {
         const list = [{ displayName: Translation.tr("Not set"), icon: "", value: "" }];
-        if (root.countrySaved.length > 0 && !root.countries.some(c => c.value === root.countrySaved))
-            list.push({ displayName: root.countryName(root.countrySaved), icon: "", value: root.countrySaved });
+        if (root.countrySaved.length > 0 && !(root.countrySaved in root.countryNames))
+            list.push({ displayName: root.countrySaved, icon: "", value: root.countrySaved, enabled: false });
         return list.concat(root.countries);
     }
     readonly property int countryIndex: Math.max(0, root.countryModel.findIndex(c => c.value === root.countrySaved))
@@ -63,7 +65,7 @@ Item {
     }
 
     function chooseCountry(code) {
-        if ((code === root.countrySaved && !root.countryGuessed) || (code.length > 0 && !root.countries.some(c => c.value === code))) {
+        if ((code === root.countrySaved && !root.countryGuessed) || (code.length > 0 && !root.countries.some(c => c.value === code && c.enabled))) {
             root.syncCountryCombo();
             return;
         }
@@ -189,7 +191,7 @@ Item {
         Layout.bottomMargin: 4
     }
 
-    component CountryNote: StyledText {
+    component PageNote: StyledText {
         Layout.fillWidth: true
         Layout.leftMargin: 8
         Layout.rightMargin: 8
@@ -199,297 +201,329 @@ Item {
         color: Appearance.colors.colSubtext
     }
 
-    function revealSetting(label, sections) { wifiPage.revealSetting(label, sections); }
+    // nmcli needs "hidden yes" to look for a network that doesn't broadcast
+    // its name. LANG=C keeps the reason shown in English, like the helpers'.
+    Process {
+        id: hiddenConnectProc
+        property string ssid: ""
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        stderr: StdioCollector {
+            id: hiddenConnectErr
+        }
+        onExited: code => {
+            if (code === 0) {
+                if (hiddenSsidField.text === hiddenConnectProc.ssid)
+                    hiddenSsidField.text = "";
+                return;
+            }
+            const reason = HelperUtils.helperReason(hiddenConnectErr.text, "Error");
+            const message = Translation.tr("Couldn't connect to %1. Check its name and password, then try again.").arg(hiddenConnectProc.ssid);
+            root.hiddenError = reason.length > 0 ? message + " (" + reason + ")" : message;
+        }
+    }
 
-    ContentPage {
-        id: wifiPage
-        anchors.fill: parent
-        forceWidth: true
+    // A click breaks the switch's binding, so it is set again from here.
+    Connections {
+        target: Network
+        function onWifiEnabledChanged() {
+            wifiSwitch.checked = Network.wifiEnabled;
+        }
+    }
 
-        ContentSection {
-            icon: "wifi"
-            title: "Wi-Fi"
+    ContentSection {
+        icon: "wifi"
+        title: "Wi-Fi"
 
-            headerExtra: [
-                RippleButton {
-                    visible: Network.wifiEnabled
-                    implicitWidth: 90
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colLayer2
-                    colBackgroundHover: Appearance.colors.colLayer2Hover
-                    onClicked: Network.rescanWifi()
+        headerExtra: [
+            RippleButton {
+                enabled: Network.wifiEnabled
+                implicitWidth: 90
+                implicitHeight: 32
+                buttonRadius: Appearance.rounding.full
+                colBackground: Appearance.colors.colLayer2
+                colBackgroundHover: Appearance.colors.colLayer2Hover
+                onClicked: Network.rescanWifi()
 
-                    contentItem: RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-                        MaterialSymbol {
-                            text: "refresh"
-                            iconSize: 16
-                            color: Appearance.colors.colOnLayer2
-                        }
-                        StyledText {
-                            text: Translation.tr("Scan")
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colOnLayer2
-                        }
+                contentItem: RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 4
+                    MaterialSymbol {
+                        text: "refresh"
+                        iconSize: 16
+                        color: Appearance.colors.colOnLayer2
+                    }
+                    StyledText {
+                        text: Translation.tr("Scan")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnLayer2
                     }
                 }
-            ]
+            }
+        ]
 
-            ConfigRow {
-                ConfigSwitch {
-                    text: Translation.tr("Enable Wi-Fi")
-                    checked: Network.wifiEnabled
-                    onCheckedChanged: {
+        ConfigRow {
+            ConfigSwitch {
+                id: wifiSwitch
+                text: Translation.tr("Enable Wi-Fi")
+                checked: Network.wifiEnabled
+                // Only a change Wi-Fi doesn't match yet, so the first status
+                // read, or a change made elsewhere, is never sent back.
+                onCheckedChanged: {
+                    if (checked !== Network.wifiEnabled)
                         Network.enableWifi(checked, true);
-                    }
                 }
-            }
-
-            WifiNotice {
-                visible: Network.frameAdapterPresent
-                materialIcon: "view_in_ar"
-                text: Translation.tr("Turning Wi-Fi off also turns off the wireless adapter for the Steam Frame (experimental), so the headset cannot stream through it until Wi-Fi is back on.")
-            }
-
-            StyledIndeterminateProgressBar {
-                visible: Network.wifiScanning
-                Layout.fillWidth: true
             }
         }
 
-        // Connected network
-        ContentSection {
-            icon: "wifi"
-            title: Translation.tr("Connected")
-            visible: Network.wifiEnabled && shownNetworks.active !== null
+        WifiNotice {
+            visible: Network.frameAdapterPresent
+            materialIcon: "view_in_ar"
+            text: Translation.tr("Turning Wi-Fi off also turns off the wireless adapter for the Steam Frame (experimental), so the headset cannot stream through it until Wi-Fi is back on.")
+        }
+
+        StyledIndeterminateProgressBar {
+            visible: Network.wifiScanning
+            Layout.fillWidth: true
+        }
+    }
+
+    // Connected network
+    ContentSection {
+        icon: "wifi"
+        title: Translation.tr("Connected")
+        visible: Network.wifiEnabled && shownNetworks.active !== null
+
+        ConnectivityWifiItem {
+            wifiNetwork: shownNetworks.active
+            Layout.fillWidth: true
+        }
+    }
+
+    // Saved networks (not active)
+    ContentSection {
+        icon: "bookmark"
+        title: Translation.tr("Saved Networks")
+        visible: Network.wifiEnabled && shownNetworks.savedNetworks.length > 0
+
+        Repeater {
+            model: ScriptModel {
+                values: shownNetworks.savedNetworks
+            }
 
             ConnectivityWifiItem {
-                wifiNetwork: shownNetworks.active
+                required property var modelData
+                wifiNetwork: modelData
                 Layout.fillWidth: true
             }
         }
 
-        // Saved networks (not active)
-        ContentSection {
-            icon: "bookmark"
-            title: Translation.tr("Saved Networks")
-            visible: Network.wifiEnabled && shownNetworks.savedNetworks.length > 0
-
-            Repeater {
-                model: ScriptModel {
-                    values: shownNetworks.savedNetworks
-                }
-
-                ConnectivityWifiItem {
-                    required property var modelData
-                    wifiNetwork: modelData
-                    Layout.fillWidth: true
-                }
-            }
-
-            WifiNotice {
-                // From the rows above, so it stays beside a Steam row a prompt holds there.
-                visible: shownNetworks.savedNetworks.some(n => n?.frameProfile)
-                materialIcon: "view_in_ar"
-                text: Translation.tr("%1 is the link Steam makes to the Steam Frame (experimental), and Steam connects it by itself. If the headset will not pair, forgetting it and pairing again can help.").arg(Network.frameProfileName)
-            }
+        WifiNotice {
+            // From the rows above, so it stays beside a Steam row a prompt holds there.
+            visible: shownNetworks.savedNetworks.some(n => n?.frameProfile)
+            materialIcon: "view_in_ar"
+            text: Translation.tr("%1 is the link Steam makes to the Steam Frame (experimental), and Steam connects it by itself. If the headset will not pair, forgetting it and pairing again can help.").arg(Network.frameProfileName)
         }
+    }
 
-        ContentSection {
-            icon: "wifi_find"
-            title: Translation.tr("Available Networks")
-            visible: Network.wifiEnabled
+    ContentSection {
+        icon: "wifi_find"
+        title: Translation.tr("Available Networks")
+        visible: Network.wifiEnabled
 
-            // Empty state
-            ColumnLayout {
-                visible: shownNetworks.availableNetworks.length === 0 && !Network.wifiScanning
-                Layout.fillWidth: true
-                Layout.topMargin: 20
-                Layout.bottomMargin: 20
-                spacing: 8
+        // Empty state
+        ColumnLayout {
+            visible: shownNetworks.availableNetworks.length === 0 && !Network.wifiScanning
+            Layout.fillWidth: true
+            Layout.topMargin: 20
+            Layout.bottomMargin: 20
+            spacing: 8
 
-                Rectangle {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 64
-                    implicitHeight: 64
-                    radius: 32
-                    color: Appearance.colors.colLayer3
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 64
+                implicitHeight: 64
+                radius: 32
+                color: Appearance.colors.colLayer3
 
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "wifi_find"
-                        iconSize: 32
-                        color: Appearance.colors.colSubtext
-                    }
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Translation.tr("No new networks found")
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    color: Appearance.colors.colOnLayer2
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Translation.tr("Click Scan to search for networks")
-                    font.pixelSize: Appearance.font.pixelSize.small
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "wifi_find"
+                    iconSize: 32
                     color: Appearance.colors.colSubtext
                 }
             }
 
-            // Network list (available = not saved)
-            Repeater {
-                model: ScriptModel {
-                    values: shownNetworks.availableNetworks
-                }
+            StyledText {
+                Layout.alignment: Qt.AlignHCenter
+                text: Translation.tr("No new networks found")
+                font.pixelSize: Appearance.font.pixelSize.normal
+                color: Appearance.colors.colOnLayer2
+            }
 
-                ConnectivityWifiItem {
-                    required property var modelData
-                    wifiNetwork: modelData
-                    Layout.fillWidth: true
-                }
+            StyledText {
+                Layout.alignment: Qt.AlignHCenter
+                text: Translation.tr("Click Scan to search for networks")
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
             }
         }
 
-        ContentSection {
-            icon: "wifi_add"
-            title: Translation.tr("Hidden Network")
-            visible: Network.wifiEnabled
+        // Network list (available = not saved)
+        Repeater {
+            model: ScriptModel {
+                values: shownNetworks.availableNetworks
+            }
 
-            ColumnLayout {
+            ConnectivityWifiItem {
+                required property var modelData
+                wifiNetwork: modelData
                 Layout.fillWidth: true
-                spacing: 10
+            }
+        }
+    }
 
-                MaterialTextField {
-                    id: hiddenSsidField
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Network name (SSID)")
+    ContentSection {
+        icon: "wifi_add"
+        title: Translation.tr("Hidden Network")
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            enabled: Network.wifiEnabled
+            spacing: 10
+
+            MaterialTextField {
+                id: hiddenSsidField
+                Layout.fillWidth: true
+                placeholderText: Translation.tr("Network name (SSID)")
+            }
+
+            MaterialTextField {
+                id: hiddenPasswordField
+                Layout.fillWidth: true
+                placeholderText: Translation.tr("Password (optional)")
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData
+            }
+
+            RippleButton {
+                Layout.alignment: Qt.AlignRight
+                implicitWidth: 140
+                implicitHeight: 40
+                buttonRadius: Appearance.rounding.full
+                enabled: hiddenSsidField.text.length > 0 && !hiddenConnectProc.running
+                colBackground: Appearance.colors.colPrimary
+                colBackgroundHover: Appearance.colors.colPrimaryHover
+
+                onClicked: {
+                    const args = ["nmcli", "dev", "wifi", "connect", hiddenSsidField.text, "hidden", "yes"];
+                    if (hiddenPasswordField.text.length > 0)
+                        args.push("password", hiddenPasswordField.text);
+                    root.hiddenError = "";
+                    hiddenConnectProc.ssid = hiddenSsidField.text;
+                    hiddenConnectProc.command = args;
+                    hiddenConnectProc.running = true;
+                    hiddenPasswordField.text = "";
                 }
 
-                MaterialTextField {
-                    id: hiddenPasswordField
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Password (optional)")
-                    echoMode: TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData
-                }
-
-                RippleButton {
-                    Layout.alignment: Qt.AlignRight
-                    implicitWidth: 140
-                    implicitHeight: 40
-                    buttonRadius: Appearance.rounding.full
-                    enabled: hiddenSsidField.text.length > 0
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-
-                    onClicked: {
-                        const ssid = hiddenSsidField.text;
-                        const password = hiddenPasswordField.text;
-                        if (password.length > 0) {
-                            Quickshell.execDetached(["nmcli", "dev", "wifi", "connect", ssid, "password", password]);
-                        } else {
-                            Quickshell.execDetached(["nmcli", "dev", "wifi", "connect", ssid]);
-                        }
-                        hiddenSsidField.text = "";
-                        hiddenPasswordField.text = "";
+                contentItem: RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol {
+                        text: hiddenConnectProc.running ? "hourglass_top" : "add"
+                        iconSize: 18
+                        color: Appearance.colors.colOnPrimary
                     }
-
-                    contentItem: RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        MaterialSymbol {
-                            text: "add"
-                            iconSize: 18
-                            color: Appearance.colors.colOnPrimary
-                        }
-                        StyledText {
-                            text: Translation.tr("Connect")
-                            color: Appearance.colors.colOnPrimary
-                        }
+                    StyledText {
+                        text: hiddenConnectProc.running ? Translation.tr("Connecting...") : Translation.tr("Connect")
+                        color: Appearance.colors.colOnPrimary
                     }
                 }
             }
         }
 
-        ContentSection {
-            icon: "public"
-            title: Translation.tr("Wi-Fi Country")
+        PageNote {
+            color: Appearance.m3colors.m3error
+            text: root.hiddenError
+        }
+    }
 
-            ConfigRow {
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                OptionalMaterialSymbol {
-                    icon: "flag"
-                    Layout.alignment: Qt.AlignVCenter
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.leftMargin: 6
-                    text: Translation.tr("Country")
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-                StyledComboBox {
-                    id: countryCombo
-                    textRole: "displayName"
-                    Layout.fillWidth: false
-                    Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                    enabled: root.countryCanChange
-                    model: root.countryModel
-                    currentIndex: root.countryIndex
-                    onModelChanged: root.syncCountryCombo()
-                    // With the list closed, Qt also activates on arrow keys and
-                    // typed letters, so only a pick from the open list counts.
-                    onActivated: index => {
-                        if (countryCombo.popup.visible)
-                            root.chooseCountry(root.countryModel[index].value);
-                        else
-                            root.syncCountryCombo();
-                    }
-                }
+    ContentSection {
+        icon: "public"
+        title: Translation.tr("Wi-Fi Country")
+
+        ConfigRow {
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            OptionalMaterialSymbol {
+                icon: "flag"
+                Layout.alignment: Qt.AlignVCenter
             }
-
-            CountryNote {
-                color: Appearance.m3colors.m3error
-                text: root.countryError
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: 6
+                text: Translation.tr("Country")
+                color: Appearance.colors.colOnSecondaryContainer
             }
-
-            CountryNote {
-                text: root.countryReady && !root.countryInstalled
-                    ? Translation.tr("Wi-Fi country support is not installed on this machine. Run an update, then come back.") : ""
-            }
-
-            CountryNote {
-                text: {
-                    const saved = root.countrySaved;
-                    const running = root.countryRunning;
-                    if (!root.countryReady || root.countryApplying)
-                        return "";
-                    if (saved.length > 0 && !root.countryHasRules(saved))
-                        return Translation.tr("Wi-Fi has no rules for %1, so it keeps the worldwide settings.").arg(root.countryName(saved));
-                    if (root.countryGuessed && saved.length > 0 && (running.length === 0 || running === saved))
-                        return Translation.tr("%1 was guessed from your time zone and follows it. Pick a country to keep it.").arg(root.countryName(saved));
-                    if (running.length === 0 || running === saved)
-                        return "";
-                    const runningCountry = /^[A-Z]{2}$/.test(running);
-                    if (saved.length === 0)
-                        return runningCountry ? Translation.tr("No country is saved. Wi-Fi is using %1 for now, as your network or card asks.").arg(root.countryName(running)) : "";
-                    if (running === "98")
-                        return Translation.tr("Your network names another country, so Wi-Fi uses only the channels both countries allow.");
-                    if (runningCountry)
-                        return Translation.tr("Wi-Fi is using %1 for now, as your network or card asks. %2 stays saved.").arg(root.countryName(running)).arg(root.countryName(saved));
-                    return Translation.tr("%1 is saved and takes effect after a restart.").arg(root.countryName(saved));
+            StyledComboBox {
+                id: countryCombo
+                textRole: "displayName"
+                Layout.fillWidth: false
+                Layout.preferredWidth: 220 * Appearance.font.textGrowth
+                enabled: root.countryCanChange
+                model: root.countryModel
+                currentIndex: root.countryIndex
+                onModelChanged: root.syncCountryCombo()
+                // With the list closed, Qt also activates on arrow keys and
+                // typed letters, so only a pick from the open list counts.
+                onActivated: index => {
+                    if (countryCombo.popup.visible)
+                        root.chooseCountry(root.countryModel[index].value);
+                    else
+                        root.syncCountryCombo();
                 }
             }
+        }
 
-            WifiNotice {
-                text: Translation.tr("Set this to the country you are in, so Wi-Fi uses the channels allowed there. Cards that manage their own country, such as most Intel ones, report their own. USB adapters, such as the one for the Steam Frame (experimental), use the one set here.")
+        PageNote {
+            color: Appearance.m3colors.m3error
+            text: root.countryError
+        }
+
+        PageNote {
+            text: root.countryReady && !root.countryInstalled
+                ? Translation.tr("Wi-Fi country support is not installed on this machine. Run an update, then come back.") : ""
+        }
+
+        PageNote {
+            text: {
+                const saved = root.countrySaved;
+                const running = root.countryRunning;
+                if (!root.countryReady || root.countryApplying)
+                    return "";
+                if (saved.length > 0 && !root.countryHasRules(saved))
+                    return Translation.tr("Wi-Fi has no rules for %1, so it keeps the worldwide settings.").arg(root.countryName(saved));
+                if (root.countryGuessed && saved.length > 0 && (running.length === 0 || running === saved))
+                    return Translation.tr("%1 was guessed from your time zone and follows it. Pick a country to keep it.").arg(root.countryName(saved));
+                if (running.length === 0 || running === saved)
+                    return "";
+                const runningCountry = /^[A-Z]{2}$/.test(running);
+                if (saved.length === 0)
+                    return runningCountry ? Translation.tr("No country is saved. Wi-Fi is using %1 for now, as your network or card asks.").arg(root.countryName(running)) : "";
+                if (running === "98")
+                    return Translation.tr("Your network names another country, so Wi-Fi uses only the channels both countries allow.");
+                if (runningCountry)
+                    return Translation.tr("Wi-Fi is using %1 for now, as your network or card asks. %2 stays saved.").arg(root.countryName(running)).arg(root.countryName(saved));
+                return Translation.tr("%1 is saved and takes effect after a restart.").arg(root.countryName(saved));
             }
+        }
+
+        WifiNotice {
+            text: Translation.tr("Set this to the country you are in, so Wi-Fi uses the channels allowed there. Cards that manage their own country, such as most Intel ones, report their own. USB adapters, such as the one for the Steam Frame (experimental), use the one set here.")
         }
     }
 }
