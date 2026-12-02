@@ -1262,20 +1262,18 @@ print(json.dumps(result))
 
     // ── ICC profile management ─────────────────────────────────────────────
 
-    // Ensure ~/.icc-profiles/ exists and scan it for profiles.
+    // Scan ~/.icc-profiles/ for profiles, sorted by name.
     Process {
         id: iccScanProc
-        property string output: ""
         command: ["bash", "-c",
-            `mkdir -p '${displayConfigPage.iccProfileDir}' && ` +
-            `find '${displayConfigPage.iccProfileDir}' -maxdepth 1 -type f \\( -iname '*.icc' -o -iname '*.icm' \\) -print0 | ` +
-            `xargs -0 -r ls`]
-        stdout: SplitParser {
-            onRead: data => iccScanProc.output += data + "\n"
-        }
-        onExited: {
+            `find "$1" -maxdepth 1 -type f \\( -iname '*.icc' -o -iname '*.icm' \\) 2>/dev/null | sort`,
+            "--", displayConfigPage.iccProfileDir]
+        stdout: StdioCollector { id: iccScanOut }
+        onExited: (exitCode, exitStatus) => {
+            // A scan stopped by a newer one read nothing; the newer one follows.
+            if (exitStatus === 1) return;
             let profiles = [];
-            iccScanProc.output.split("\n").forEach(line => {
+            iccScanOut.text.split("\n").forEach(line => {
                 let p = line.trim();
                 if (!p) return;
                 let filename = p.split("/").pop();
@@ -1294,121 +1292,32 @@ print(json.dumps(result))
                 profiles.push({ name: displayName, path: p, importedFor: importedFor });
             });
             displayConfigPage.iccProfiles = profiles;
-            iccScanProc.output = "";
         }
     }
 
-    // Pick a new ICC file using a multi-method fallback chain:
-    //   zenity → kdialog → yad → python3 tkinter
-    // Avoids the python3-gi / xdg-desktop-portal dependency that caused
-    // the original D-Bus implementation to silently fail on many setups.
-    Process {
-        id: iccPickerProc
-        property string targetMonitor: ""
-        property string output: ""
-        command: ["python3", "-c", `
-import subprocess, sys, os
-
-# Each runner only falls through on FileNotFoundError (the picker binary
-# isn't installed). Any other outcome — successful selection, user
-# cancel, internal error — is treated as "this picker handled the
-# request" and stops the chain. Without this, cancelling zenity would
-# spawn kdialog next, which is the wrong behaviour: a cancel is the
-# user's explicit "no", not a signal to try another tool.
-
-def run_zenity():
-    return subprocess.run(
-        ['zenity', '--file-selection',
-         '--title=Import ICC Profile',
-         '--file-filter=ICC Profiles (*.icc *.icm) | *.icc *.icm'],
-        capture_output=True, text=True, timeout=300)
-
-def run_kdialog():
-    return subprocess.run(
-        ['kdialog', '--getopenfilename',
-         os.path.expanduser('~'), '*.icc *.icm|ICC Profiles'],
-        capture_output=True, text=True, timeout=300)
-
-def run_yad():
-    return subprocess.run(
-        ['yad', '--file-selection', '--title=Import ICC Profile',
-         '--file-filter=*.icc|ICC Profile', '--file-filter=*.icm|ICM Profile'],
-        capture_output=True, text=True, timeout=300)
-
-for runner in [run_zenity, run_kdialog, run_yad]:
-    try:
-        r = runner()
-    except FileNotFoundError:
-        continue   # picker not installed — try the next one
-    except Exception:
-        sys.exit(0)  # any other error: don't keep prompting
-    # Picker ran. Emit selected path (if any) and stop the chain —
-    # an empty stdout means the user cancelled, which is fine.
-    out = r.stdout.strip().rstrip('|')   # yad sometimes appends '|'
-    if out:
-        print(out)
-    sys.exit(0)
-
-# Final fallback: tkinter (ships with stdlib, no external picker needed).
-try:
-    import tkinter as tk
-    from tkinter import filedialog
-    root = tk.Tk()
-    root.withdraw()
-    root.wm_attributes('-topmost', True)
-    p = filedialog.askopenfilename(
-        title='Import ICC Profile',
-        filetypes=[('ICC Profiles', '*.icc *.icm'), ('All Files', '*')])
-    root.destroy()
-    if p:
-        print(p)
-except Exception:
-    pass
-`]
-        stdout: SplitParser {
-            onRead: data => iccPickerProc.output += data
-        }
-        stderr: SplitParser {
-            onRead: data => console.warn("iccPickerProc stderr:", data)
-        }
-        onExited: (code) => {
-            let src = iccPickerProc.output.trim();
-            let mon = iccPickerProc.targetMonitor;
-            // Clear state immediately so a quick re-click starts fresh
-            iccPickerProc.output = "";
-            iccPickerProc.targetMonitor = "";
-            if (src !== "" && mon !== "") {
-                let filename = src.split("/").pop();
-                // Namespace by target monitor so two displays can each
-                // import a profile with the same source filename
-                // (e.g. both vendors ship `calibration.icc`) without one
-                // silently overwriting the other. Sanitise mon for the
-                // filesystem — Hyprland output names are already safe
-                // (DP-1, HDMI-A-1) but be defensive.
-                let safeMon = mon.replace(/[^A-Za-z0-9_-]/g, "_");
-                iccCopyProc.targetMonitor = mon;
-                iccCopyProc.destPath = `${displayConfigPage.iccProfileDir}/${safeMon}__${filename}`;
-                iccCopyProc.command = ["cp", "--", src, iccCopyProc.destPath];
-                iccCopyProc.running = false;
-                iccCopyProc.running = true;
-            }
-        }
+    function rescanIccProfiles() {
+        iccScanProc.running = false;
+        iccScanProc.running = true;
     }
 
-    // Copy the chosen file then rescan and auto-select it.
+    // Copies the picked profile in as `<monitor>__<file>`, so two displays can import the same
+    // file name, with "_" for characters a Lua string can't hold. Prints the copied path.
     Process {
-        id: iccCopyProc
+        id: iccImportProc
         property string targetMonitor: ""
-        property string destPath: ""
-        command: []
-        onExited: (code) => {
-            if (code === 0 && iccCopyProc.targetMonitor !== "") {
-                displayConfigPage.updatePending(iccCopyProc.targetMonitor, "iccProfile", iccCopyProc.destPath);
-            }
-            iccCopyProc.targetMonitor = "";
-            iccCopyProc.destPath = "";
-            iccScanProc.running = false;
-            iccScanProc.running = true;
+        command: ["bash", "-c",
+            'f=$(zenity --file-selection --filename="$HOME/" --file-filter="ICC Profiles | *.icc *.icm" --title="$2") || exit 0\n' +
+            'n=$(printf \'%s\' "${f##*/}" | tr \'"\\\\\\000-\\037\' _)\n' +
+            'mkdir -p -- "$1" && d="$1/${3}__$n" && cp -- "$f" "$d" && printf \'%s\\n\' "$d"',
+            "--", displayConfigPage.iccProfileDir, Translation.tr("Import ICC Profile"),
+            targetMonitor.replace(/[^A-Za-z0-9_-]/g, "_")]
+        stdout: StdioCollector { id: iccImportOut }
+        onExited: (exitCode) => {
+            let dest = iccImportOut.text.trim();
+            if (exitCode === 0 && dest !== "")
+                displayConfigPage.updatePending(iccImportProc.targetMonitor, "iccProfile", dest);
+            iccImportProc.targetMonitor = "";
+            displayConfigPage.rescanIccProfiles();
         }
     }
 
@@ -1416,20 +1325,16 @@ except Exception:
     Process {
         id: iccDeleteProc
         property string deletedPath: ""
-        property string targetMonitor: ""
         command: []
-        onExited: {
-            // If the deleted profile was active for any monitor, clear it
-            let mon = iccDeleteProc.targetMonitor;
-            if (mon) {
-                let cur = displayConfigPage.pendingChanges[mon]?.iccProfile ?? "";
-                if (cur === iccDeleteProc.deletedPath)
-                    displayConfigPage.updatePending(mon, "iccProfile", "");
+        onExited: (exitCode) => {
+            // The library is shared, so clear the profile from every display using it.
+            if (exitCode === 0) {
+                for (const name in displayConfigPage.pendingChanges)
+                    if (displayConfigPage.pendingChanges[name].iccProfile === iccDeleteProc.deletedPath)
+                        displayConfigPage.updatePending(name, "iccProfile", "");
             }
             iccDeleteProc.deletedPath = "";
-            iccDeleteProc.targetMonitor = "";
-            iccScanProc.running = false;
-            iccScanProc.running = true;
+            displayConfigPage.rescanIccProfiles();
         }
     }
 
@@ -2608,9 +2513,8 @@ except Exception:
             }
 
             // ── ICC Profile card ──────────────────────────────────────────
-            // Mutually exclusive with HDR / cm = anything — when a profile
-            // is active the Color Management card above dims and blocks
-            // input, since Hyprland's ICC LUT replaces colorspace work.
+            // An active profile replaces cm and HDR (see buildMonitorBlock),
+            // so the Color Management cards above dim while one is set.
             // Requires Hyprland ≥ 0.55 with USE_ICC=1 (older builds silently
             // ignore the `icc =` directive).
             Rectangle {
@@ -2655,10 +2559,8 @@ except Exception:
                                 color: Appearance.colors.colOnLayer2
                             }
 
-                            // Inline pill badge replacing the old hover-only
-                            // info tooltip — always visible so users can't
-                            // miss that activating an ICC profile takes
-                            // precedence over the cm/HDR controls above.
+                            // Always visible so nobody misses that a profile
+                            // takes precedence over the cm/HDR controls above.
                             Rectangle {
                                 implicitWidth: iccBadgeTxt.implicitWidth + 14
                                 implicitHeight: iccBadgeTxt.implicitHeight + 6
@@ -2690,9 +2592,10 @@ except Exception:
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                iccPickerProc.targetMonitor = monitorSection.monName;
-                                iccPickerProc.running = false;
-                                iccPickerProc.running = true;
+                                // A second click while the picker is open would drop the first.
+                                if (iccImportProc.running) return;
+                                iccImportProc.targetMonitor = monitorSection.monName;
+                                iccImportProc.running = true;
                             }
                         }
                     }
@@ -2710,7 +2613,6 @@ except Exception:
                             property bool isLast: index === displayConfigPage.iccProfiles.length - 1
 
                             Layout.fillWidth: true
-                            implicitWidth: parent ? parent.width : 0
                             implicitHeight: 40
 
                             // Delete confirmation state
@@ -2734,6 +2636,17 @@ except Exception:
                                 opacity: 0.5
                             }
 
+                            // Clicking anywhere in the row toggles the radio. Declared
+                            // before the rows so the delete and confirm buttons sit on top.
+                            MouseArea {
+                                id: iccRowHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                enabled: !iccProfileRow.confirmingDelete
+                                onClicked: displayConfigPage.updatePending(monitorSection.monName, "iccProfile", iccProfileRow.isActive ? "" : iccProfileRow.modelData.path)
+                            }
+
                             // Normal row content
                             RowLayout {
                                 anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
@@ -2741,12 +2654,9 @@ except Exception:
                                 visible: !iccProfileRow.confirmingDelete
 
                                 // Radio indicator
-                                MouseArea {
-                                    id: iccRowHover
+                                Item {
                                     implicitWidth: 20
                                     implicitHeight: 20
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: displayConfigPage.updatePending(monitorSection.monName, "iccProfile", iccProfileRow.isActive ? "" : iccProfileRow.modelData.path)
                                     Rectangle {
                                         anchors.centerIn: parent
                                         width: 16; height: 16
@@ -2768,8 +2678,6 @@ except Exception:
                                 }
 
                                 // Profile name + (optional) source-monitor tag.
-                                // Clicking anywhere in this column toggles
-                                // the radio.
                                 Item {
                                     Layout.fillWidth: true
                                     implicitHeight: nameTxt.implicitHeight
@@ -2795,11 +2703,6 @@ except Exception:
                                             font.pixelSize: Appearance.font.pixelSize.small
                                             color: Appearance.colors.colSubtext
                                         }
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: displayConfigPage.updatePending(monitorSection.monName, "iccProfile", iccProfileRow.isActive ? "" : iccProfileRow.modelData.path)
                                     }
                                 }
 
@@ -2844,7 +2747,6 @@ except Exception:
                                     onClicked: {
                                         let path = iccProfileRow.modelData.path;
                                         iccDeleteProc.deletedPath = path;
-                                        iccDeleteProc.targetMonitor = monitorSection.monName;
                                         iccDeleteProc.command = ["rm", "--", path];
                                         iccDeleteProc.running = false;
                                         iccDeleteProc.running = true;
@@ -2892,12 +2794,6 @@ except Exception:
                         implicitHeight: 40
                         visible: displayConfigPage.iccProfiles.length === 0
 
-                        Rectangle {
-                            anchors.fill: parent
-                            bottomLeftRadius: Appearance.rounding.normal
-                            bottomRightRadius: Appearance.rounding.normal
-                            color: "transparent"
-                        }
                         Rectangle {
                             anchors { left: parent.left; right: parent.right; top: parent.top }
                             implicitHeight: 1
