@@ -93,10 +93,11 @@ set_kernel_opt() {
     printf '%s\n' "${out[*]}" > "$CMDLINE"
     # The command line is embedded in the boot image, so the file alone
     # changes nothing until the image is rebuilt. That takes a while, and if
-    # it fails the file goes back to what it was, so the page never shows a
-    # change the machine will not boot with.
-    if ! limine-update >/dev/null; then
+    # it fails the file goes back to what it was and the images are rebuilt
+    # from it again, since a failed run can have rebuilt some of them already.
+    if ! limine-update >/dev/null 2>&1; then
         printf '%s\n' "$before" > "$CMDLINE"
+        limine-update >/dev/null 2>&1 || true
         die "the boot image could not be rebuilt, so the change was undone"
     fi
     # Forgotten only once the machine will boot without it, so an undone
