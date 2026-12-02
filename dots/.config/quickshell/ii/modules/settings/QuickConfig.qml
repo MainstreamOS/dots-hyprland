@@ -69,18 +69,20 @@ ContentPage {
         }
         // Without a picture, or an answer, switchwall settles on Tonal Spot.
         command: ["bash", "-c", `
-            wall="$1"; cache="$2"; detect="$3"
+            wall="$1"; cache="$2"; detect="$3"; detect_on="$1"
             [ -f "$wall" ] || { echo scheme-tonal-spot; exit 0; }
             key="$wall:$(stat -c '%Y:%s' "$wall")"
-            # switchwall keeps a video's answer under a key of its own.
-            case "\${wall,,}" in *.mp4|*.webm|*.mkv|*.avi|*.mov|*.m4v|*.ogv) key="$key|frame" ;; esac
-            scheme="$(awk -F '\\t' -v k="$key" '$1 == k { print $2; exit }' "$cache" 2>/dev/null)"
+            # switchwall keeps a video's answer under a key of its own, measured on its first frame.
+            case "\${wall,,}" in *.mp4|*.webm|*.mkv|*.avi|*.mov|*.m4v|*.ogv) key="$key|frame"; detect_on="\${4:-$wall}" ;; esac
+            # Through the environment: awk -v would read a backslash in the path as an escape.
+            scheme="$(CACHE_KEY="$key" awk -F '\\t' '$1 == ENVIRON["CACHE_KEY"] { print $2; exit }' "$cache" 2>/dev/null)"
             venv="\${ILLOGICAL_IMPULSE_VIRTUAL_ENV/#\\~/$HOME}"
-            [ -n "$scheme" ] || scheme="$("$venv/bin/python" "$detect" "$wall" 2>/dev/null)"
+            [ -n "$scheme" ] || scheme="$("$venv/bin/python" "$detect" "$detect_on" 2>/dev/null)"
             printf '%s\\n' "\${scheme:-scheme-tonal-spot}"
         `, "auto-scheme", page.autoSchemeWallpaper,
             FileUtils.trimFileProtocol(`${Directories.state}/user/generated/scheme-for-image.cache`),
-            `${FileUtils.trimFileProtocol(Directories.scriptPath)}/colors/scheme_for_image.py`]
+            `${FileUtils.trimFileProtocol(Directories.scriptPath)}/colors/scheme_for_image.py`,
+            FileUtils.trimFileProtocol(Config.options.background.thumbnailPath)]
         stdout: StdioCollector {
             onStreamFinished: {
                 const scheme = text.trim();
@@ -162,14 +164,7 @@ ContentPage {
             Item {
                 implicitWidth: 340
                 implicitHeight: 200
-                
-                property bool isVideo: {
-                    const path = Config.options.background.wallpaperPath.toLowerCase();
-                    return path.endsWith('.mp4') || path.endsWith('.webm') || 
-                           path.endsWith('.mkv') || path.endsWith('.avi') || 
-                           path.endsWith('.mov') || path.endsWith('.m4v') ||
-                           path.endsWith('.ogv');
-                }
+                readonly property bool isVideo: Appearance._wallpaperIsVideo
                 
                 ThumbnailImage {
                     id: wallpaperPreviewImage
@@ -235,16 +230,6 @@ ContentPage {
                         repeat: false
                         onTriggered: {
                             if (mediaPlayer.source !== "" && videoContainer.visible) {
-                                mediaPlayer.play();
-                            }
-                        }
-                    }
-                    
-                    Timer {
-                        interval: 100
-                        running: videoContainer.visible
-                        onTriggered: {
-                            if (mediaPlayer.source !== "" && mediaPlayer.playbackState !== MediaPlayer.PlayingState) {
                                 mediaPlayer.play();
                             }
                         }
