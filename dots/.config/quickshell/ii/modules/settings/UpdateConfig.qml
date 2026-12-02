@@ -85,7 +85,7 @@ ContentPage {
         onExited: (code) => root.snapshotsAvailable = (code === 0)
     }
 
-    // Mainstream ships no AUR helper, so the AUR switch only shows when yay or paru is installed.
+    // Mainstream ships no AUR helper, so the AUR switch is dimmed unless yay or paru is installed.
     property bool aurHelperPresent: false
 
     // sudo names a refused account only in the session's language; Mainstream's administrators are the wheel group.
@@ -112,7 +112,6 @@ ContentPage {
     property bool resolveInstalled: false
     readonly property bool flagAutoRebuildQuickshell: Config.options.updates.advanced.autoRebuildQuickshell
     readonly property bool flagEdge: Config.options.updates.advanced.edge
-    property string customArgs: ""
 
     // Hidden from startup, the tips have no width to wrap at and report too little
     // height, so a floor keeps the terminal's full space on a cold reopen.
@@ -140,9 +139,10 @@ ContentPage {
         if (flagSkipResolve)           args.push("--skip-resolve");
         if (flagAutoRebuildQuickshell) args.push("--auto-rebuild-quickshell");
         if (flagEdge)                  args.push("--edge");
-        if (customArgs.trim().length > 0) {
+        const customArgs = customArgsField.text.trim();
+        if (customArgs.length > 0) {
             // For topgrade, after -- so the helper passes them on instead of taking them.
-            let extra = customArgs.trim().split(/\s+/);
+            let extra = customArgs.split(/\s+/);
             args.push("--");
             for (let i = 0; i < extra.length; i++) args.push(extra[i]);
         }
@@ -1000,6 +1000,7 @@ ContentPage {
                     }
                 }
                 ConfigSwitch {
+                    enabled: !root.flagSkipExtras
                     buttonIcon: "memory"
                     text: Translation.tr("Skip firmware updates")
                     checked: root.flagSkipFirmware
@@ -1071,9 +1072,9 @@ ContentPage {
                 }
             }
             ConfigRow {
-                visible: root.aurHelperPresent
                 uniform: true
                 ConfigSwitch {
+                    enabled: root.aurHelperPresent
                     buttonIcon: "block"
                     text: Translation.tr("Disable AUR (yay/paru)")
                     checked: root.flagSkipAur
@@ -1095,17 +1096,13 @@ ContentPage {
                 border.color: Appearance.m3colors.m3outlineVariant
                 border.width: 1
 
-                TextInput {
+                StyledTextInput {
                     id: customArgsField
                     anchors {
                         fill: parent
                         margins: 8
                     }
-                    text: root.customArgs
-                    onTextChanged: root.customArgs = text
-                    color: Appearance.colors.colOnLayer1
                     font.family: Appearance.font.family.monospace
-                    font.pixelSize: Appearance.font.pixelSize.small
                     clip: true
 
                     StyledText {
