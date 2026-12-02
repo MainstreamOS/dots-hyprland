@@ -800,13 +800,12 @@ print(json.dumps(result))
     }
 
     // Writes the entire monitors.lua from current pendingChanges for
-    // every monitor at once. The page now exposes a single Apply
-    // button (rather than one per monitor) — this matches the
-    // function's actual behavior (it's always written every monitor
-    // every time anyway) and avoids the multi-screen flash users got
-    // when clicking Apply on each monitor in turn.
+    // every monitor at once, then reloads once.
     function applyAllChanges() {
         if (monitors.length === 0) return;
+        // Clicking Apply again shows the screen is readable, and a countdown left running
+        // would write the previous file back over this one.
+        if (revertPending) keepChanges();
         // Snapshot the file's pre-apply content so the revert banner can
         // restore it. lastReadMonitorsConf is updated whenever
         // readConfProc finishes (page load + every successful apply
@@ -833,11 +832,6 @@ print(json.dumps(result))
             if (wsLines.length > 0) blocks.push(wsLines.join("\n"));
         }
         let fileContent = blocks.join("\n\n") + "\n";
-        // Embed content directly in the Python script to avoid argv newline issues
-        let escaped = fileContent
-            .replace(/\\/g, "\\\\")
-            .replace(/'/g, "\\'")
-            .replace(/\n/g, "\\n");
         // An output that stops duplicating another has to reconnect before the reload,
         // or Hyprland leaves it without a wl_output and the shell cannot draw on it.
         const standalone = monitors.map(mon => mon.name).filter(name => {
@@ -863,13 +857,7 @@ print(json.dumps(result))
             else revert.push([lidScript, "on", mon.name].concat(before));
         });
         revertSteps = revert;
-        let py = stepsScript(steps) +
-            "path = '" + displayConfigPage.monitorsConfPath + "'\n" +
-            "content = '" + escaped + "'\n" +
-            "open(path, 'w').write(content)\n";
-        writeProc.command = ["python3", "-c", py];
-        writeProc.running = false;
-        writeProc.running = true;
+        runWrite(writeConfScript(steps, fileContent));
     }
 
     readonly property string lidScript: `${Quickshell.env("HOME")}/.config/hypr/hyprland/scripts/clamshell.sh`
@@ -882,6 +870,18 @@ print(json.dumps(result))
             "        subprocess.run(step)\n" +
             "    except OSError:\n" +
             "        pass\n";
+    }
+
+    // A JSON string is also a valid Python string literal.
+    function writeConfScript(steps, content) {
+        return stepsScript(steps) +
+            "open(" + JSON.stringify(monitorsConfPath) + ", 'w').write(" + JSON.stringify(content) + ")\n";
+    }
+
+    function runWrite(py) {
+        writeProc.command = ["python3", "-c", py];
+        writeProc.running = false;
+        writeProc.running = true;
     }
 
     // User clicked "Keep" on the revert banner — accept the new config.
@@ -900,22 +900,12 @@ print(json.dumps(result))
     // existing writeProc → reloadProc chain. _showBannerAfterNextReload
     // is already false at this point (cleared when the original Apply's
     // banner came up), so this reload won't trigger a fresh banner.
+    // An empty snapshot is a real state too: monitors.lua was missing or empty.
     function revertChanges() {
         revertCountdownTimer.stop();
         revertPending = false;
         revertSecondsRemaining = 0;
-        if (revertSnapshot.length === 0) return;
-        let escaped = revertSnapshot
-            .replace(/\\/g, "\\\\")
-            .replace(/'/g, "\\'")
-            .replace(/\n/g, "\\n");
-        let py = stepsScript(revertSteps) +
-            "path = '" + displayConfigPage.monitorsConfPath + "'\n" +
-            "content = '" + escaped + "'\n" +
-            "open(path, 'w').write(content)\n";
-        writeProc.command = ["python3", "-c", py];
-        writeProc.running = false;
-        writeProc.running = true;
+        runWrite(writeConfScript(revertSteps, revertSnapshot));
     }
 
     // Fires the revert via Quickshell.execDetached so it survives the
@@ -924,15 +914,7 @@ print(json.dumps(result))
     // revertChanges() but doesn't need any QML state afterward — the
     // page is going away.
     function revertChangesDetached() {
-        if (revertSnapshot.length === 0) return;
-        let escaped = revertSnapshot
-            .replace(/\\/g, "\\\\")
-            .replace(/'/g, "\\'")
-            .replace(/\n/g, "\\n");
-        let py = stepsScript(revertSteps) +
-            "path = '" + displayConfigPage.monitorsConfPath + "'\n" +
-            "content = '" + escaped + "'\n" +
-            "open(path, 'w').write(content)\n" +
+        let py = writeConfScript(revertSteps, revertSnapshot) +
             "subprocess.run(['hyprctl', 'reload'])\n" +
             "subprocess.run(" + JSON.stringify(inViewCommand) + ")\n";
         Quickshell.execDetached(["python3", "-c", py]);
@@ -1355,12 +1337,7 @@ print(json.dumps(result))
                 displayConfigPage.revertSecondsRemaining = 15;
                 displayConfigPage.revertPending = true;
                 revertCountdownTimer.start();
-                // Snap the Flickable back to the top so the banner is
-                // unmissable. ContentPage extends StyledFlickable, so
-                // contentY=0 puts row 0 of contentColumn at the visible
-                // top regardless of where the user had scrolled to (the
-                // bottom of the page when clicking a per-monitor Apply
-                // is the typical case).
+                // Scroll to the top so the banner is unmissable: Apply sits at the bottom.
                 displayConfigPage.contentY = 0;
             }
         }
@@ -1401,7 +1378,7 @@ print(json.dumps(result))
     // appears in similar settings tools.
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: visible ? 60 : 0
+        Layout.preferredHeight: 60
         visible: displayConfigPage.revertPending
         color: Appearance.colors.colSecondaryContainer
         radius: Appearance.rounding.normal
@@ -3012,22 +2989,13 @@ print(json.dumps(result))
                     }
                 }
             }
-
-            // Per-monitor Apply button removed — replaced by the
-            // single page-level "Apply" below the Repeater. The
-            // function always wrote every monitor anyway; the
-            // per-monitor click just caused N reloads for one
-            // logical change.
         }
         }   // close Loader wrapping the delegate (sourceComponent above)
     }
 
     // ── Apply changes ──────────────────────────────────────────────────────
-    // Single Apply for the whole page. applyAllChanges() loops every
-    // monitor's pendingChanges and writes one full monitors.lua, then
-    // reloads once — versus the old behavior of clicking Apply per
-    // monitor and triggering N reloads in sequence (each flashing the
-    // outputs).
+    // One Apply for the whole page, so a change across monitors costs a
+    // single reload (each reload flashes the outputs).
     RowLayout {
         Layout.fillWidth: true
 
