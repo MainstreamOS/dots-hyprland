@@ -30,20 +30,19 @@ FocusScope {
     implicitWidth: 200
     implicitHeight: 80
 
+    // The capture submap holds only a pass-through Escape, so bound keys and
+    // clicks reach this item. Lua-mode hyprctl dispatch takes hl.dsp forms.
     function start() {
         if (capturing) return
         capturing = true
         forceActiveFocus()
-        // Push capture submap to suppress active binds while recording.
-        if (!mouseMode)
-            Quickshell.execDetached(["hyprctl", "dispatch", "submap", submapName])
+        Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.submap("' + submapName + '")'])
     }
 
     function stop() {
         if (!capturing) return
         capturing = false
-        if (!mouseMode)
-            Quickshell.execDetached(["hyprctl", "dispatch", "submap", "global"])
+        Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.submap("reset")'])
     }
 
     onCapturingChanged: if (!capturing) focus = false
@@ -58,7 +57,7 @@ FocusScope {
         return out
     }
 
-    function _qtKeyToHypr(qtKey, eventText) {
+    function _qtKeyToHypr(qtKey, nativeScanCode) {
         // Modifier-only press → null (will be ignored)
         if (qtKey === Qt.Key_Shift || qtKey === Qt.Key_Control
                 || qtKey === Qt.Key_Alt || qtKey === Qt.Key_Meta
@@ -112,12 +111,9 @@ FocusScope {
         map[Qt.Key_AsciiTilde] = "asciitilde"
         if (map[qtKey] !== undefined) return map[qtKey]
 
-        // Last resort: use eventText if it's a single printable char.
-        if (eventText && eventText.length === 1) {
-            const ch = eventText.charCodeAt(0)
-            if (ch >= 0x20 && ch < 0x7f) return eventText
-        }
-        return null
+        // Anything else (shifted symbols, other layouts' letters, media keys) goes by
+        // keycode: the character it types is no keysym name, so a bind on it never fires.
+        return nativeScanCode > 0 ? "code:" + nativeScanCode : null
     }
 
     Keys.onPressed: (event) => {
@@ -137,7 +133,7 @@ FocusScope {
             return
         }
 
-        const keyName = root._qtKeyToHypr(event.key, event.text)
+        const keyName = root._qtKeyToHypr(event.key, event.nativeScanCode)
         if (keyName === null) {
             // Modifier-only press — wait for the actual key.
             event.accepted = true
