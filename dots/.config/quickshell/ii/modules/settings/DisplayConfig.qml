@@ -1880,14 +1880,20 @@ except Exception:
                 if (caps) return caps.hdr ?? false;
                 return false;
             }
-            // Always-on pill set: Auto, DCI P3, Adobe RGB, Apple RGB,
-            // and HDR (HDR only if the panel is HDR-capable). Anything
-            // else that capabilitiesProc flags as supported by the panel
-            // gets inserted just before HDR — currently that's BT2020,
-            // gated on the CTA-861 Colorimetry Data Block. A previously-
-            // saved mode that's not in the always-on set (e.g. cm = srgb
-            // from an older config) is also restored so the picker doesn't
-            // silently drop the user's current selection.
+            readonly property bool iccActive: (pending.iccProfile ?? "") !== ""
+            readonly property bool hdrSelected: {
+                let cm = pending.colorMode ?? "srgb";
+                return cm === "hdr" || cm === "hdredid";
+            }
+            // An ICC profile wins over HDR when the file is written, and
+            // HDR then forces 10-bit.
+            readonly property bool hdrInEffect: hdrSelected && !iccActive
+            // Pill set: Auto, DCI P3, Adobe RGB and Apple RGB, plus BT2020
+            // when the panel's CTA-861 Colorimetry Data Block lists it and
+            // HDR when hdrSupported. A previously-saved
+            // mode that's not in the set (e.g. cm = srgb from an older
+            // config) is also restored so the picker doesn't silently drop
+            // the user's current selection.
             readonly property var supportedColorModes: {
                 let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
                 let cur = monitorSection.pending.colorMode ?? "srgb";
@@ -2131,13 +2137,10 @@ except Exception:
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
                     // ── Row: VRR ───────────────────────────────────────────
-                    Item {
-                        id: vrrRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        opacity: monitorSection.vrrSupported ? 1.0 : 0.4
-
-                        property bool popupOpen: vrrPopup.visible
+                    DropdownRow {
+                        label: "VRR"
+                        available: monitorSection.vrrSupported
+                        unavailableText: Translation.tr("VRR is not supported by this display or driver.")
 
                         readonly property var vrrOptions: [
                             { label: Translation.tr("Off"),              value: 0 },
@@ -2145,144 +2148,36 @@ except Exception:
                             { label: Translation.tr("Fullscreen Only"),  value: 2 },
                         ]
 
-                        property string vrrLabel: {
-                            let v = monitorSection.pending.vrr ?? 0;
-                            let opt = vrrOptions.find(o => o.value === v);
-                            return opt ? opt.label : Translation.tr("Off");
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: (vrrArea.containsMouse && monitorSection.vrrSupported) ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: "VRR"
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: vrrRow.vrrLabel
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: vrrRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: vrrArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: monitorSection.vrrSupported
-                            cursorShape: monitorSection.vrrSupported ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: vrrPopup.visible ? vrrPopup.close() : vrrPopup.open()
-                        }
-
-                        StyledToolTip {
-                            visible: !monitorSection.vrrSupported
-                            y: (parent.height - implicitHeight) / 2
-                            text: Translation.tr("VRR is not supported by this display or driver.")
-                        }
-
-                        SelectPopup {
-                            id: vrrPopup
-                            options: vrrRow.vrrOptions
-                            currentIndex: vrrRow.vrrOptions.findIndex(o => o.value === (monitorSection.pending.vrr ?? 0))
-                            onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "vrr", modelData.value)
-                        }
+                        options: vrrOptions
+                        currentIndex: vrrOptions.findIndex(o => o.value === (monitorSection.pending.vrr ?? 0))
+                        valueText: currentIndex >= 0 ? vrrOptions[currentIndex].label : Translation.tr("Off")
+                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "vrr", modelData.value)
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
                     // ── Row: 10-bit ────────────────────────────────────────
-                    //
-                    // KNOWN ISSUE: with 10-bit ON, Hyprland 0.55.0 renegotiates
-                    // the DRM swapchain (XR24 ↔ XR30) on every layer-surface
-                    // composition change, producing a brief flicker on every
-                    // overview / app drawer / wallpaper selector open/close.
-                    // Upstream fix lives in commit dab9649 ("monitor: don't
-                    // modeset on reserved changes", #14397) — released after
-                    // 0.55.0. When updated past that commit, the flicker
-                    // should stop and this toggle becomes free of side effects.
-                    Item {
-                        id: tenBitRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        opacity: monitorSection.tenBitSupported ? 1.0 : 0.4
+                    DropdownRow {
+                        label: "10-bit"
+                        bottomRadius: Appearance.rounding.normal
+                        // HDR writes bitdepth = 10 whatever this says, so it shows On and stays put.
+                        available: monitorSection.tenBitSupported && !monitorSection.hdrInEffect
+                        unavailableText: !monitorSection.tenBitSupported
+                            ? Translation.tr("10-bit color is not supported by this display or driver.")
+                            : Translation.tr("HDR always uses 10-bit color, so this stays on while HDR is on.")
 
-                        property bool popupOpen: tenBitPopup.visible
-                        property bool is10bit: (displayConfigPage.pendingChanges[monitorSection.monName]?.bitdepth ?? 8) === 10
-
+                        readonly property bool is10bit: monitorSection.hdrInEffect || (monitorSection.pending.bitdepth ?? 8) === 10
                         readonly property var tenBitOptions: [
                             { label: Translation.tr("Off"), value: false },
                             { label: Translation.tr("On"),  value: true  },
                         ]
 
-                        Rectangle {
-                            anchors.fill: parent
-                            bottomLeftRadius: Appearance.rounding.normal
-                            bottomRightRadius: Appearance.rounding.normal
-                            color: (tenBitArea.containsMouse && monitorSection.tenBitSupported) ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: "10-bit"
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: tenBitRow.is10bit ? Translation.tr("On") : Translation.tr("Off")
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: tenBitRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: tenBitArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: monitorSection.tenBitSupported
-                            cursorShape: monitorSection.tenBitSupported ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: tenBitPopup.visible ? tenBitPopup.close() : tenBitPopup.open()
-                        }
-
-                        StyledToolTip {
-                            visible: !monitorSection.tenBitSupported
-                            y: (parent.height - implicitHeight) / 2
-                            text: Translation.tr("10-bit color is not supported by this display or driver.")
-                        }
-
-                        SelectPopup {
-                            id: tenBitPopup
-                            options: tenBitRow.tenBitOptions
-                            currentIndex: tenBitRow.tenBitOptions.findIndex(o => o.value === tenBitRow.is10bit)
-                            onSelected: (modelData, index) => {
-                                if (tenBitRow.is10bit === modelData.value) return;
-                                displayConfigPage.updatePending(monitorSection.monName, "bitdepth", modelData.value ? 10 : 8);
-                            }
+                        options: tenBitOptions
+                        currentIndex: tenBitOptions.findIndex(o => o.value === is10bit)
+                        valueText: is10bit ? Translation.tr("On") : Translation.tr("Off")
+                        onSelected: (modelData, index) => {
+                            if (is10bit === modelData.value) return;
+                            displayConfigPage.updatePending(monitorSection.monName, "bitdepth", modelData.value ? 10 : 8);
                         }
                     }
                 }
@@ -2519,76 +2414,27 @@ except Exception:
                         implicitHeight: 1
                         color: Appearance.m3colors.m3outlineVariant
                         opacity: 0.5
-                        visible: { let cm = monitorSection.pending.colorMode ?? "srgb"; return cm === "hdr" || cm === "hdredid"; }
+                        visible: monitorSection.hdrSelected
                     }
 
-                    Item {
-                        id: hdrModeRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        visible: { let cm = monitorSection.pending.colorMode ?? "srgb"; return cm === "hdr" || cm === "hdredid"; }
+                    DropdownRow {
+                        visible: monitorSection.hdrSelected
+                        label: Translation.tr("HDR Mode")
+                        bottomRadius: Appearance.rounding.normal
 
-                        property bool popupOpen: hdrModePopup.visible
                         readonly property var hdrModeOptions: [
                             { label: Translation.tr("Fullscreen Only"), value: 1 },
                             { label: Translation.tr("Always On"),       value: 2 },
                         ]
-                        property string hdrModeLabel: {
-                            let v = monitorSection.pending.hdrMode || 1;
-                            let opt = hdrModeOptions.find(o => o.value === v);
-                            return opt ? opt.label : Translation.tr("Fullscreen Only");
-                        }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            bottomLeftRadius:  Appearance.rounding.normal
-                            bottomRightRadius: Appearance.rounding.normal
-                            color: hdrModeArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("HDR Mode")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: hdrModeRow.hdrModeLabel
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: hdrModeRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: hdrModeArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: hdrModePopup.visible ? hdrModePopup.close() : hdrModePopup.open()
-                        }
-
-                        SelectPopup {
-                            id: hdrModePopup
-                            options: hdrModeRow.hdrModeOptions
-                            currentIndex: hdrModeRow.hdrModeOptions.findIndex(o => o.value === (monitorSection.pending.hdrMode || 1))
-                            onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                                hdrMode: modelData.value,
-                                bitdepth: 10,
-                            })
-                        }
+                        options: hdrModeOptions
+                        currentIndex: hdrModeOptions.findIndex(o => o.value === (monitorSection.pending.hdrMode || 1))
+                        valueText: currentIndex >= 0 ? hdrModeOptions[currentIndex].label : Translation.tr("Fullscreen Only")
+                        onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
+                            hdrMode: modelData.value,
+                            bitdepth: 10,
+                        })
                     }
-
                 }
             }
 
@@ -2721,31 +2567,14 @@ except Exception:
                         }
                     }
 
-                    // ── Fine-tune: SDR category header ────────────────────
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: visible ? 32 : 0
-                        visible: fineTuneHeader.expanded && fineTuneHeader.visible
-                        clip: true
-                        opacity: (monitorSection.pending.hdrMode || 1) === 1 ? 0.38 : 1.0
-                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-
-                        Rectangle {
-                            anchors { top: parent.top; left: parent.left; right: parent.right }
-                            implicitHeight: 1
-                            color: Appearance.m3colors.m3outlineVariant
-                            opacity: 0.5
-                        }
-                        StyledText {
-                            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 16 }
-                            text: "SDR"
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colSubtext
-                        }
+                    // ── Fine-tune: SDR ─────────────────────────────────────
+                    // SDR settings only apply with HDR Always On.
+                    FineTuneHeader {
+                        text: "SDR"
+                        visible: fineTuneHeader.expanded
+                        dimmed: (monitorSection.pending.hdrMode || 1) === 1
                     }
 
-                    // ── SDR sliders ────────────────────────────────────────
                     Repeater {
                         model: [
                             { label: Translation.tr("SDR Brightness"),        prop: "sdrBrightness",   minV: 0.5, maxV: 3.0, step: 0.01,  dec: 3 },
@@ -2753,184 +2582,32 @@ except Exception:
                             { label: Translation.tr("SDR Minimum Luminance"), prop: "sdrMinLuminance", minV: 0.0, maxV: 0.1, step: 0.001, dec: 4 },
                             { label: Translation.tr("SDR Max Luminance"),     prop: "sdrMaxLuminance", minV: 80,  maxV: 1000, step: 5,     dec: 0 },
                         ]
-                        delegate: Item {
-                            id: sdrSliderRow
-                            required property var modelData
-                            required property int index
-                            Layout.fillWidth: true
-                            implicitHeight: visible ? 44 : 0
-                            visible: fineTuneHeader.expanded && fineTuneHeader.visible
-                            clip: true
-                            opacity: (monitorSection.pending.hdrMode || 1) === 1 ? 0.38 : 1.0
-                            enabled: (monitorSection.pending.hdrMode || 1) !== 1
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
-                            Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-                            Rectangle {
-                                anchors { top: parent.top; left: parent.left; right: parent.right }
-                                implicitHeight: 1
-                                color: Appearance.m3colors.m3outlineVariant
-                                opacity: 0.25
-                            }
-                            RowLayout {
-                                anchors { fill: parent; leftMargin: 24; rightMargin: 16 }
-                                spacing: 10
-                                StyledText {
-                                    text: sdrSliderRow.modelData.label
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnLayer2
-                                    Layout.minimumWidth: 172
-                                }
-                                Slider {
-                                    id: sdrFineSlider
-                                    Layout.fillWidth: true
-                                    from:     sdrSliderRow.modelData.minV
-                                    to:       sdrSliderRow.modelData.maxV
-                                    stepSize: sdrSliderRow.modelData.step
-                                    value: {
-                                        let p = monitorSection.pending;
-                                        let prop = sdrSliderRow.modelData.prop;
-                                        return p[prop] ?? displayConfigPage.hdrDefaults[prop] ?? 0;
-                                    }
-                                    onMoved: displayConfigPage.updatePending(monitorSection.monName, sdrSliderRow.modelData.prop, value)
-                                    background: Rectangle {
-                                        x: sdrFineSlider.leftPadding
-                                        y: sdrFineSlider.topPadding + sdrFineSlider.availableHeight / 2 - height / 2
-                                        width: sdrFineSlider.availableWidth; height: 3; radius: 2
-                                        color: Appearance.colors.colLayer3
-                                        Rectangle {
-                                            width: sdrFineSlider.visualPosition * parent.width
-                                            height: parent.height; radius: 2
-                                            color: monitorSection.monColor
-                                        }
-                                    }
-                                    handle: Rectangle {
-                                        x: sdrFineSlider.leftPadding + sdrFineSlider.visualPosition * (sdrFineSlider.availableWidth - width)
-                                        y: sdrFineSlider.topPadding + sdrFineSlider.availableHeight / 2 - height / 2
-                                        width: 14; height: 14; radius: 7
-                                        color: sdrFineSlider.pressed ? Qt.lighter(monitorSection.monColor, 1.2) : monitorSection.monColor
-                                        Behavior on color { ColorAnimation { duration: 80 } }
-                                    }
-                                }
-                                StyledText {
-                                    text: {
-                                        let p = monitorSection.pending;
-                                        let prop = sdrSliderRow.modelData.prop;
-                                        return (p[prop] ?? displayConfigPage.hdrDefaults[prop] ?? 0).toFixed(sdrSliderRow.modelData.dec);
-                                    }
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    font.family: "monospace"
-                                    color: Appearance.colors.colSubtext
-                                    horizontalAlignment: Text.AlignRight
-                                    Layout.minimumWidth: 56
-                                }
-                            }
+                        delegate: FineTuneSlider {
+                            visible: fineTuneHeader.expanded
+                            dimmed: (monitorSection.pending.hdrMode || 1) === 1
+                            accent: monitorSection.monColor
+                            value: monitorSection.pending[modelData.prop] ?? displayConfigPage.hdrDefaults[modelData.prop] ?? 0
+                            onEdited: value => displayConfigPage.updatePending(monitorSection.monName, modelData.prop, value)
                         }
                     }
 
-                    // ── Fine-tune: HDR category header ────────────────────
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: visible ? 32 : 0
-                        visible: fineTuneHeader.expanded && fineTuneHeader.visible
-                        clip: true
-                        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-
-                        Rectangle {
-                            anchors { top: parent.top; left: parent.left; right: parent.right }
-                            implicitHeight: 1
-                            color: Appearance.m3colors.m3outlineVariant
-                            opacity: 0.5
-                        }
-                        StyledText {
-                            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 16 }
-                            text: "HDR"
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colSubtext
-                        }
+                    // ── Fine-tune: HDR ─────────────────────────────────────
+                    FineTuneHeader {
+                        text: "HDR"
+                        visible: fineTuneHeader.expanded
                     }
 
-                    // ── HDR sliders ────────────────────────────────────────
                     Repeater {
                         model: [
                             { label: Translation.tr("HDR Minimum Luminance"), prop: "minLuminance",    minV: 0.0, maxV: 0.5,  step: 0.001, dec: 4 },
                             { label: Translation.tr("HDR Maximum Luminance"), prop: "maxLuminance",    minV: 100, maxV: 2000, step: 10,    dec: 0 },
                             { label: Translation.tr("HDR Average Luminance"), prop: "maxAvgLuminance", minV: 100, maxV: 1600, step: 10,    dec: 0 },
                         ]
-                        delegate: Item {
-                            id: hdrSliderRow
-                            required property var modelData
-                            required property int index
-                            property bool isLast: index === 2
-                            Layout.fillWidth: true
-                            implicitHeight: visible ? 44 : 0
-                            visible: fineTuneHeader.expanded && fineTuneHeader.visible
-                            clip: true
-                            Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-                            Rectangle {
-                                anchors.fill: parent
-                                bottomLeftRadius:  hdrSliderRow.isLast ? Appearance.rounding.normal : 0
-                                bottomRightRadius: hdrSliderRow.isLast ? Appearance.rounding.normal : 0
-                                color: "transparent"
-                            }
-                            Rectangle {
-                                anchors { top: parent.top; left: parent.left; right: parent.right }
-                                implicitHeight: 1
-                                color: Appearance.m3colors.m3outlineVariant
-                                opacity: 0.25
-                            }
-                            RowLayout {
-                                anchors { fill: parent; leftMargin: 24; rightMargin: 16 }
-                                spacing: 10
-                                StyledText {
-                                    text: hdrSliderRow.modelData.label
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnLayer2
-                                    Layout.minimumWidth: 172
-                                }
-                                Slider {
-                                    id: hdrFineSlider
-                                    Layout.fillWidth: true
-                                    from:     hdrSliderRow.modelData.minV
-                                    to:       hdrSliderRow.modelData.maxV
-                                    stepSize: hdrSliderRow.modelData.step
-                                    value: {
-                                        let p = monitorSection.pending;
-                                        let prop = hdrSliderRow.modelData.prop;
-                                        return p[prop] ?? displayConfigPage.hdrDefaults[prop] ?? 0;
-                                    }
-                                    onMoved: displayConfigPage.updatePending(monitorSection.monName, hdrSliderRow.modelData.prop, value)
-                                    background: Rectangle {
-                                        x: hdrFineSlider.leftPadding
-                                        y: hdrFineSlider.topPadding + hdrFineSlider.availableHeight / 2 - height / 2
-                                        width: hdrFineSlider.availableWidth; height: 3; radius: 2
-                                        color: Appearance.colors.colLayer3
-                                        Rectangle {
-                                            width: hdrFineSlider.visualPosition * parent.width
-                                            height: parent.height; radius: 2
-                                            color: monitorSection.monColor
-                                        }
-                                    }
-                                    handle: Rectangle {
-                                        x: hdrFineSlider.leftPadding + hdrFineSlider.visualPosition * (hdrFineSlider.availableWidth - width)
-                                        y: hdrFineSlider.topPadding + hdrFineSlider.availableHeight / 2 - height / 2
-                                        width: 14; height: 14; radius: 7
-                                        color: hdrFineSlider.pressed ? Qt.lighter(monitorSection.monColor, 1.2) : monitorSection.monColor
-                                        Behavior on color { ColorAnimation { duration: 80 } }
-                                    }
-                                }
-                                StyledText {
-                                    text: {
-                                        let p = monitorSection.pending;
-                                        let prop = hdrSliderRow.modelData.prop;
-                                        return (p[prop] ?? displayConfigPage.hdrDefaults[prop] ?? 0).toFixed(hdrSliderRow.modelData.dec);
-                                    }
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    font.family: "monospace"
-                                    color: Appearance.colors.colSubtext
-                                    horizontalAlignment: Text.AlignRight
-                                    Layout.minimumWidth: 56
-                                }
-                            }
+                        delegate: FineTuneSlider {
+                            visible: fineTuneHeader.expanded
+                            accent: monitorSection.monColor
+                            value: monitorSection.pending[modelData.prop] ?? displayConfigPage.hdrDefaults[modelData.prop] ?? 0
+                            onEdited: value => displayConfigPage.updatePending(monitorSection.monName, modelData.prop, value)
                         }
                     }
                 }
