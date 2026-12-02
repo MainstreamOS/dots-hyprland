@@ -30,15 +30,9 @@ Singleton {
     // The entry a write is in flight for, so its row can hold still.
     property string busyId: ""
 
-    function load() {} // For forcing singleton initialization
-
     function refresh() {
         listReader.running = false;
         listReader.running = true;
-    }
-
-    function has(entryId) {
-        return root.entries.some(entry => entry.id === entryId);
     }
 
     function setEnabled(entryId, value) {
@@ -72,12 +66,12 @@ Singleton {
     Process {
         id: listReader
         command: [root.scriptPath, "list"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => listReader.buf += data + "\n" }
-        onExited: {
+        stdout: StdioCollector { id: listOutput }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one has only part of the list.
+            if (exitStatus !== 0) return;
             const next = [];
-            for (const line of listReader.buf.split("\n")) {
+            for (const line of listOutput.text.split("\n")) {
                 if (line.length === 0) continue;
                 const parts = line.split("\t");
                 if (parts.length < 4) continue;

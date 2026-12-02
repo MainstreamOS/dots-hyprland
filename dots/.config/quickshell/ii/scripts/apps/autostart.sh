@@ -235,6 +235,16 @@ cmd_add() {
     source="$(find_app_file "$id")" || { echo "autostart.sh: no app named $id" >&2; return 1; }
     mkdir -p "$USER_DIR"
     local target="$USER_DIR/$id.desktop"
+    # A file of yours already there keeps its own launch options and is only
+    # switched back on. A bare stub with no system entry behind it is replaced.
+    if [ -f "$target" ]; then
+        local exec
+        IFS=$'\037' read -r _ _ _ exec _ _ _ _ _ <<< "$(read_entry "$target")"
+        if [ -n "$exec" ] || find_system_file "$id" >/dev/null; then
+            cmd_enable "$id"
+            return
+        fi
+    fi
     # The app's own entry travels across so its name and icon come with it.
     # What is dropped is everything that would keep it from starting: the
     # switch, the do-not-show flag, and the lists naming other desktops, since

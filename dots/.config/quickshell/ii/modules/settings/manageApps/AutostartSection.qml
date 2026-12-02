@@ -88,13 +88,12 @@ ContentSection {
 
                 // Only an app added here can be dropped. One the system starts
                 // stays in the list with its switch off, which is the whole of
-                // what can be done about it without root.
+                // what can be done about it without root, so its button is dimmed.
                 RippleButton {
-                    visible: appRow.modelData.source === "added"
                     buttonRadius: Appearance.rounding.full
                     implicitWidth: 34
                     implicitHeight: 34
-                    enabled: AutostartApps.busyId === ""
+                    enabled: AutostartApps.busyId === "" && appRow.modelData.source === "added"
                     onClicked: AutostartApps.remove(appRow.modelData.id)
                     contentItem: MaterialSymbol {
                         anchors.centerIn: parent
@@ -103,7 +102,7 @@ ContentSection {
                         iconSize: Appearance.font.pixelSize.large
                         color: Appearance.colors.colSubtext
                     }
-                    StyledToolTip { text: Translation.tr("Remove from this list") }
+                    StyledToolTip { text: appRow.modelData.source === "added" ? Translation.tr("Remove from this list") : Translation.tr("Comes with your system, so you can only switch it off") }
                 }
 
                 StyledSwitch {
@@ -128,7 +127,6 @@ ContentSection {
         Layout.fillWidth: true
         Layout.topMargin: 4
         fieldIcon: "add"
-        currentId: ""
         placeholderText: Translation.tr("Add an app")
         busy: AutostartApps.busyId !== ""
         onPicked: entryId => AutostartApps.add(entryId)
