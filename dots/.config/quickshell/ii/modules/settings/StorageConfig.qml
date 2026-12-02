@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -38,6 +39,7 @@ ContentPage {
     property string browsePath: root.homePath
     property var browseResult: null
     readonly property var largeFiles: largeFinder.entries
+    readonly property var games: gamesFinder.entries
     property string entryError: ""
 
     // What each part of the disk is called, in the order a tie falls. Flatpak's two places read as one.
@@ -179,6 +181,8 @@ ContentPage {
         root.browse(root.browsePath);
         largeFinder.running = false;
         largeFinder.running = true;
+        gamesFinder.running = false;
+        gamesFinder.running = true;
     }
 
     function refreshAll() {
@@ -306,6 +310,11 @@ ContentPage {
         mode: "large"
     }
 
+    ListFinder {
+        id: gamesFinder
+        mode: "games"
+    }
+
     Process {
         id: cleaner
         stderr: StdioCollector {
@@ -376,6 +385,7 @@ ContentPage {
         id: share
         required property string name
         property int nameElide: Text.ElideRight
+        property string caption: ""
         required property real size
         required property real largest
         Layout.fillWidth: true
@@ -388,6 +398,12 @@ ContentPage {
                 text: share.name
                 elide: share.nameElide
                 color: Appearance.colors.colOnLayer1
+            }
+            StyledText {
+                visible: share.caption.length > 0
+                text: share.caption
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
             }
             StyledText {
                 text: root.formatSize(share.size)
@@ -581,6 +597,75 @@ ContentPage {
                 onConfirmed: {
                     root.confirmingEntry = "";
                     root.moveToTrash(entryRow.entry.path);
+                }
+            }
+        }
+    }
+
+    // A game is removed through its launcher, so the row offers no Trash.
+    component GameRow: Rectangle {
+        id: gameRow
+        required property var game
+        required property real largest
+        // Reading the list first makes this update once the desktop entries finish loading.
+        readonly property var launcherEntry: {
+            DesktopEntries.applications.values;
+            return (gameRow.game.apps ?? []).map(id => DesktopEntries.byId(id)).find(entry => !!entry) ?? null;
+        }
+
+        Layout.fillWidth: true
+        implicitHeight: 52
+        radius: Appearance.rounding.small
+        color: Appearance.colors.colLayer1
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 6
+            spacing: 12
+
+            Item {
+                implicitWidth: Appearance.font.pixelSize.hugeass
+                implicitHeight: Appearance.font.pixelSize.hugeass
+                IconImage {
+                    id: gameIcon
+                    anchors.fill: parent
+                    source: gameRow.game.icon ? Quickshell.iconPath(gameRow.game.icon, true) : ""
+                    visible: source != ""
+                }
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    visible: !gameIcon.visible
+                    text: "sports_esports"
+                    iconSize: Appearance.font.pixelSize.hugeass
+                    color: Appearance.colors.colOnLayer1
+                }
+            }
+
+            ShareLine {
+                name: gameRow.game.name
+                caption: gameRow.game.launcher || Translation.tr("Not in a launcher")
+                size: gameRow.game.size
+                largest: gameRow.largest
+            }
+
+            RowIconButton {
+                iconName: "folder_open"
+                tip: Translation.tr("Show in Files")
+                onClicked: Qt.openUrlExternally(FileUtils.fileUrl(gameRow.game.path))
+            }
+            RowIconButton {
+                iconName: "open_in_new"
+                enabled: !!gameRow.launcherEntry
+                tip: !gameRow.game.launcher ? Translation.tr("No launcher lists this game.")
+                    : !enabled ? Translation.tr("%1 isn't installed").arg(gameRow.game.launcher)
+                    : gameRow.game.url ? Translation.tr("Open in %1").arg(gameRow.game.launcher)
+                    : Translation.tr("Open %1").arg(gameRow.game.launcher)
+                onClicked: {
+                    if (gameRow.game.url)
+                        Qt.openUrlExternally(gameRow.game.url);
+                    else
+                        gameRow.launcherEntry.execute();
                 }
             }
         }
@@ -927,7 +1012,7 @@ ContentPage {
         visible: root.largeFiles.length > 0
 
         Caption {
-            text: Translation.tr("The biggest files in Home, leaving out the hidden folders apps keep their data in.")
+            text: Translation.tr("The biggest files in Home, leaving out games and the hidden folders apps keep their data in.")
         }
 
         Repeater {
@@ -937,6 +1022,25 @@ ContentPage {
                 entry: modelData
                 listName: "large"
                 largest: root.largeFiles[0]?.size ?? 1
+            }
+        }
+    }
+
+    ContentSection {
+        icon: "sports_esports"
+        title: Translation.tr("Games")
+        visible: root.games.length > 0
+
+        Caption {
+            text: Translation.tr("Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.")
+        }
+
+        Repeater {
+            model: root.games
+            GameRow {
+                required property var modelData
+                game: modelData
+                largest: root.games[0]?.size ?? 1
             }
         }
     }

@@ -4,7 +4,8 @@
 scan             One JSON object per line as each result is ready, the last scan's first.
 cleanups         The disks and what each cleanup would free, one JSON object per line.
 list PATH        The entries of a folder inside Home with their sizes, as JSON.
-large            The largest files in Home outside hidden folders, as JSON.
+large            The largest files in Home outside hidden folders and games, as JSON.
+games            The games Steam, Heroic and Lutris installed, with their sizes, as JSON.
 clean ID         Runs one of the cleanups scan offers.
 trash PATH       Moves something inside Home to the Trash.
 """
@@ -14,12 +15,14 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
+import functools
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import closing, suppress
 from pathlib import Path
 
 HOME = Path.home()
@@ -49,14 +52,43 @@ APPIMAGE_DIRS = [
     HOME / ".local/share/appimagekit",
     HOME / ".local/share/gearlever",
 ]
+# Where launchers put games and Wine prefixes unless told otherwise: Lutris, Heroic and umu
+# use ~/Games, Minigalaxy ~/GOG Games and Faugus ~/Faugus.
+GAME_FOLDERS = [HOME / "Games", HOME / "Games/Heroic", HOME / "GOG Games", HOME / "Faugus"]
+STEAM_ROOTS = [DATA / "Steam", HOME / ".steam/steam", HOME / ".steam/root",
+               HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+               HOME / ".var/app/com.valvesoftware.Steam/data/Steam"]
+HEROIC_ROOTS = [CONFIG / "heroic", HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic"]
+LUTRIS_ROOTS = [(DATA / "lutris", CONFIG / "lutris"),
+                (HOME / ".var/app/net.lutris.Lutris/data/lutris", HOME / ".var/app/net.lutris.Lutris/config/lutris")]
+# The desktop entries each launcher installs as, so the page can tell whether it is still there.
+LAUNCHER_APPS = {"Steam": ["steam", "com.valvesoftware.Steam"],
+                 "Heroic": ["com.heroicgameslauncher.hgl", "heroic"],
+                 "Lutris": ["net.lutris.Lutris"]}
+# Steam installs Proton and its runtimes the way it installs games.
+STEAM_TOOL = re.compile(r"^(Proton\b|Steam Linux Runtime|Steamworks Common Redistributables)", re.I)
+VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
+# Lutris saves with PyYAML, which escapes anything beyond ASCII inside double quotes.
+YAML_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
+YAML_ESCAPES = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r",
+                "e": "\x1b", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029"}
 # mountinfo writes a space, tab, newline or backslash in a path as a three-digit octal escape.
 MOUNT_ESCAPE = re.compile(rb"\\([0-3][0-7]{2})")
 DESKTOP_KEYS = {"X-Mainstream-AppImage", "X-Gearlever-Location", "X-AppImage-Old-Exec", "Exec", "TryExec"}
+# Folders a game's program often sits in, below the game's own folder.
+PROGRAM_FOLDERS = {"bin", "bin32", "bin64", "binaries", "x64", "x86", "x86_64", "win32", "win64"}
 LARGEST_FILES = 15
 LARGEST_FILE_MIN = 100 * 1024 * 1024
 ENV = {**os.environ, "LC_ALL": "C"}
 # Filesystems that hold no files of the user's own.
 PSEUDO = {"tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "autofs", "ramfs", "iso9660"}
+# Where looking at a path can hang: an automount waiting to mount, a share whose server stopped answering,
+# or a FUSE daemon (fuse.* types) that stalled. fuseblk, which ntfs-3g uses, reads a local drive.
+HANGING = {"autofs", "nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs", "afs", "davfs", "fuse",
+           "lustre", "ncpfs", "coda", "orangefs", "beegfs", "gpfs",
+           # FUSE filesystems that reach over the network; local ones such as mergerfs or gocryptfs are fine.
+           "fuse.sshfs", "fuse.rclone", "fuse.s3fs", "fuse.gcsfuse", "fuse.curlftpfs", "fuse.davfs2",
+           "fuse.gvfsd-fuse", "fuse.kio-fuse", "fuse.onedriver", "fuse.goofys", "fuse.smbnetfs"}
 # The folders xdg-user-dirs makes, by their name in user-dirs.dirs.
 XDG_DEFAULTS = {"DESKTOP": "Desktop", "DOCUMENTS": "Documents", "DOWNLOAD": "Downloads", "MUSIC": "Music",
                 "PICTURES": "Pictures", "PUBLICSHARE": "Public", "TEMPLATES": "Templates", "VIDEOS": "Videos"}
@@ -131,6 +163,19 @@ def mounts_in(folder):
     """Every mount point inside a folder, network ones included, read without touching any of them."""
     points = {Path(mount) for mount, _, _ in mountinfo()}
     return {point for point in points if point != folder and point.is_relative_to(folder)}
+
+
+def touchable(path):
+    """Whether a path can be looked at without risking a hang, told from its text and mountinfo alone."""
+    path = os.path.normpath(path)
+    if not os.path.isabs(path):
+        return False
+    point, fstype = "", ""
+    for mount, _, kind in mountinfo():
+        # A mount stacked on another at the same point, such as an automount once mounted, is listed after it.
+        if len(mount) >= len(point) and (path == mount or path.startswith(mount.rstrip("/") + "/")):
+            point, fstype = mount, kind
+    return fstype not in HANGING
 
 
 def device_of(path):
@@ -314,7 +359,9 @@ def home_usage():
     home = du(*images, HOME, depth=3)
     folders = user_folders()
     parts = {key: [path] for key, path in folders.items()}
-    parts["games"] = [DATA / "Steam", HOME / ".steam/steam", HOME / "Games"]
+    # Steam libraries elsewhere in Home, such as ~/SteamLibrary, hold games too.
+    parts["games"] = [DATA / "Steam", HOME / ".steam/steam", HOME / ".var/app/com.valvesoftware.Steam", *GAME_FOLDERS,
+                      *steam_libraries(HOME)]
     parts["cache"] = [CACHE]
     parts["trash"] = [TRASH]
     parts["flatpak"] = [DATA / "flatpak"]
@@ -498,14 +545,326 @@ def is_protected(path):
 def large():
     output = run("find", str(HOME), "-xdev", "(", "-name", ".*", "-prune", ")", "-o", "-type", "f",
                  "-size", f"+{LARGEST_FILE_MIN}c", "-printf", "%b\t%p\n")
+    # A game's files are the game's: deleting one breaks it, so they stay out of this list.
+    # find stays on Home's drive, so nothing outside Home needs looking at.
+    places = [*(Path(os.path.realpath(library / "steamapps")) for library in steam_libraries(HOME)),
+              *game_paths(installed_games(HOME))]
+    prefixes = {}
+
+    def in_game(path):
+        real = Path(os.path.realpath(path))
+        if any(real.is_relative_to(place) for place in places):
+            return True
+        # A folder inside a games folder is listed as a game, while a file left loose there is not.
+        if any(real.is_relative_to(root) and real.parent != root for root in GAME_FOLDERS):
+            return True
+        for folder in Path(path).parents:
+            if folder == HOME or not folder.is_relative_to(HOME):
+                break
+            if folder not in prefixes:
+                prefixes[folder] = is_wine_prefix(folder)
+            if prefixes[folder]:
+                return True
+        return False
+
     files = []
     for line in output.splitlines():
         blocks, _, path = line.partition("\t")
-        if blocks.isdigit() and is_text(path):
+        if blocks.isdigit() and is_text(path) and not in_game(path):
             files.append({"name": os.path.basename(path), "path": path, "size": int(blocks) * 512,
                           "folder": False, "protected": False})
     files.sort(key=lambda entry: entry["size"], reverse=True)
     print(json.dumps({"entries": files[:LARGEST_FILES]}))
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def read_vdf(path):
+    """A text VDF or ACF file as nested dicts with lowercase keys, or {} when it can't be read."""
+    try:
+        text = Path(path).read_text(errors="replace")
+    except OSError:
+        return {}
+    stack, key = [{}], None
+    for quoted, brace in VDF_TOKEN.findall(re.sub(r"^\s*//.*$", "", text, flags=re.M)):
+        if brace == "{":
+            child = {}
+            if key is not None:
+                stack[-1][key] = child
+            stack.append(child)
+            key = None
+        elif brace == "}":
+            if len(stack) > 1:
+                stack.pop()
+            key = None
+        elif key is None:
+            key = re.sub(r"\\(.)", r"\1", quoted).lower()
+        else:
+            stack[-1][key] = re.sub(r"\\(.)", r"\1", quoted)
+            key = None
+    return stack[0]
+
+
+def field(record, key, kind=str):
+    """record[key] when it is of that kind, or an empty one: what other programs write can hold anything."""
+    value = record.get(key) if isinstance(record, dict) else None
+    return value if isinstance(value, kind) else kind()
+
+
+def yaml_value(pieces):
+    """A YAML value from its lines, as PyYAML writes one."""
+    text = pieces[0]
+    for piece in pieces[1:]:
+        # An odd run of backslashes at the end of a double-quoted line joins the next line directly.
+        trailing = len(text) - len(text.rstrip("\\"))
+        text = text[:-1] + piece if text.startswith('"') and trailing % 2 else f"{text} {piece}"
+    if len(text) > 1 and text[0] == text[-1] == '"':
+        return YAML_ESCAPE.sub(lambda match: chr(int(match[1][1:], 16)) if len(match[1]) > 1
+                               else YAML_ESCAPES.get(match[1], match[1]), text[1:-1])
+    if len(text) > 1 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def lutris_game_block(path):
+    """The game section of a Lutris game's YAML, read without a YAML library."""
+    found, inside, last = {}, False, None
+    try:
+        lines = Path(path).read_text(errors="replace").splitlines()
+    except OSError:
+        return {}
+    for line in lines:
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            inside, last = line.rstrip() == "game:", None
+            continue
+        match = re.match(r"^  (\w+):\s*(.*)$", line) if inside else None
+        if match:
+            last = match[1]
+            found[last] = [match[2].strip()]
+        elif inside and last and line.startswith("    "):
+            found[last].append(line.strip())
+    return {key: yaml_value(pieces) for key, pieces in found.items()}
+
+
+def is_wine_prefix(folder):
+    return (folder / "drive_c").is_dir() and any((folder / name).is_file() for name in ("user.reg", "system.reg"))
+
+
+def is_shared_folder(path):
+    """Home, its everyday folders and the folders apps and games are kept in hold more than one thing."""
+    if path.is_relative_to(HOME):
+        return (path == HOME or path in home_folders().values() or path in APPIMAGE_DIRS or path in GAME_FOLDERS
+                or any(str(path) == mount for mount, _, _ in mounts()))
+    drive = next((Path(mount) for mount, _, _ in mounts() if path.is_relative_to(mount)), None)
+    return drive is None or drive == Path("/") or path == drive
+
+
+def game_folder(executable):
+    """The folder a game lives in, from where its program is, or None when that folder holds more than the game."""
+    folder = Path(executable).parent
+    # A program inside a Wine prefix, a store launcher's game for one, belongs to that prefix.
+    for parent in (folder, *folder.parents):
+        if parent == HOME or len(parent.parts) < 3:
+            break
+        if is_wine_prefix(parent):
+            return parent
+    roots = [root for root in GAME_FOLDERS if folder != root and folder.is_relative_to(root)]
+    if roots:
+        root = max(roots, key=lambda root: len(root.parts))
+        folder = root / folder.relative_to(root).parts[0]
+    else:
+        while folder.name.lower() in PROGRAM_FOLDERS:
+            folder = folder.parent
+    return None if is_shared_folder(folder) else folder
+
+
+def library_contentid(folder):
+    return field(field(read_vdf(folder / "libraryfolder.vdf"), "libraryfolder", dict), "contentid")
+
+
+@functools.cache
+def steam_libraries(inside=None):
+    """Every Steam library Steam lists, found again when its drive is mounted somewhere new."""
+    found, known = [], set()
+
+    def add(path):
+        if inside is not None and not Path(path).is_relative_to(inside) or not touchable(path):
+            return
+        real = Path(os.path.realpath(path))
+        if real not in found and (real / "steamapps").is_dir():
+            found.append(real)
+
+    for root in STEAM_ROOTS:
+        add(root)
+        for listing in (root / "steamapps/libraryfolders.vdf", root / "config/libraryfolders.vdf"):
+            for entry in field(read_vdf(listing), "libraryfolders", dict).values():
+                # Steam's older list gives each library's path on its own.
+                path = field(entry, "path") if isinstance(entry, dict) else entry
+                if contentid := field(entry, "contentid"):
+                    known.add(contentid)
+                if isinstance(path, str) and path:
+                    add(path)
+    if inside is None and known:
+        # Steam's list keeps the path a drive had, so a drive mounted elsewhere is found by its library's id.
+        for mount, _, _ in mounts():
+            for folder in (Path(mount), Path(mount) / "SteamLibrary"):
+                if touchable(folder) and library_contentid(folder) in known:
+                    add(folder)
+    return tuple(found)
+
+
+def steam_games(inside=None):
+    for library in steam_libraries(inside):
+        apps = library / "steamapps"
+        for manifest in sorted(apps.glob("appmanifest_*.acf")):
+            state = field(read_vdf(manifest), "appstate", dict)
+            appid, name, installdir = field(state, "appid"), field(state, "name"), field(state, "installdir")
+            folder = apps / "common" / installdir
+            if (not appid.isdigit() or not installdir or Path(installdir).name != installdir or not folder.is_dir()
+                    or STEAM_TOOL.match(name) or (folder / "toolmanifest.vdf").is_file()):
+                continue
+            yield {"name": name or installdir, "launcher": "Steam", "path": folder,
+                   "extra": [apps / "compatdata" / appid, apps / "shadercache" / appid, apps / "workshop/content" / appid],
+                   "icon": f"steam_icon_{appid}", "url": f"steam://nav/games/details/{appid}"}
+
+
+def heroic_games(inside=None):
+    for root in HEROIC_ROOTS:
+        records = []
+        for name in ("installed.json", "third-party-installed.json"):
+            data = read_json(root / "legendaryConfig/legendary" / name)
+            if isinstance(data, dict):
+                records += [(app, field(info, "title"), field(info, "install_path"))
+                            for app, info in data.items() if isinstance(info, dict) and not info.get("is_dlc")]
+        data = read_json(root / "gog_store/installed.json")
+        records += [(field(info, "appName"), field(info, "title"), field(info, "install_path"))
+                    for info in field(data, "installed", list) if isinstance(info, dict) and not info.get("is_dlc")]
+        data = read_json(root / "nile_config/nile/installed.json")
+        if isinstance(data, list):
+            records += [(field(info, "id"), field(info, "title"), field(info, "path")) for info in data]
+        for info in field(read_json(root / "sideload_apps/library.json"), "games", list):
+            executable = field(field(info, "install", dict), "executable")
+            folder = game_folder(executable) if os.path.isabs(executable) and touchable(executable) else None
+            if folder:
+                records.append((field(info, "app_name"), field(info, "title"), str(folder)))
+        for app, title, path in records:
+            if (not app or not os.path.isabs(path) or inside is not None and not Path(path).is_relative_to(inside)
+                    or not touchable(path) or not os.path.isdir(path)):
+                continue
+            prefix = field(field(read_json(root / "GamesConfig" / f"{app}.json"), app, dict), "winePrefix")
+            yield {"name": title or Path(path).name, "launcher": "Heroic", "path": Path(path),
+                   "extra": [Path(prefix)] if os.path.isabs(prefix) and touchable(prefix) else [],
+                   "icon": "", "url": ""}
+
+
+def lutris_games(inside=None):
+    for data, config in LUTRIS_ROOTS:
+        database = data / "pga.db"
+        if not database.is_file():
+            continue
+        try:
+            with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as connection:
+                rows = connection.execute(
+                    "SELECT name, slug, directory, configpath FROM games WHERE installed = 1").fetchall()
+        except sqlite3.Error:
+            continue
+        for name, slug, directory, configpath in rows:
+            block = next((lutris_game_block(folder / "games" / f"{configpath}.yml") for folder in (config, data)
+                          if configpath and (folder / "games" / f"{configpath}.yml").is_file()), {})
+            executable = block.get("exe", "")
+            # An empty directory means the game lives where its program is.
+            if directory:
+                path = Path(directory)
+            elif os.path.isabs(executable) and touchable(executable):
+                path = game_folder(executable)
+            else:
+                continue
+            if (not path or inside is not None and not path.is_relative_to(inside) or not touchable(path)
+                    or not path.is_dir()):
+                continue
+            prefix = block.get("prefix", "")
+            yield {"name": name or path.name, "launcher": "Lutris", "path": path,
+                   "extra": [Path(prefix)] if os.path.isabs(prefix) and touchable(prefix) else [],
+                   "icon": f"lutris_{slug}" if slug else "", "url": ""}
+
+
+def installed_games(inside=None):
+    """What the launchers say is installed and is still there, each game once."""
+    found, seen = [], set()
+    for game in (*steam_games(inside), *heroic_games(inside), *lutris_games(inside)):
+        key = os.path.realpath(game["path"])
+        if key not in seen:
+            seen.add(key)
+            found.append(game)
+    return found
+
+
+def game_paths(found):
+    """The real folders each game's files are in: its own and those it lists beside it."""
+    return [Path(os.path.realpath(path)) for game in found for path in (game["path"], *game["extra"])]
+
+
+def unlisted_games(claimed):
+    """Folders where games live that no launcher lists: copied in by hand, or left after an uninstall."""
+    folders = []
+    # None, as steam_games passes it, so both share one cached lookup.
+    for library in steam_libraries(None):
+        common = library / "steamapps/common"
+        installed = {field(field(read_vdf(manifest), "appstate", dict), "installdir")
+                     for manifest in (library / "steamapps").glob("appmanifest_*.acf")}
+        try:
+            folders += [folder for folder in common.iterdir() if folder.name not in installed]
+        except OSError:
+            pass
+    for root in filter(touchable, GAME_FOLDERS):
+        try:
+            folders += sorted(root.iterdir())
+        except OSError:
+            pass
+    for folder in folders:
+        if (not touchable(folder) or folder.is_symlink() or not folder.is_dir() or folder in GAME_FOLDERS
+                or is_wine_prefix(folder)):
+            continue
+        real = Path(os.path.realpath(folder))
+        if any(real == place or real.is_relative_to(place) or place.is_relative_to(real) for place in claimed):
+            continue
+        # Only Wine prefixes inside, like umu's, is a place for prefixes rather than a game.
+        try:
+            children = [child for child in folder.iterdir() if child.is_dir()]
+        except OSError:
+            continue
+        if children and all(is_wine_prefix(child) for child in children):
+            continue
+        yield {"name": folder.name, "launcher": "", "path": folder, "extra": [], "icon": "", "url": ""}
+
+
+def games():
+    found = installed_games()
+    found += unlisted_games(game_paths(found))
+    # A folder two games name, such as a shared prefix, counts for the first one only. du is given
+    # the real folder, since it measures a symlink named on its command line as the link itself.
+    owner = {}
+    for index, game in enumerate(found):
+        for path in (game["path"], *game["extra"]):
+            owner.setdefault(os.path.realpath(path), index)
+    sizes = du(*owner, depth=0)
+    entries = []
+    for index, game in enumerate(found):
+        size = sum(sizes.get(path, 0) for path, mine in owner.items() if mine == index)
+        # A small leftover, such as a game's old logs, frees no real space.
+        if game["launcher"] or size >= LARGEST_FILE_MIN:
+            entries.append({"name": game["name"], "launcher": game["launcher"], "path": str(game["path"]),
+                            "size": size, "icon": game["icon"], "url": game["url"],
+                            "apps": LAUNCHER_APPS.get(game["launcher"], [])})
+    entries.sort(key=lambda entry: entry["size"], reverse=True)
+    print(json.dumps({"entries": entries}))
 
 
 def remove_tree(top):
@@ -633,6 +992,8 @@ def main():
         scan_cleanups()
     elif command == "large":
         large()
+    elif command == "games":
+        games()
     elif command == "list" and len(sys.argv) == 3:
         list_folder(sys.argv[2])
     elif command == "clean" and len(sys.argv) == 3:
