@@ -148,7 +148,7 @@ ContentPage {
     property int lockSecs: 300
     property bool _lockReaderFinished: false
 
-    readonly property string hyprIdleConf: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/hypridle.conf`
+    readonly property string idleTimeoutScript: Quickshell.shellPath("scripts/hyprland/idle_timeout.py")
 
     Component.onCompleted: {
         lockTimeoutReader.running = true
@@ -234,38 +234,23 @@ ContentPage {
 
     Process {
         id: lockTimeoutReader
-        command: ["awk",
-            "/timeout[[:space:]]*=/{for(i=1;i<=NF;i++)if($i~/^[0-9]+$/){t=$i;break}} /on-timeout.*lock-session/{print t; exit}",
-            hyprIdleConf
-        ]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => lockTimeoutReader.buf += data }
+        command: ["python3", "-I", root.idleTimeoutScript, "get"]
+        stdout: StdioCollector { id: lockTimeoutText }
         onExited: (code) => {
-            const v = parseInt(lockTimeoutReader.buf.trim())
-            if (!isNaN(v)) {
-                if (v === 0 || v >= 599940) {
-                    lockEnabled = false
-                } else {
-                    lockEnabled = true
-                    lockSecs = v
-                }
+            const line = lockTimeoutText.text.split("\n").find(l => l.startsWith("lock "))
+            const value = line ? line.slice(5).trim() : ""
+            if (value === "off") {
+                lockEnabled = false
+            } else if (!isNaN(parseInt(value))) {
+                lockEnabled = true
+                lockSecs = parseInt(value)
             }
             _lockReaderFinished = true
         }
     }
 
     function applyLockTimeout(enabled, secs) {
-        const timeout = enabled ? secs : 599940
-        const awkProg = [
-            "BEGIN{il=0; m=0}",
-            "/^listener/ && /\\{/{il=1; m=0; block=$0; next}",
-            "il{block=block\"\\n\"$0; if($0 ~ /on-timeout.*lock-session/){m=1}; if($0 ~ /\\}/){if(m){sub(/timeout[ \\t]*=[ \\t]*[0-9]+/,\"timeout = " + timeout + "\",block)}; print block; il=0; next}}",
-            "il==0{print}",
-        ].join("; ")
-        Quickshell.execDetached(["bash", "-c",
-            "awk '" + awkProg + "' '" + hyprIdleConf + "' > '" + hyprIdleConf + ".tmp' && mv '" + hyprIdleConf + ".tmp' '" + hyprIdleConf + "' && pkill -x hypridle; hypridle &"
-        ])
+        Quickshell.execDetached(["python3", "-I", root.idleTimeoutScript, "set", "lock", enabled ? String(secs) : "off"])
     }
 
     ContentSection {
@@ -1085,7 +1070,6 @@ ContentPage {
                 wrapMode: Text.WordWrap
             }
             StyledComboBox {
-                enabled: lockEnabled
                 textRole: "displayName"
                 model: [
                     { displayName: Translation.tr("1 minute"),   seconds: 60   },
