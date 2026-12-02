@@ -11,12 +11,6 @@ import qs.modules.settings.services
 ContentPage {
     forceWidth: true
 
-    Process {
-        id: translationProc
-        property string locale: ""
-        command: [Directories.aiTranslationScriptPath, translationProc.locale]
-    }
-
     // ── Language ──────────────────────────────────────────────────────────────
     ContentSection {
         icon: "language"
@@ -66,14 +60,23 @@ ContentPage {
                 }
                 RippleButtonWithIcon {
                     id: generateTranslationBtn
+                    // Only the Yes policy allows online models; this sends the catalog to Gemini.
+                    readonly property bool allowed: Config.options.policies.ai === 1
                     Layout.fillHeight: true
-                    nerdIcon: ""
-                    enabled: !translationProc.running || (translationProc.locale !== localeInput.text.trim())
-                    mainText: enabled ? Translation.tr("Generate\nTypically takes 2 minutes") : Translation.tr("Generating...\nDon't close this window!")
+                    enabled: allowed && !repeatGuard.running && localeInput.text.trim().length > 0
+                    mainText: Translation.tr("Generate\nTypically takes 2 minutes")
+                    // Detached, since leaving the page would kill it; the script notifies when it's done.
                     onClicked: {
-                        translationProc.locale = localeInput.text.trim();
-                        translationProc.running = false;
-                        translationProc.running = true;
+                        repeatGuard.start();
+                        Quickshell.execDetached([Directories.aiTranslationScriptPath, localeInput.text.trim()]);
+                    }
+                    Timer {
+                        id: repeatGuard
+                        interval: 3000
+                    }
+                    StyledToolTip {
+                        extraVisibleCondition: !generateTranslationBtn.allowed
+                        text: Translation.tr("AI is set to No or Local only in Settings > Interface. Set it to Yes to translate with Gemini.")
                     }
                 }
             }
