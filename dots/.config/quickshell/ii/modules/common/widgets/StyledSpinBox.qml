@@ -58,7 +58,10 @@ SpinBox {
             onTextChanged: {
                 const parsed = root.valueFromText(text);
                 if (!isNaN(parsed)) {
-                    root.value = parsed;
+                    // Assigning cuts the page's binding on value, so a reading
+                    // that's already there must leave it in place.
+                    if (parsed !== root.value)
+                        root.value = parsed;
                     return;
                 }
                 // Cleared outright, which is how someone starts again rather

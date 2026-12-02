@@ -607,9 +607,10 @@ ContentPage {
         ConfigSpinBox {
             icon: "view_column"
             text: Translation.tr("Workspaces shown")
+            // Ahead of the value, so a switch to the bar raises the cap before the value is clamped to it.
+            to: root.island ? 10 : 30
             value: root.island ? Math.min(Config.options.bar.workspaces.shown, 10) : Config.options.bar.workspaces.shown
             from: 1
-            to: root.island ? 10 : 30
             stepSize: 1
             // The island shows at most 10; showing that cap must not overwrite a larger stored count.
             onValueChanged: {
