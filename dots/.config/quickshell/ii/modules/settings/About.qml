@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import Qt5Compat.GraphicalEffects
 import qs.services
@@ -8,8 +9,19 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 ContentPage {
+    id: page
     forceWidth: true
     baseWidth: Math.max(0, Math.min(600 * Appearance.font.roomGrowth, width - 40))
+
+    // Read here rather than from ReleaseUpdates, which would also check for releases from this process.
+    property string version: ""
+    Process {
+        running: true
+        command: ["sh", "-c", 'cat "$0" 2>/dev/null || cat /etc/mainstream-dotfiles-tag 2>/dev/null || true', Directories.appliedTagPath]
+        stdout: StdioCollector {
+            onStreamFinished: page.version = this.text.trim()
+        }
+    }
 
     // Avatar cropped to a circle at a fixed size so every card in the
     // credits grid renders uniformly regardless of source image shape.
@@ -156,8 +168,8 @@ ContentPage {
                     StyledText {
                         // Empty until the release marker has been read, and on
                         // an install that has no marker at all.
-                        visible: ReleaseUpdates.installedVersion.length > 0
-                        text: ReleaseUpdates.installedVersion
+                        visible: page.version.length > 0
+                        text: page.version
                         font.pixelSize: Appearance.font.pixelSize.normal
                         color: Appearance.colors.colSubtext
                         Layout.alignment: Qt.AlignBaseline
@@ -268,8 +280,8 @@ ContentPage {
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/xcaptain09.png`
-                name: "xCaptaiN09"
-                subtitle: "Pixie - SDDM Theme"
+                name: "Pixie"
+                subtitle: Translation.tr("xCaptaiN09 · SDDM theme")
                 link: "https://github.com/xCaptaiN09/pixie-sddm"
             }
             ForkCard {
