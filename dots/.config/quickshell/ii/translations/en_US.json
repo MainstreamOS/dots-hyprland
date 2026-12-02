@@ -3694,5 +3694,10 @@
   "Clear the shader caches? Games may stutter for a while as they build them again.": "Clear the shader caches? Games may stutter for a while as they build them again.",
   "Mainstream already removes the performance penalty that makes some older games stutter on Intel CPUs. Turning this on disables split lock detection completely, so the kernel stops checking for split locks and logging warnings.": "Mainstream already removes the performance penalty that makes some older games stutter on Intel CPUs. Turning this on disables split lock detection completely, so the kernel stops checking for split locks and logging warnings.",
   "Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.": "Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.",
-  "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games.": "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games."
+  "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games.": "Opens the overview instantly. Mainstream sets it aside while a window is fullscreen, so it doesn't get in the way of games.",
+  "Screen tearing": "Screen tearing",
+  "Turning this on lets fullscreen games with vsync off show each frame as soon as it's ready. That lowers input delay, but tear lines can show up.": "Turning this on lets fullscreen games with vsync off show each frame as soon as it's ready. That lowers input delay, but tear lines can show up.",
+  "Allow tearing in games": "Allow tearing in games",
+  "Tearing is turned off in Settings > Gaming.": "Tearing is turned off in Settings > Gaming.",
+  "Your custom/general.lua sets tearing itself, so this switch won't change it.": "Your custom/general.lua sets tearing itself, so this switch won't change it."
 }

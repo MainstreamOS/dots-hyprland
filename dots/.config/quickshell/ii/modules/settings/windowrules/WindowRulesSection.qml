@@ -861,7 +861,9 @@ ContentSection {
                     ConfigSwitch {
                         text: Translation.tr("Allow tearing (games)")
                         enabled: tearingOption.value !== false
-                        tooltipText: enabled ? "" : Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.")
+                        tooltipText: enabled ? "" : !Tearing.enabled
+                            ? Translation.tr("Tearing is turned off in Settings > Gaming.")
+                            : Tearing.intelScreen ? Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.") : ""
                         checked: root.dTearing
                         onCheckedChanged: root.dTearing = checked
                     }

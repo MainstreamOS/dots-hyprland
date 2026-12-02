@@ -96,7 +96,19 @@ local function screenOnIntel(leaving)
     return false
 end
 
-local tearingAllowed = not screenOnIntel()
+-- Settings > Gaming saves 0 here to turn tearing off for every game.
+local function tearingEnabled()
+    local f = io.open((os.getenv("HOME") or "") .. "/.config/hypr/custom/tearing.enabled", "r")
+    if not f then
+        return true
+    end
+    local v = f:read("l")
+    f:close()
+    return v ~= "0"
+end
+
+local tearingOn = tearingEnabled()
+local tearingAllowed = tearingOn and not screenOnIntel()
 
 -- MONITOR CONFIG
 hl.monitor({
@@ -378,7 +390,7 @@ local function followScreens(monitor, leaving)
     if hl.get_config("general:allow_tearing") ~= tearingAllowed then
         return
     end
-    local allowed = not screenOnIntel(leaving and monitor and monitor.name or nil)
+    local allowed = tearingOn and not screenOnIntel(leaving and monitor and monitor.name or nil)
     if allowed ~= tearingAllowed then
         tearingAllowed = allowed
         hl.config({ general = { allow_tearing = allowed } })

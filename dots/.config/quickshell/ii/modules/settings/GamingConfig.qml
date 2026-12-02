@@ -196,6 +196,42 @@ ContentPage {
                 text: Translation.tr("The scheduler is switched on but could not start. The standard one is running. Check the system log.")
             }
         }
+
+        ContentSubsection {
+            title: Translation.tr("Screen tearing")
+            tooltip: Translation.tr("Turning this on lets fullscreen games with vsync off show each frame as soon as it's ready. That lowers input delay, but tear lines can show up.")
+
+            ConfigSwitch {
+                buttonIcon: "splitscreen"
+                text: Translation.tr("Allow tearing in games")
+                enabled: Tearing.loaded && !Tearing.customOverride
+                animateChanges: Tearing.loaded
+                checked: Tearing.enabled
+                onCheckedChanged: {
+                    if (!Tearing.loaded || checked === Tearing.enabled)
+                        return;
+                    Tearing.setEnabled(checked);
+                    checked = Qt.binding(() => Tearing.enabled);
+                }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                visible: Tearing.customOverride
+                wrapMode: Text.Wrap
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: Appearance.colors.colSubtext
+                text: Translation.tr("Your custom/general.lua sets tearing itself, so this switch won't change it.")
+            }
+            StyledText {
+                Layout.fillWidth: true
+                visible: !Tearing.customOverride && Tearing.enabled && Tearing.intelScreen
+                wrapMode: Text.Wrap
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: Appearance.colors.colSubtext
+                text: Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.")
+            }
+        }
     }
 
     ContentSection {
