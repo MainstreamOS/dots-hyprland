@@ -67,28 +67,28 @@ Popup {
     }
 
     // Profiles are usually named after the network, but not always, so the
-    // one whose stored network name matches is the one read.
+    // one whose stored network name matches is the one read. Each is looked
+    // up by UUID, which needs no unescaping and can't match two profiles.
     Process {
         id: secretsProc
         command: ["sh", "-c",
-            'target="$0"; found=0;'
-            + ' nmcli -t -f NAME,TYPE connection show 2>/dev/null | while IFS= read -r line; do'
-            + '   case "$line" in *:802-11-wireless) ;; *) continue ;; esac;'
-            + '   name="${line%:802-11-wireless}"; name="$(printf "%s" "$name" | sed "s/\\\\\\\\:/:/g")";'
+            'target="$0";'
+            + ' nmcli -t -f UUID,TYPE connection show 2>/dev/null | while IFS=: read -r uuid type; do'
+            + '   [ "$type" = 802-11-wireless ] || continue;'
             // Read unescaped: -g escapes ':' and '\\' by default, and the QR
             // code has its own escaping on top, so a password with either
             // character would reach the phone wrong.
-            + '   ssid="$(nmcli -e no -g 802-11-wireless.ssid connection show "$name" 2>/dev/null)";'
+            + '   ssid="$(nmcli -e no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)";'
             + '   [ "$ssid" = "$target" ] || continue;'
-            + '   km="$(nmcli -e no -s -g 802-11-wireless-security.key-mgmt connection show "$name" 2>/dev/null)";'
+            + '   km="$(nmcli -e no -s -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null)";'
             + '   printf "keymgmt=%s\\n" "$km";'
-            + '   printf "psk=%s\\n" "$(nmcli -e no -s -g 802-11-wireless-security.psk connection show "$name" 2>/dev/null)";'
+            + '   printf "psk=%s\\n" "$(nmcli -e no -s -g 802-11-wireless-security.psk connection show uuid "$uuid" 2>/dev/null)";'
             // Static WEP is key-mgmt "none", with the key in the slot it sends with.
             + '   if [ "$km" = none ]; then'
-            + '     idx="$(nmcli -e no -g 802-11-wireless-security.wep-tx-keyidx connection show "$name" 2>/dev/null)";'
-            + '     printf "wepkey=%s\\n" "$(nmcli -e no -s -g "802-11-wireless-security.wep-key${idx:-0}" connection show "$name" 2>/dev/null)";'
+            + '     idx="$(nmcli -e no -g 802-11-wireless-security.wep-tx-keyidx connection show uuid "$uuid" 2>/dev/null)";'
+            + '     printf "wepkey=%s\\n" "$(nmcli -e no -s -g "802-11-wireless-security.wep-key${idx:-0}" connection show uuid "$uuid" 2>/dev/null)";'
             + '   fi;'
-            + '   printf "hidden=%s\\n" "$(nmcli -e no -g 802-11-wireless.hidden connection show "$name" 2>/dev/null)";'
+            + '   printf "hidden=%s\\n" "$(nmcli -e no -g 802-11-wireless.hidden connection show uuid "$uuid" 2>/dev/null)";'
             + '   echo found=1; exit 0;'
             + ' done',
             root.ssid]
@@ -103,7 +103,13 @@ Popup {
                 root.keyMgmt = val("keymgmt");
                 root.psk = root.keyMgmt === "none" ? val("wepkey") : val("psk");
                 root.hidden = val("hidden") === "yes";
-                if (root.keyMgmt.length > 0 && root.psk.length === 0) {
+                // An enterprise network signs each person in, which a QR code
+                // can't carry. OWE has no password and encodes as nopass.
+                if (/^wpa-eap|^ieee8021x$/.test(root.keyMgmt)) {
+                    root.error = Translation.tr("Networks that sign in with a user name can't be shared with a QR code.");
+                    return;
+                }
+                if ((root.keyMgmt === "none" || /psk|sae/.test(root.keyMgmt)) && root.psk.length === 0) {
                     root.error = Translation.tr("The password for this network is not stored where it can be read.");
                     return;
                 }
