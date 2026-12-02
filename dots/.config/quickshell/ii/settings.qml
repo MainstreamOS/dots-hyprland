@@ -403,7 +403,7 @@ ApplicationWindow {
             return true;
         if (root.appsUsed && (DefaultApps.busyRole !== "" || AutostartApps.busyId !== ""))
             return true;
-        if (root.securityUsed && (SystemSecurity.busy || SystemKernels.busy))
+        if (root.securityUsed && (SystemSecurity.busy || SystemKernels.busy || GamingTuning.busy))
             return true;
         const focused = root.activeFocusItem;
         if (focused !== searchField && root.isTextEntry(focused) && focused.text.length > 0)
@@ -566,12 +566,18 @@ ApplicationWindow {
             return;
         }
         // Closing now would cut short a change to the boot files or a kernel install.
-        if (root.securityUsed && (SystemSecurity.busy || SystemKernels.busy)) {
+        // A scheduler switch changes no boot files, so it doesn't hold the window.
+        const kernelOpts = root.securityUsed && GamingTuning.busyKind === "kernelopt";
+        if (kernelOpts || (root.securityUsed && (SystemSecurity.busy || SystemKernels.busy))) {
             close.accepted = false;
-            const section = SystemKernels.busy ? "kernel" : "secureBoot";
+            const section = SystemKernels.busy ? "kernel"
+                : kernelOpts ? "kernelOptions"
+                : SystemSecurity.busyAction.startsWith("ac-") ? "antiCheat" : "secureBoot";
             if (SystemKernels.busy)
                 SystemKernels.closeRefused = true;
-            else
+            if (kernelOpts)
+                GamingTuning.closeRefused = true;
+            if (SystemSecurity.busy)
                 SystemSecurity.closeRefused = true;
             const gaming = root.pageIndex("GamingConfig.qml");
             if (gaming === root.currentPage && pageLoader.status === Loader.Ready) {
