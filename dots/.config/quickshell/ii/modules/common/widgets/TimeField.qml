@@ -34,7 +34,14 @@ RowLayout {
     // 8 lands on the night side as 20 rather than being dragged to the bound.
     readonly property int displayHour: root.meridiem === "" ? root.parsed.hour : (root.parsed.hour % 12) + root.hourFrom
 
+    // The spin boxes settle through passing values while the field is built,
+    // and none of those is an edit.
+    property bool _ready: false
+    Component.onCompleted: _ready = true
+
     function commit(hour, minute) {
+        if (!root._ready)
+            return;
         const next = DateTime.timeOfDayString(hour, minute);
         if (next !== root.value)
             root.edited(next);
