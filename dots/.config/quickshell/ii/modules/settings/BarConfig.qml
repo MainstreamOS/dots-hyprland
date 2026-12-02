@@ -2,7 +2,6 @@ import qs
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Bluetooth
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -13,17 +12,6 @@ import qs.modules.settings.services
 ContentPage {
     id: root
     readonly property bool island: Appearance.sizes.barIsIsland
-    readonly property bool phoneConnected: Phone.devices.some(device => device.reachable)
-        || Bluetooth.devices.values.some(device => device.connected && device.icon === "phone")
-
-    // Observe KDE Connect while this page is visible. Bluetooth already exposes
-    // connected phones, without starting a second copy of the call helper.
-    Binding {
-        target: Phone
-        property: "keepConnected"
-        when: root.visible
-        value: Config.options.bar.island.phoneIntegration
-    }
 
     ContentSection {
         icon: "toolbar"
@@ -116,8 +104,9 @@ ContentPage {
         }
     }
 
+    // Shown with or without a phone in reach, so they can be set before the first message arrives.
     ContentSection {
-        visible: root.island && root.phoneConnected
+        visible: root.island && Config.options.bar.island.phoneIntegration
         icon: "shield_person"
         title: Translation.tr("Contact privacy")
         Repeater {
