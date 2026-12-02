@@ -13,13 +13,10 @@ ContentPage {
 
     readonly property string customDir: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/custom`
     readonly property string customGeneralConf: `${root.customDir}/general.lua`
-    readonly property string customKeybindsConf: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/custom/keybinds.lua`
-    // Mirrors whether scrolloverview is currently loaded into Hyprland.
-    // Source of truth is `hyprctl plugin list` (read by scrollOverviewStateReader),
-    // not the conf file — Hyprland only re-reads `plugin = ...` directives at
-    // startup, so the conf and the live state can diverge. The toggle keeps
-    // both in sync by calling `hyprctl plugin load/unload` AND editing the conf.
+    // Whether scrolloverview is loaded right now, read from `hyprctl plugin list`:
+    // Hyprland only reads the plugin's load line at startup, so the conf can't say.
     property bool scrollOverviewEnabled: false
+    property bool scrollOverviewStateKnown: false
     // Layout values for the scroll-overview, saved one value per file under
     // hypr/custom/ (scrolloverview.layout, .workspace_gap, .scale), which
     // plugins.lua applies on every reload. Defaults match the plugin's
@@ -84,7 +81,10 @@ ContentPage {
         interval: 500
         onTriggered: root.saveScrollOverviewMonitors()
     }
-    Component.onDestruction: if (scrollOverviewMonitorsSaveTimer.running) root.saveScrollOverviewMonitors()
+    Component.onDestruction: {
+        if (scrollOverviewSaveTimer.running) root.saveScrollOverviewKeys();
+        if (scrollOverviewMonitorsSaveTimer.running) root.saveScrollOverviewMonitors();
+    }
 
     // A null value drops that one setting, so the monitor follows the rest again.
     function setScrollOverviewMonitorKey(output, key, value) {
@@ -102,10 +102,6 @@ ContentPage {
         const all = JSON.parse(JSON.stringify(root.scrollOverviewMonitors));
         delete all[output];
         root.writeScrollOverviewMonitors(all);
-    }
-
-    function runPy(py, args) {
-        Quickshell.execDetached(["python3", "-c", py, ...args])
     }
 
     // Apply a single config value live. In Hyprland 0.55 Lua mode `hyprctl
@@ -161,29 +157,11 @@ ContentPage {
         scrollOverviewMonitorsReader.running = true
     }
 
-    // When a theme apply finishes, the shared state file flips back to "idle"
-    // and Config.themeApplyInProgress goes false. Re-read the hypr confs so the
-    // decoration switches reflect whatever the applied theme restored.
-    Connections {
-        target: Config
-        function onThemeApplyInProgressChanged() {
-            if (Config.themeApplyInProgress) return
-            scrollOverviewConfReader.running = false
-            scrollOverviewConfReader.running = true
-            scrollOverviewStateReader.running = false
-            scrollOverviewStateReader.running = true
-            scrollOverviewMonitorsReader.running = false
-            scrollOverviewMonitorsReader.running = true
-        }
-    }
-
     Process {
         id: scrollOverviewMonitorsReader
         command: ["cat", root.scrollOverviewMonitorsFile]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => scrollOverviewMonitorsReader.buf += data + "\n" }
-        onExited: root.scrollOverviewMonitors = root.parseScrollOverviewMonitors(scrollOverviewMonitorsReader.buf)
+        stdout: StdioCollector { id: scrollOverviewMonitorsText }
+        onExited: root.scrollOverviewMonitors = root.parseScrollOverviewMonitors(scrollOverviewMonitorsText.text)
     }
 
     Process {
@@ -191,16 +169,14 @@ ContentPage {
         command: ["sh", "-c",
             'for k in layout workspace_gap scale; do printf "%s=" "$k"; cat "$1/scrolloverview.$k" 2>/dev/null; echo; done; echo "--general--"; cat "$2" 2>/dev/null',
             "sh", root.customDir, root.customGeneralConf]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => scrollOverviewConfReader.buf += data + "\n" }
+        stdout: StdioCollector { id: scrollOverviewConfText }
         onExited: {
             // The per-value files are what plugins.lua applies on every
             // reload, so they win. A machine from before the files existed
             // still carries its values in a scrolloverview block in
             // custom/general.lua, which is read only for what no file holds.
             // A value found nowhere leaves the plugin's own default in place.
-            const buf = scrollOverviewConfReader.buf;
+            const buf = scrollOverviewConfText.text;
             const cut = buf.indexOf("--general--\n");
             const files = cut < 0 ? buf : buf.substring(0, cut);
             const general = cut < 0 ? "" : buf.substring(cut + 12);
@@ -221,29 +197,38 @@ ContentPage {
         }
     }
 
-    // Update one scrolloverview value: live through hl.config, and saved as
-    // one file per value under hypr/custom/, which plugins.lua applies on
-    // every reload. The plugin reads its config again on every overview
-    // open, so the next open shows the new value.
+    // Saved once the value settles to hypr/custom/scrolloverview.<key>, which plugins.lua
+    // applies on every reload, and set live, which the plugin reads on its next open.
+    property var scrollOverviewPending: ({})
     function setScrollOverviewKey(key, value) {
-        setHyprKeyword(`plugin:scrolloverview:${key}`, value.toString())
-        runPy("import sys\nopen(sys.argv[2], 'w').write(sys.argv[1] + '\\n')\n",
-              [value.toString(), `${root.customDir}/scrolloverview.${key}`])
+        root.scrollOverviewPending[key] = String(value);
+        scrollOverviewSaveTimer.restart();
+    }
+    function saveScrollOverviewKeys() {
+        scrollOverviewSaveTimer.stop();
+        const pending = root.scrollOverviewPending;
+        root.scrollOverviewPending = {};
+        for (const key in pending) {
+            // Hyprland reports a config error for a key no loaded plugin has.
+            if (root.scrollOverviewEnabled)
+                root.setHyprKeyword(`plugin:scrolloverview:${key}`, pending[key]);
+            Quickshell.execDetached(["bash", "-c", 'printf "%s\\n" "$1" > "$0"',
+                `${root.customDir}/scrolloverview.${key}`, pending[key]]);
+        }
+    }
+    Timer {
+        id: scrollOverviewSaveTimer
+        interval: 500
+        onTriggered: root.saveScrollOverviewKeys()
     }
 
-    // Live source of truth for whether scrolloverview is loaded into Hyprland.
-    // Plugins persist in custom/general.lua via `hl.plugin.load("...so")`,
-    // but Hyprland only re-reads that at startup, so checking the file alone
-    // can lie (e.g. directive removed but plugin still loaded from a previous
-    // session, or vice versa). hyprctl plugin list is canonical.
     Process {
         id: scrollOverviewStateReader
         command: ["hyprctl", "plugin", "list"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => scrollOverviewStateReader.buf += data + "\n" }
+        stdout: StdioCollector { id: scrollOverviewStateText }
         onExited: {
-            root.scrollOverviewEnabled = /^Plugin\s+scrolloverview\b/m.test(scrollOverviewStateReader.buf);
+            root.scrollOverviewEnabled = /^Plugin\s+scrolloverview\b/m.test(scrollOverviewStateText.text);
+            root.scrollOverviewStateKnown = true;
         }
     }
 
@@ -358,14 +343,7 @@ ContentPage {
         // "Off" disables the MouseArea so left-clicks fall through to the
         // bar's left-side area like any normal part of the bar.
         ConfigRow {
-            // Match the icon left-edge of sibling ConfigSwitch rows in
-            // this section. ConfigSwitch wraps its content in a
-            // RippleButton (Button), which adds Qt's default left
-            // padding (~6px) before the icon. A bare ConfigRow doesn't,
-            // so without these margins the trigger row's icon would
-            // sit flush against the left edge while the Ripple
-            // Animation icon directly above is offset by Button's
-            // leftPadding.
+            // Lines the icon up with the switches', which sit inside a Button's padding.
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             OptionalMaterialSymbol {
@@ -381,7 +359,6 @@ ContentPage {
                 color: Appearance.colors.colOnSecondaryContainer
             }
             StyledComboBox {
-                id: hotCornerTriggerCombo
                 textRole: "displayName"
                 Layout.fillWidth: false
                 Layout.preferredWidth: 220 * Appearance.font.textGrowth
@@ -401,25 +378,21 @@ ContentPage {
             }
         }
 
-        // Scrolling Overview — workspace gap and scale tuning. The previous
-        // master Enable switch here is gone: the hl.plugin.load directive
-        // ships active in dots/.config/hypr/custom/general.lua, the post-install
-        // builds + installs the .so on every install path, and the corner
-        // Trigger overview dropdown above already handles whether the
-        // plugin is the active hot-corner action. Whether to *use* the
-        // overview is up to the dropdown; once trigger == "scrolloverview"
-        // is selected, the plugin's tuning knobs below are exposed.
         ContentSubsection {
             visible: Config.options.bar.hotCorners.trigger === "scrolloverview"
             title: Translation.tr("Scrolling Overview")
 
-        // Layout — vertical (workspaces stacked, scroll up/down) vs horizontal
-        // (scroll left/right). Maps to the plugin:scrolloverview:layout string.
-        // Only render once the plugin is actually loaded (driven by
-        // `hyprctl -i 0 plugin list` via scrollOverviewStateReader); hides
-        // during the brief gap on first install before the .so loads.
+        // Still usable while the plugin isn't loaded, as after a Hyprland
+        // update: plugins.lua applies the saved files once it loads.
+        StyledText {
+            visible: root.scrollOverviewStateKnown && !root.scrollOverviewEnabled
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("The scrolling overview isn't running right now. These take effect once it is.")
+        }
+
         RowLayout {
-            visible: root.scrollOverviewEnabled
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
@@ -455,11 +428,7 @@ ContentPage {
             }
         }
 
-        // Workspace gap and scale. topMargin lifts the inter-setting gap to 6
-        // (subsection spacing 2 + 4) so it matches the Ripple Animation /
-        // Trigger overview spacing in the section above.
         ConfigRow {
-            visible: root.scrollOverviewEnabled
             uniform: true
             ConfigSpinBox {
                 Layout.fillWidth: true
@@ -474,15 +443,11 @@ ContentPage {
                     root.scrollOverviewWorkspaceGap = value;
                     root.setScrollOverviewKey("workspace_gap", value);
                 }
-                MouseArea {
-                    id: workspaceGapHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.NoButton
-                    StyledToolTip {
-                        extraVisibleCondition: workspaceGapHover.containsMouse
-                        text: Translation.tr("Pixels between workspace previews in the overview. Default 100.")
-                    }
+                // A handler and a popup rather than a MouseArea, which the row would lay out.
+                HoverHandler { id: workspaceGapHover }
+                StyledToolTip {
+                    extraVisibleCondition: workspaceGapHover.hovered
+                    text: Translation.tr("Pixels between workspace previews in the overview. Default 100.")
                 }
             }
             ConfigSpinBox {
@@ -501,15 +466,10 @@ ContentPage {
                     // Pass with 2-decimal precision; toFixed gives "0.50" / "1.00"
                     root.setScrollOverviewKey("scale", newScale.toFixed(2));
                 }
-                MouseArea {
-                    id: workspaceScaleHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.NoButton
-                    StyledToolTip {
-                        extraVisibleCondition: workspaceScaleHover.containsMouse
-                        text: Translation.tr("How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.")
-                    }
+                HoverHandler { id: workspaceScaleHover }
+                StyledToolTip {
+                    extraVisibleCondition: workspaceScaleHover.hovered
+                    text: Translation.tr("How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.")
                 }
             }
         }
@@ -517,10 +477,10 @@ ContentPage {
         } // end of Scrolling Overview ContentSubsection
 
         // A monitor can keep its own layout, gap and scale. Only offered with
-        // more than one monitor, or while an unplugged one still has settings.
+        // more than one monitor, or while any monitor still has settings of its own.
         ContentSubsection {
-            visible: Config.options.bar.hotCorners.trigger === "scrolloverview" && root.scrollOverviewEnabled
-                && root.scrollOverviewMonitorNames.length > 1
+            visible: Config.options.bar.hotCorners.trigger === "scrolloverview"
+                && (root.scrollOverviewMonitorNames.length > 1 || Object.keys(root.scrollOverviewMonitors).length > 0)
             title: Translation.tr("Each monitor")
 
             Repeater {

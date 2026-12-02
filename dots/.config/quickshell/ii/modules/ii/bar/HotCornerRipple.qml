@@ -301,22 +301,9 @@ Variants {
                 }
             }
 
-            // Only a trigger of "off" disables the corner, not a missing
-            // scrolloverview plugin: `GlobalStates.scrollOverviewEnabled` re-polls via
-            // `hyprctl plugin list` on every Hyprland `configreloaded` event
-            // — including the plugin unload+load cycle in our custom/general.lua
-            // layer.opened workaround. If the user's cursor was inside the
-            // corner during that ~100ms re-poll window, MouseArea disable
-            // would drop the hover state; on re-enable, Qt doesn't synthesize
-            // a fresh onEntered until the cursor exits and re-enters. Result:
-            // hot corner "fails to activate every so often" until the user
-            // moves the cursor away.
-            //
-            // The dispatch invocation already handles the not-loaded case
-            // gracefully (hyprctl eval prints a Lua error and exits non-zero,
-            // no overview opens). Tradeoff: a permanently-unloaded plugin
-            // leaves the ripple firing into nothing — but that's better than
-            // missed activations on a working setup.
+            // Only "off" disables the corner, not a missing scrolloverview plugin: the dispatch
+            // just fails then, while toggling enabled would drop a hover in progress.
+
             enabled: root.action !== null
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton

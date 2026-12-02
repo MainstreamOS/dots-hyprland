@@ -186,14 +186,6 @@ Singleton {
     }
     property bool workspaceShowNumbers: false
     property string openFolderId: ""  // Set by dock to open a folder in the app drawer
-    // Whether the hyprland-scroll-overview plugin is currently loaded into
-    // Hyprland. Bar.qml's top-left hot corner (dwell timer + ripple + dispatch
-    // to `scrolloverview:overview on`) gates on this so neither the ripple
-    // animation nor the dispatcher fires when the user has turned the plugin
-    // off via Settings → Hot Corners → Scrolling Overview. Initial value is
-    // taken from `hyprctl plugin list` at startup; the InterfaceConfig toggle
-    // updates it directly when it loads/unloads the plugin.
-    property bool scrollOverviewEnabled: false
 
     // Fired by Bar.qml's top-left hot corner once its dwell timer elapses
     // and the dispatch to scroll-overview goes out. HotCornerRipple listens
@@ -302,13 +294,6 @@ Singleton {
             if (event.name === "configreloaded" || event.name === "monitoraddedv2" || event.name === "monitorremoved")
                 hdrCheckProc.running = true;
 
-            // Refresh scrolloverview load state whenever Hyprland reloads
-            // configs — covers the InterfaceConfig toggle path (which runs
-            // `hyprctl plugin load|unload` followed by `hyprctl reload`) as
-            // well as any external plugin lifecycle changes.
-            if (event.name === "configreloaded")
-                scrollOverviewCheckProc.running = true;
-
             // Scroll-overview (Hyprland plugin) emits these on open/close via
             // g_pEventManager->postEvent. effectiveFakeScreenRounding follows
             // this flag, so the screen corners hide for the overview's lifetime
@@ -359,50 +344,8 @@ Singleton {
         }
     }
 
-    // Determine whether scrolloverview is loaded right now. Re-run after every
-    // configreload (which happens both for normal `hyprctl reload` and right
-    // after `hyprctl plugin load|unload`) so the state stays accurate without
-    // the InterfaceConfig toggle having to push a value here directly.
-    // `hyprctl -i 0 …` selects the first (and almost always only) live
-    // Hyprland instance from `hyprctl instances` rather than relying on
-    // the inherited HYPRLAND_INSTANCE_SIGNATURE env var. The env var
-    // can go stale across Hyprland restarts (Quickshell keeps the value
-    // it was launched with, even if Hyprland respawns), in which case
-    // bare `hyprctl plugin list` connects to a dead socket and returns
-    // nothing — leaving scrollOverviewEnabled false and the hot corner
-    // disabled even with the plugin actually loaded.
-    Process {
-        id: scrollOverviewCheckProc
-        command: ["hyprctl", "-i", "0", "plugin", "list"]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => scrollOverviewCheckProc.output += data
-        }
-        onExited: {
-            root.scrollOverviewEnabled = /^Plugin\s+scrolloverview\b/m.test(scrollOverviewCheckProc.output);
-            scrollOverviewCheckProc.output = "";
-        }
-    }
-
     Component.onCompleted: {
         hdrCheckProc.running = true;
-        scrollOverviewCheckProc.running = true;
-        // Hyprland's IPC socket isn't always ready at the exact moment
-        // Quickshell's Component.onCompleted fires (visible as a brief
-        // "ConnectionRefusedError" in the log on startup). The first
-        // scrollOverviewCheckProc run can therefore return empty,
-        // leaving scrollOverviewEnabled stuck at false until the next
-        // configreloaded event. Retry after a short delay so the hot
-        // corner becomes responsive without the user having to run
-        // `hyprctl reload`.
-        scrollOverviewStartupRetry.start();
-    }
-
-    Timer {
-        id: scrollOverviewStartupRetry
-        interval: 1500
-        repeat: false
-        onTriggered: scrollOverviewCheckProc.running = true
     }
 
     GlobalShortcut {
