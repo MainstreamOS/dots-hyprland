@@ -168,13 +168,15 @@ ContentPage {
     // Exit codes: 0 = rewritten (reload), 1 = marker block missing (surface
     // an error), 2 = file already matches (no-op — lets Component.onCompleted
     // run this as a cheap self-heal after dots updates reset general.lua).
+    // Only a change made here reports the error; the self-heal stays quiet.
     // The values go along as arguments: a choice just made may not have
     // reached config.json yet.
-    function applyGestures() {
+    function applyGestures(fromUser) {
         const g = Config.options.gestures
         const cmd = ["python3", root.gesturesScript, "apply", "--general", root.hyprGeneralConf]
         for (const slot of ["swipe3", "pinch3", "horizontal4", "up4", "down4"])
             cmd.push("--slot", slot + "=" + g[slot])
+        if (fromUser) gestureWriter.reportFailure = true
         gestureWriter.command = cmd
         gestureWriter.running = false
         gestureWriter.running = true
@@ -182,16 +184,20 @@ ContentPage {
 
     Process {
         id: gestureWriter
+        property bool reportFailure: false
         onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one leaves the report to that one.
+            if (exitStatus !== 0) return
             if (exitCode === 0) {
                 gestureReload.running = false
                 gestureReload.running = true
-            } else if (exitCode === 1) {
+            } else if (exitCode === 1 && gestureWriter.reportFailure) {
                 Quickshell.execDetached(["notify-send",
                     Translation.tr("Gesture settings"),
                     Translation.tr("Couldn't update %1 — its gestures marker block is missing.").arg(root.hyprGeneralConf),
                     "-a", "Shell"])
             }
+            gestureWriter.reportFailure = false
         }
     }
 
@@ -612,7 +618,7 @@ ContentPage {
                     onActivated: index => {
                         if (Config.themeApplyInProgress) return
                         Config.options.gestures[gestureRow.slot] = gestureRow.options[index].value
-                        root.applyGestures()
+                        root.applyGestures(true)
                     }
                 }
             }
