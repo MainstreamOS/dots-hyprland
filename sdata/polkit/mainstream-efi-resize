@@ -3,7 +3,7 @@
 # Builds a replacement in free space or at the end of a single-device Btrfs volume.
 # The original boot partition stays bootable until the replacement is verified.
 #
-# Usage: mainstream-efi-resize probe [target_mb] | plan | resize <target_mb> | recover | cancel,
+# Usage: mainstream-efi-resize plan | resize <target_mb> | recover | cancel,
 # printing JSON progress lines. "mirror", run by a boot hook, brings the old partition's boot files
 # in step while it waits to be retired.
 
@@ -39,9 +39,13 @@ emit_progress() {
         '{step: $step, percent: $pct, message: $msg}' 2>/dev/null || true
 }
 
+# An error line, which the dialog shows as the result.
+emit_error() {
+    jq -nc --arg msg "$1" '{step: "error", percent: 0, error: true, message: $msg}' 2>/dev/null || true
+}
+
 die_json() {
-    local msg="$1"
-    jq -nc --arg msg "$msg" '{step: "error", percent: 0, error: true, message: $msg}' 2>/dev/null || true
+    emit_error "$1"
     exit 1
 }
 
@@ -139,8 +143,8 @@ find_mount_for_dev() {
     '
 }
 
-# Sets the ESP_*, DISK_LABEL, SECTOR_SIZE, *_LBA, STRATEGY, CAN_RESIZE, REASON, MAX_TARGET_BYTES, GAP_* and
-# TAIL_* globals: the ESP and how it can grow to $1 MB (default 2048).
+# Sets the ESP_*, DISK_LABEL, SECTOR_SIZE, *_LBA, STRATEGY, REASON, GAP_* and TAIL_* globals: the
+# ESP and how it can grow to $1 MB.
 analyze_layout() {
     local req_mb="$1"
     local req_bytes
@@ -154,13 +158,10 @@ analyze_layout() {
     ESP_USED_BYTES=0
     ESP_FREE_BYTES=0
     STRATEGY="unsupported"
-    CAN_RESIZE="false"
     REASON=""
-    MAX_TARGET_BYTES=0
     GAP_START_SEC=0
     GAP_SIZE_SEC=0
     TAIL_DEV=""
-    TAIL_PARTN=0
     TAIL_START_SEC=0
     TAIL_SIZE_SEC=0
     TAIL_FSTYPE=""
@@ -231,7 +232,7 @@ analyze_layout() {
         LAST_LBA="$(jq -r '.partitiontable.lastlba // 0' <<<"$sfdisk_json")"
         parts_tsv="$(jq -r '.partitiontable.partitions // [] | sort_by(.start) | .[] | "\(.start)\t\(.size)\t\(.node)"' <<<"$sfdisk_json")"
     else
-        # Unprivileged probe fallback: read partition boundaries directly from world-readable sysfs
+        # Unprivileged plan fallback: read partition boundaries directly from world-readable sysfs
         DISK_LABEL="$(lsblk -dno PTTYPE "$ESP_DISK" 2>/dev/null || true)"
         if [[ "${2:-}" == resize ]]; then
             REASON="The on-disk GPT could not be read."
@@ -310,20 +311,14 @@ analyze_layout() {
     local best_gap_bytes=$(( best_gap_sec * SECTOR_SIZE ))
     if (( part_count < 128 && best_gap_bytes >= req_bytes )); then
         STRATEGY="new_esp_unallocated"
-        CAN_RESIZE="true"
-        MAX_TARGET_BYTES="$best_gap_bytes"
         GAP_START_SEC="$best_gap_start"
         GAP_SIZE_SEC="$best_gap_sec"
         REASON="Unallocated space on $ESP_DISK can host a new dedicated EFI System Partition with zero filesystem shrinking."
         return 0
     fi
-    if (( best_gap_bytes > MAX_TARGET_BYTES )); then
-        MAX_TARGET_BYTES="$best_gap_bytes"
-    fi
 
     # Check tail partition for online Btrfs shrink + tail ESP creation
     if [[ -n "$TAIL_DEV" && -b "$TAIL_DEV" && "$TAIL_DEV" != "$ESP_DEV" ]] && (( part_count < 128 )); then
-        TAIL_PARTN="$(resolve_part_num "$TAIL_DEV" || echo 0)"
         TAIL_FSTYPE="$(lsblk -dno FSTYPE "$TAIL_DEV" 2>/dev/null | tr -d ' ' || true)"
         # What lsblk knows can lag behind a filesystem that was just written to the partition.
         [[ -n "$TAIL_FSTYPE" ]] || TAIL_FSTYPE="$(blkid -p -s TYPE -o value "$TAIL_DEV" 2>/dev/null || true)"
@@ -367,13 +362,9 @@ analyze_layout() {
         (( trailing_unalloc_bytes < 0 )) && trailing_unalloc_bytes=0
 
         local shrinkable_bytes=$(( TAIL_FREE_BYTES + trailing_unalloc_bytes - BTRFS_SAFETY_MARGIN_BYTES - SHRINK_CUSHION_BYTES ))
-        if (( shrinkable_bytes > MAX_TARGET_BYTES )); then
-            MAX_TARGET_BYTES="$shrinkable_bytes"
-        fi
 
         if (( shrinkable_bytes >= req_bytes )); then
             STRATEGY="tail_btrfs_relocate"
-            CAN_RESIZE="true"
             REASON="Will safely shrink Btrfs volume ($TAIL_MNT) at the end of $ESP_DISK and transition to a dedicated EFI System Partition."
             return 0
         else
@@ -385,50 +376,6 @@ analyze_layout() {
 
     REASON="No supported online expansion path found on $ESP_DISK."
     return 1
-}
-
-cmd_probe() {
-    local req_mb="${1:-2048}"
-    if [[ ! "$req_mb" =~ ^[0-9]+$ ]]; then
-        req_mb=2048
-    fi
-    analyze_layout "$req_mb" || true
-
-    jq -nc \
-        --arg mount "${ESP_MNT:-}" \
-        --arg device "${ESP_DEV:-}" \
-        --arg uuid "${ESP_UUID:-}" \
-        --arg disk "${ESP_DISK:-}" \
-        --argjson part_num "${ESP_PARTN:-0}" \
-        --argjson total_bytes "${ESP_TOTAL_BYTES:-0}" \
-        --argjson used_bytes "${ESP_USED_BYTES:-0}" \
-        --argjson free_bytes "${ESP_FREE_BYTES:-0}" \
-        --arg strategy "${STRATEGY:-unsupported}" \
-        --argjson can_resize "${CAN_RESIZE:-false}" \
-        --arg reason "${REASON:-}" \
-        --argjson max_target_bytes "${MAX_TARGET_BYTES:-0}" \
-        --arg tail_device "${TAIL_DEV:-}" \
-        --arg tail_fstype "${TAIL_FSTYPE:-}" \
-        --arg tail_mount "${TAIL_MNT:-}" \
-        --argjson tail_free_bytes "${TAIL_FREE_BYTES:-0}" \
-        '{
-            mount: $mount,
-            device: $device,
-            uuid: $uuid,
-            disk: $disk,
-            part_num: $part_num,
-            total_bytes: $total_bytes,
-            used_bytes: $used_bytes,
-            free_bytes: $free_bytes,
-            strategy: $strategy,
-            can_resize: $can_resize,
-            reason: $reason,
-            max_target_bytes: $max_target_bytes,
-            tail_device: $tail_device,
-            tail_fstype: $tail_fstype,
-            tail_mount: $tail_mount,
-            tail_free_bytes: $tail_free_bytes
-        }'
 }
 
 # Settings asks for the same plan the writer uses, once per offered size.
@@ -487,11 +434,6 @@ disk_part_is() {
     [[ "$line" =~ size=\ *([0-9]+) ]] && (( BASH_REMATCH[1] == want_size ))
 }
 
-# A rollback that could not finish says so, in place of the error that started it.
-rollback_incomplete() {
-    jq -nc --arg msg "$1" '{step: "error", percent: 0, error: true, message: $msg}' 2>/dev/null || true
-}
-
 # Refreshes for up to five seconds until the kernel holds that geometry.
 await_kernel_part() {
     local tries
@@ -507,7 +449,7 @@ await_kernel_part() {
 # asks for the BitLocker recovery key.
 copy_esp_tree() {
     local src_dir="$1" dst_dir="$2"
-    rsync -rltD --no-perms --no-owner --no-group --modify-window=2 \
+    rsync -rltD --modify-window=2 \
         --exclude='/[Ee][Ff][Ii]/[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]/' "$src_dir/" "$dst_dir/"
     sync
 }
@@ -520,7 +462,7 @@ verify_esp_contents() {
         [[ $rc -eq 1 && "${differ,,}" == "only in ${src_dir,,}/efi: microsoft" ]] || return 1
     fi
     if [[ -f "$dst_dir/limine.conf" ]] && command -v mainstream-boot-verify >/dev/null 2>&1; then
-        local rc=0
+        rc=0
         # Quick: a rebuild would wait on the boot lock held here, and would write the live partition, not this copy.
         MAINSTREAM_ESP="$dst_dir" MAINSTREAM_BOOT_LOCK="/run/lock/efi-resize-inner.lock" \
             mainstream-boot-verify --repair --quick >/dev/null 2>&1 || rc=$?
@@ -1031,7 +973,7 @@ mirror_old_esp() {
         staged=0
         if read -r avail bsize < <(stat -f -c '%a %S' -- "$o" 2>/dev/null) \
             && [[ "$avail" =~ ^[0-9]+$ && "$bsize" =~ ^[1-9][0-9]*$ ]] \
-            && sizes="$(rsync --dry-run -rltD --no-perms --no-owner --no-group --modify-window=2 \
+            && sizes="$(rsync --dry-run -rltD --modify-window=2 \
                 "${ours[@]}" --exclude='*' --out-format='%i %l' "$mp/" "$o/" 2>/dev/null)"; then
             need=$(( 1048576 / bsize + 2 ))
             (( ! new_menu )) || need=$(( need + ($(wc -c < "$mp/limine.conf") + bsize - 1) / bsize + 1 ))
@@ -1048,10 +990,10 @@ mirror_old_esp() {
         if (( new_menu )) && ! cp -f -- "$mp/limine.conf" "$o/limine.conf.new"; then
             rc=1 new_menu=0
         elif (( ! staged )); then
-            rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delete \
+            rsync -rltD --modify-window=2 --delete \
                 "${ours[@]}" --exclude='*' "$mp/" "$o/" >/dev/null 2>&1 || rc=$?
         elif mkdir -- "$o/.~tmp~"; then
-            rsync -rltD --no-perms --no-owner --no-group --modify-window=2 --delay-updates \
+            rsync -rltD --modify-window=2 --delay-updates \
                 --delete-delay --temp-dir="$o/.~tmp~" "${ours[@]}" --exclude='*' "$mp/" "$o/" \
                 >/dev/null 2>&1 || rc=$?
         else
@@ -1346,8 +1288,9 @@ cleanup_and_rollback() {
             efibootmgr -q -b "$ROLLBACK_BOOT_ENTRY" -B >/dev/null 2>&1 || true
         fi
         if [[ -n "$ROLLBACK_DISK" && -n "$SFDISK_BACKUP" && -f "$SFDISK_BACKUP" ]]; then
+            # A rollback that could not finish says so, in place of the error that started it.
             if ! sfdisk --force --no-reread "$ROLLBACK_DISK" < "$SFDISK_BACKUP" >/dev/null 2>&1; then
-                rollback_incomplete "The partition table could not be put back; its backup is ${SFDISK_BACKUP}."
+                emit_error "The partition table could not be put back; its backup is ${SFDISK_BACKUP}."
                 undone=0
             fi
             refresh_kernel_parttable "$ROLLBACK_DISK"
@@ -1361,7 +1304,7 @@ cleanup_and_rollback() {
                 && await_kernel_part "$TAIL_DEV" "$TAIL_START_SEC" "$TAIL_SIZE_SEC"; then
                 btrfs filesystem resize "${TAIL_DEVID}max" "$ROLLBACK_BTRFS_MNT" >/dev/null 2>&1 || undone=0
             else
-                rollback_incomplete "Btrfs on ${TAIL_DEV} was left smaller, since its partition could not be confirmed back at its old size. The backups are in ${BACKUP_BASE}."
+                emit_error "Btrfs on ${TAIL_DEV} was left smaller, since its partition could not be confirmed back at its old size. The backups are in ${BACKUP_BASE}."
                 undone=0
             fi
         fi
@@ -1686,8 +1629,7 @@ cmd_resize() {
     emit_progress "format" 68 "Formatting new EFI System Partition (${new_esp_dev}) as FAT32..."
     mkfs.vfat -F 32 -n "MSEFI" "$new_esp_dev" >/dev/null
     refresh_kernel_parttable "$ESP_DISK"
-    local new_uuid=""
-    tries=0
+    local new_uuid="" tries=0
     while [[ -z "$new_uuid" ]] && (( tries < 15 )); do
         new_uuid="$(blkid -s UUID -o value "$new_esp_dev" 2>/dev/null || lsblk -dno UUID "$new_esp_dev" 2>/dev/null | tr -d ' ' || true)"
         [[ -n "$new_uuid" ]] && break
@@ -1738,9 +1680,6 @@ case "${1:-}" in
         mirror_old_esp || true
         exit 0
         ;;
-    probe)
-        cmd_probe "${2:-2048}"
-        ;;
     plan)
         cmd_plan
         ;;
@@ -1769,7 +1708,7 @@ case "${1:-}" in
         if [[ -e "$CUTOVER_STATE" || -e "$RETIRE_STATE" ]]; then cancel_cutover; fi
         ;;
     *)
-        echo "Usage: $0 {probe [target_mb]|plan|resize <target_mb>|recover|cancel}" >&2
+        echo "Usage: $0 {plan|resize <target_mb>|recover|cancel}" >&2
         exit 1
         ;;
 esac
