@@ -4,3 +4,4 @@ BarStyleChoices 1.0 BarStyleChoices.qml
 DockStyleChoices 1.0 DockStyleChoices.qml
 BarModeChoices 1.0 BarModeChoices.qml
 IslandStyleChoices 1.0 IslandStyleChoices.qml
+BarPositionChoices 1.0 BarPositionChoices.qml

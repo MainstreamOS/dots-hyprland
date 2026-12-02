@@ -198,35 +198,7 @@ ContentPage {
                 title: root.island ? Translation.tr("Island position") : Translation.tr("Bar position")
                 Layout.fillWidth: true
 
-                ConfigSelectionArray {
-                    currentValue: (Config.options.bar.bottom ? 1 : 0) | (Config.options.bar.vertical ? 2 : 0)
-                    // Through the shared rule, which carries a Hug dock across
-                    // to face the bar. The sides are left out while the dock is
-                    // Hug, since it only runs along the top or bottom.
-                    onSelected: newValue => Appearance.sizes.placeBar((newValue & 1) !== 0, (newValue & 2) !== 0)
-                    options: [
-                        {
-                            displayName: Translation.tr("Top"),
-                            icon: "arrow_upward",
-                            value: 0 // bottom: false, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Left"),
-                            icon: "arrow_back",
-                            value: 2 // bottom: false, vertical: true
-                        },
-                        {
-                            displayName: Translation.tr("Bottom"),
-                            icon: "arrow_downward",
-                            value: 1 // bottom: true, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Right"),
-                            icon: "arrow_forward",
-                            value: 3 // bottom: true, vertical: true
-                        }
-                    ].map(option => Object.assign({ enabled: (option.value & 2) === 0 || (!root.island && Appearance.sizes.barSidesAllowed) }, option))
-                }
+                BarPositionChoices {}
             }
             ContentSubsection {
                 title: Translation.tr("Automatically hide")
@@ -272,7 +244,6 @@ ContentPage {
 
             ContentSubsection {
                 title: Translation.tr("Corner style")
-                visible: !root.island
                 Layout.fillWidth: true
 
                 BarStyleChoices {}
@@ -280,7 +251,6 @@ ContentPage {
 
             ContentSubsection {
                 title: Translation.tr("Group style")
-                visible: !root.island
                 Layout.fillWidth: false
 
                 ConfigSelectionArray {
@@ -399,10 +369,12 @@ ContentPage {
             from: 0
             to: Appearance.rounding.barFloatMax
             value: Appearance.rounding.barFloat
+            // Whole pixels, as the dock's radii are: a raw drag value saves a fraction per move.
             onMoved: {
-                if (value === Config.options.bar.floatRadius)
+                const stepped = Math.round(value);
+                if (stepped === Config.options.bar.floatRadius)
                     return;
-                Config.options.bar.floatRadius = value;
+                Config.options.bar.floatRadius = stepped;
             }
         }
 
@@ -415,9 +387,10 @@ ContentPage {
             to: 20
             value: Appearance.rounding.barWidget
             onMoved: {
-                if (value === Config.options.bar.widgetRadius)
+                const stepped = Math.round(value);
+                if (stepped === Config.options.bar.widgetRadius)
                     return;
-                Config.options.bar.widgetRadius = value;
+                Config.options.bar.widgetRadius = stepped;
             }
         }
 
@@ -434,7 +407,7 @@ ContentPage {
             buttonText: Translation.tr("Reset to default shape")
             // And reset only those, so the other bar style keeps what it was given.
             onClicked: {
-                if (!root.island && shapeSection.widgetShape) Config.options.bar.widgetRadius = -1
+                if (shapeSection.widgetShape) Config.options.bar.widgetRadius = -1
                 if (shapeSection.surfaceShape) Config.options.bar.floatRadius = -1
                 if (!root.island) {
                     if (shapeSection.surfaceShape)
