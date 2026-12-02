@@ -963,16 +963,17 @@ if len(sys.argv) > 3:
                             color: Appearance.colors.colOnLayer1
                         }
                         Item { Layout.fillWidth: true }
+                        // Dimmed at the ten-workspace minimum rather than hidden.
                         MouseArea {
-                            visible: root.workspaceLayouts.length > 10
-                            enabled: root.perWorkspace
+                            enabled: root.perWorkspace && root.workspaceLayouts.length > 10
                             implicitWidth: 26
                             implicitHeight: 26
                             hoverEnabled: true
-                            cursorShape: root.perWorkspace ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: root.removeWorkspaceGroup()
                             Rectangle {
                                 anchors.fill: parent
+                                opacity: root.workspaceLayouts.length > 10 ? 1 : 0.4
                                 radius: Appearance.rounding.small
                                 color: parent.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2
                                 border.width: 1
@@ -1064,6 +1065,7 @@ if len(sys.argv) > 3:
                                 MouseArea {
                                     implicitWidth: pill.implicitWidth
                                     implicitHeight: 28
+                                    hoverEnabled: true
                                     cursorShape: root.perWorkspace ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     // Only fire if this option isn't already the active one (radio)
                                     onClicked: {
