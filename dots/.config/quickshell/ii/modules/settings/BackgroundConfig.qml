@@ -105,15 +105,26 @@ ContentPage {
         ConfigRow {
             uniform: true
             ConfigSpinBox {
+                id: intervalSpin
                 icon: "timer"
                 text: Translation.tr("Change every")
                 suffix: Translation.tr(" min")
-                value: Math.max(WallpaperSlideshow.minimumInterval, Config.options.background.slideshow.intervalMinutes)
                 from: WallpaperSlideshow.minimumInterval
+                value: WallpaperSlideshow.intervalMinutes
                 to: 720
                 stepSize: 5
+                // The service applies Recolor's floor itself, so only a step taken
+                // here is stored; the floor alone must not overwrite a shorter choice.
                 onValueChanged: {
+                    if (value === Math.max(WallpaperSlideshow.minimumInterval, Config.options.background.slideshow.intervalMinutes)) return;
                     Config.options.background.slideshow.intervalMinutes = value;
+                }
+                // The spin box's own text handler assigns its value, which drops the binding
+                // above. Resynced once `from` has moved too, or the old floor clamps it.
+                function resync() { intervalSpin.value = WallpaperSlideshow.intervalMinutes }
+                Connections {
+                    target: WallpaperSlideshow
+                    function onIntervalMinutesChanged() { Qt.callLater(intervalSpin.resync) }
                 }
             }
             // Holds the right half open at its own size so the spin box keeps
