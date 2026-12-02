@@ -27,12 +27,8 @@ ContentPage {
     property var monitors: []
     property var pendingChanges: ({})
     // True for the duration of a canvas drag (see the arrangement-canvas
-    // MouseArea). Freezes the canvas's fit-to-content scale/pan while set,
-    // so the coordinate transform used to convert mouse movement into
-    // logical pixels stays constant for the whole gesture. Otherwise the
-    // canvas re-fitting itself around the monitor being dragged would
-    // change the very transform the drag is using to interpret pointer
-    // movement, making the rectangle and the cursor fight each other.
+    // MouseArea), so the offset boxes don't mistake the re-clamping a drag
+    // causes for the user typing.
     property bool draggingMonitor: false
 
     // Revert-after-apply state. Wayland gives no recovery if the user
@@ -763,28 +759,28 @@ print(json.dumps(result))
         return Math.round(scale * 120) / 120;
     }
 
-    function buildMonitorBlock(name, m, mon) {
+    // A profile path goes into monitors.lua between Lua quotes, so one that can't sit there
+    // is never written (imports are renamed to avoid these; a file dropped in by hand isn't).
+    function iccPathWritable(path) {
+        return !/["\\\x00-\x1f]/.test(path);
+    }
+
+    function buildMonitorBlock(name, m, layout, literalAuto) {
         let snapped = snapScale(m.scale);
         let scale = (Math.round(snapped * 1e6) / 1e6).toString();
         let isDefault = name === displayConfigPage.defaultMonitor;
-        // The auto-center-* keyword carries no offset syntax of its own, so
-        // once the user dials in a nonzero offset we resolve the concrete
-        // pixel position ourselves, by the same math the canvas preview uses
-        // through resolveEffectivePos, and write that instead. The original
-        // mode + offset are preserved in an ii_position_offset comment
-        // below so reopening this page restores both the Position dropdown
-        // and the offset fields, not just a bare literal position.
         // Clamped through the same bounds as the UI/canvas so this can
-        // never persist (or apply) an offset that would overlap the default.
+        // never persist (or apply) an offset that would overlap another display.
         let off = clampOffset(m.positionMode, m.offsetX ?? 0, m.offsetY ?? 0);
-        let offsetX = off.x;
-        let offsetY = off.y;
-        let hasOffset = !isDefault && (offsetX !== 0 || offsetY !== 0);
+        let hasOffset = !isDefault && (off.x !== 0 || off.y !== 0);
+        // The auto-center-* keyword carries no offset, and Hyprland can order several auto-placed
+        // displays unlike the canvas, so those get the drawn position plus an ii_position_offset comment.
+        let literal = !isDefault && (hasOffset || (literalAuto && !!m.positionMode && isArranged(m)));
         let pos;
         if (isDefault) {
             pos = "0x0";
-        } else if (hasOffset) {
-            let resolved = resolveEffectivePos(name, m, mon);
+        } else if (literal) {
+            let resolved = layout[name];
             pos = `${resolved.x}x${resolved.y}`;
         } else {
             pos = m.positionMode ?? `${m.x}x${m.y}`;
@@ -800,13 +796,8 @@ print(json.dumps(result))
         // Persist HDR mode as a Lua comment so it survives reloads.
         if (isHdr && hdrMode > 0)
             lines.push(`-- ii_hdr_mode:${name} = ${hdrMode}`);
-        // Persist the pre-offset position mode + the offset itself, since
-        // `position` above is now a literal "XxY" and can't carry either.
-        // Only ever names the mode the offset was actually measured from.
-        // Inventing one here would restore a different base than the literal
-        // position above was resolved against, and the display would jump.
-        if (hasOffset && m.positionMode)
-            lines.push(`-- ii_position_offset:${name} = ${m.positionMode},${offsetX},${offsetY}`);
+        if (literal && m.positionMode)
+            lines.push(`-- ii_position_offset:${name} = ${m.positionMode},${off.x},${off.y}`);
         // Lua hl.monitor({...}) call. Strings get quoted, numbers and booleans bare.
         lines.push(`hl.monitor({`);
         lines.push(`    output = "${name}",`);
@@ -866,10 +857,14 @@ print(json.dumps(result))
         revertSnapshot = lastReadMonitorsConf;
         _showBannerAfterNextReload = true;
         // Build full monitors.lua content from all pending changes
+        const layout = arrange();
+        const literalAuto = monitors.filter(mon => {
+            const p = pendingChanges[mon.name] ?? {};
+            return mon.name !== defaultMonitor && !!p.positionMode && isArranged(p);
+        }).length > 1;
         let blocks = [];
         monitors.forEach(mon => {
-            let p = pendingChanges[mon.name] ?? {};
-            blocks.push(buildMonitorBlock(mon.name, p, mon));
+            blocks.push(buildMonitorBlock(mon.name, pendingChanges[mon.name] ?? {}, layout, literalAuto));
         });
         // Append workspace-monitor bindings if in custom mode (Lua syntax).
         if (wsBindingMode === "custom") {
@@ -1071,11 +1066,11 @@ print(json.dumps(result))
     }
 
     // Safe offsetX/offsetY range for a position mode. The axis the mode
-    // already snaps flush against the default monitor on (X for left/right,
-    // Y for up/down) can only move further away from it: moving back the
-    // other way re-enters the default's footprint and Hyprland rejects the
-    // whole layout as overlapping. The perpendicular axis never touches the
-    // default regardless of value, so it's left unrestricted.
+    // already snaps flush against the displays placed before it on (X for
+    // left/right, Y for up/down) can only move further away from them:
+    // moving back the other way re-enters their footprint and Hyprland
+    // rejects the whole layout as overlapping. The perpendicular axis never
+    // touches them regardless of value, so it's left unrestricted.
     // An offset held inside what its mode allows. Every place that reads or
     // writes one goes through here, so a value can only enter the config,
     // the canvas or the file already inside its bounds.
@@ -1098,72 +1093,74 @@ print(json.dumps(result))
         }
     }
 
-    // The flush (zero-offset) position for an auto-center-* mode, given the
-    // default monitor's and this monitor's logical sizes. Returns null for
-    // no mode (callers fall back to raw x/y). Split out of
-    // resolveEffectivePos so dragMonitorTo can share the exact same
-    // geometry when backing out an offset from a freely dragged position,
-    // if the two ever drifted apart, a drag could land the rectangle
-    // somewhere resolveEffectivePos wouldn't reproduce on the next repaint.
-    function basePosFor(mode, defSize, thisSize) {
+    // The flush (zero-offset) spot for an auto-center-* mode against the extents placed so
+    // far, centered the way Hyprland does it; null for no mode (callers use raw x/y).
+    function basePosFor(mode, ext, size) {
+        const midX = ext.left + Math.round((ext.right - ext.left - size.width) / 2);
+        const midY = ext.up + Math.round((ext.down - ext.up - size.height) / 2);
         switch (mode) {
-            case "auto-center-right": return { x: defSize.width,   y: Math.round((defSize.height - thisSize.height) / 2) };
-            case "auto-center-left":  return { x: -thisSize.width, y: Math.round((defSize.height - thisSize.height) / 2) };
-            case "auto-center-up":    return { x: Math.round((defSize.width - thisSize.width) / 2), y: -thisSize.height };
-            case "auto-center-down":  return { x: Math.round((defSize.width - thisSize.width) / 2), y: defSize.height };
+            case "auto-center-right": return { x: ext.right,              y: midY };
+            case "auto-center-left":  return { x: ext.left - size.width,  y: midY };
+            case "auto-center-up":    return { x: midX, y: ext.up - size.height };
+            case "auto-center-down":  return { x: midX, y: ext.down };
             default:                  return null;
         }
     }
 
-    // Resolve the visual canvas position of a monitor, honouring positionMode
-    // when it is set to an auto-center-* value, plus any manual offsetX/offsetY
-    // nudge on top of that (the Position card's Horizontal/Vertical Offset
-    // fields). The default monitor is always at 0×0 with no mode or offset;
-    // every other monitor is placed relative to it. Also reused by
-    // buildMonitorBlock to bake a concrete pixel position into monitors.lua
-    // whenever an offset is set, so the applied layout always matches
-    // exactly what this function shows on the canvas.
-    function resolveEffectivePos(monName, p, mon) {
-        if (monName === displayConfigPage.defaultMonitor) {
-            return { x: p.x ?? mon.x, y: p.y ?? mon.y };
+    // Displays that are off or duplicating another take no room in the layout.
+    function isArranged(p) {
+        return p.enabled !== false && !p.mirror;
+    }
+
+    // Where each display lands, as Hyprland places them: the default at 0x0, then the rest in
+    // id order against the extents of those placed before (kept as ext for dragMonitorTo).
+    function arrange() {
+        const out = {};
+        const defName = displayConfigPage.defaultMonitor;
+        const defMon = monitors.find(m => m.name === defName);
+        const ext = { left: 0, right: 0, up: 0, down: 0 };
+        if (defMon) {
+            const dp = pendingChanges[defName] ?? {};
+            const s = logicalSize(defName, dp, defMon);
+            ext.right = s.width;
+            ext.down = s.height;
+            out[defName] = { x: dp.x ?? defMon.x, y: dp.y ?? defMon.y, ext: null };
         }
-        let mode = p.positionMode;
-        // Clamped here (not just at input time) so a stale or hand-edited
-        // offset can never resolve to an overlapping position, regardless
-        // of how it got into pendingChanges.
-        let off = clampOffset(mode, p.offsetX ?? 0, p.offsetY ?? 0);
-        let offsetX = off.x;
-        let offsetY = off.y;
-        if (!mode) {
-            return { x: (p.x ?? mon.x) + offsetX, y: (p.y ?? mon.y) + offsetY };
+        const rest = monitors.filter(m => m.name !== defName).sort((a, b) => a.id - b.id);
+        for (const mon of rest) {
+            const p = pendingChanges[mon.name] ?? {};
+            const before = Object.assign({}, ext);
+            const size = logicalSize(mon.name, p, mon);
+            // Clamped here (not just at input time) so a stale or hand-edited
+            // offset can never resolve to an overlapping position.
+            const off = clampOffset(p.positionMode, p.offsetX ?? 0, p.offsetY ?? 0);
+            const base = defMon ? basePosFor(p.positionMode, before, size) : null;
+            const x = (base ? base.x : (p.x ?? mon.x)) + off.x;
+            const y = (base ? base.y : (p.y ?? mon.y)) + off.y;
+            out[mon.name] = { x: x, y: y, ext: before };
+            if (isArranged(p)) {
+                ext.left = Math.min(ext.left, x);
+                ext.up = Math.min(ext.up, y);
+                ext.right = Math.max(ext.right, x + size.width);
+                ext.down = Math.max(ext.down, y + size.height);
+            }
         }
-        // Find the default monitor's pending dimensions
-        let defName = displayConfigPage.defaultMonitor;
-        let defMon  = displayConfigPage.monitors.find(m => m.name === defName);
-        if (!defMon) return { x: (p.x ?? mon.x) + offsetX, y: (p.y ?? mon.y) + offsetY };
-        let dp   = displayConfigPage.pendingChanges[defName] ?? {};
-        let defSize  = logicalSize(defName, dp, defMon);
-        let thisSize = logicalSize(monName, p, mon);
-        let base = basePosFor(mode, defSize, thisSize);
-        if (!base) return { x: (p.x ?? mon.x) + offsetX, y: (p.y ?? mon.y) + offsetY };
-        return { x: base.x + offsetX, y: base.y + offsetY };
+        return out;
     }
 
     // Compute canvas scale factor and offset so all monitors fit
     function canvasLayout(canvasWidth, canvasHeight, padding) {
         if (monitors.length === 0) return { scale: 1, offsetX: 0, offsetY: 0 };
 
+        const placed = arrange();
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         monitors.forEach(mon => {
-            let p   = pendingChanges[mon.name] ?? {};
-            let pos = resolveEffectivePos(mon.name, p, mon);
-            let sz  = logicalSize(mon.name, p, mon);
-            let w   = sz.width;
-            let h   = sz.height;
+            let pos = placed[mon.name];
+            let sz  = logicalSize(mon.name, pendingChanges[mon.name] ?? {}, mon);
             minX = Math.min(minX, pos.x);
             minY = Math.min(minY, pos.y);
-            maxX = Math.max(maxX, pos.x + w);
-            maxY = Math.max(maxY, pos.y + h);
+            maxX = Math.max(maxX, pos.x + sz.width);
+            maxY = Math.max(maxY, pos.y + sz.height);
         });
 
         let totalW = maxX - minX;
@@ -1194,39 +1191,37 @@ print(json.dumps(result))
     // what offsetBoundsFor allows until the drag crosses back, which is how
     // a clamped drag is expected to feel.
     //
-    // Picks whichever side of the default monitor the dragged position is
-    // furthest past, right and left compared on X, up and down on Y, with
-    // a small bonus for staying on the side it is already on so the mode
-    // flicker back and forth when dragging near the diagonal between two
-    // sides. Then backs out the offsetX/offsetY that makes
-    // resolveEffectivePos reproduce desiredX/desiredY exactly, clamped
-    // through the same offsetBoundsFor as manual entry, so the rectangle
-    // never fights the binding that positions it.
+    // Picks whichever side of the displays placed before this one the
+    // dragged position is furthest past, right and left compared on X, up
+    // and down on Y, with a small bonus for staying on the side it is
+    // already on so the mode doesn't flicker back and forth when dragging
+    // near the diagonal between two sides. Then backs out the
+    // offsetX/offsetY that makes arrange reproduce desiredX/desiredY
+    // exactly, clamped through the same offsetBoundsFor as manual entry, so
+    // the rectangle never fights the binding that positions it.
     function dragMonitorTo(monName, desiredX, desiredY) {
         if (monName === displayConfigPage.defaultMonitor) return;
-        let mon     = displayConfigPage.monitors.find(m => m.name === monName);
-        let defName = displayConfigPage.defaultMonitor;
-        let defMon  = displayConfigPage.monitors.find(m => m.name === defName);
-        if (!mon || !defMon) return;
+        let mon = displayConfigPage.monitors.find(m => m.name === monName);
+        let hasDefault = displayConfigPage.monitors.some(m => m.name === displayConfigPage.defaultMonitor);
+        if (!mon || !hasDefault) return;
 
-        let p  = displayConfigPage.pendingChanges[monName] ?? {};
-        let dp = displayConfigPage.pendingChanges[defName] ?? {};
-        let defSize  = logicalSize(defName, dp, defMon);
+        let p   = displayConfigPage.pendingChanges[monName] ?? {};
+        let ext = arrange()[monName].ext;
         let thisSize = logicalSize(monName, p, mon);
 
         let centerX = desiredX + thisSize.width  / 2;
         let centerY = desiredY + thisSize.height / 2;
         const STICKY_BONUS = 40; // logical px of margin against flicker, see above
         let excess = {
-            "auto-center-right": centerX - defSize.width,
-            "auto-center-left":  -centerX,
-            "auto-center-down":  centerY - defSize.height,
-            "auto-center-up":    -centerY,
+            "auto-center-right": centerX - ext.right,
+            "auto-center-left":  ext.left - centerX,
+            "auto-center-down":  centerY - ext.down,
+            "auto-center-up":    ext.up - centerY,
         };
         if (p.positionMode in excess) excess[p.positionMode] += STICKY_BONUS;
         let mode = Object.keys(excess).reduce((best, k) => excess[k] > excess[best] ? k : best);
 
-        let base = basePosFor(mode, defSize, thisSize);
+        let base = basePosFor(mode, ext, thisSize);
         if (!base) return;
         let off = clampOffset(mode, desiredX - base.x, desiredY - base.y);
 
@@ -1640,39 +1635,14 @@ except Exception:
             color: Appearance.m3colors.m3surfaceContainer
             radius: Appearance.rounding.normal
 
-            // Re-compute layout whenever pendingChanges or size changes
-            property var layout: displayConfigPage.canvasLayout(width, height, 16)
-            onWidthChanged:  layout = displayConfigPage.canvasLayout(width, height, 16)
-            onHeightChanged: layout = displayConfigPage.canvasLayout(width, height, 16)
-
-            Connections {
-                target: displayConfigPage
-                function onPendingChangesChanged() {
-                    // Skip while a drag is in progress, see draggingMonitor.
-                    // dragMonitorTo already writes straight into
-                    // pendingChanges on every move event, and re-fitting the
-                    // canvas around that live would change the very scale
-                    // the drag is using to convert pointer movement into
-                    // logical pixels.
-                    if (displayConfigPage.draggingMonitor) return;
-                    canvasContainer.layout = displayConfigPage.canvasLayout(
-                        canvasContainer.width, canvasContainer.height, 16);
-                }
-                function onMonitorsChanged() {
-                    canvasContainer.layout = displayConfigPage.canvasLayout(
-                        canvasContainer.width, canvasContainer.height, 16);
-                }
-                function onDraggingMonitorChanged() {
-                    // Drag just ended, or was cancelled, so run the
-                    // fit-to-content recompute that was skipped mid-gesture.
-                    if (!displayConfigPage.draggingMonitor) {
-                        canvasContainer.layout = displayConfigPage.canvasLayout(
-                            canvasContainer.width, canvasContainer.height, 16);
-                    }
-                }
-            }
-
             id: canvasContainer
+            // Fit-to-content, recomputed whenever pendingChanges or size changes.
+            property var fitLayout: displayConfigPage.canvasLayout(width, height, 16)
+            // The fit as it was when a drag started, held until release:
+            // re-fitting around the monitor being dragged would change the
+            // very scale the drag converts pointer movement with.
+            property var dragLayout: null
+            readonly property var layout: dragLayout ?? fitLayout
 
             StyledText {
                 visible: displayConfigPage.monitors.length === 0
@@ -1696,7 +1666,7 @@ except Exception:
                     property color monColor: displayConfigPage.monitorColors[index % displayConfigPage.monitorColors.length]
 
                     // Position and size on canvas
-                    property var effectivePos: displayConfigPage.resolveEffectivePos(monName, pending, mon)
+                    property var effectivePos: displayConfigPage.arrange()[monName] ?? ({ x: 0, y: 0 })
                     property var effectiveSize: displayConfigPage.logicalSize(monName, pending, mon)
                     x: effectivePos.x * layout.scale + layout.offsetX
                     y: effectivePos.y * layout.scale + layout.offsetY
@@ -1799,6 +1769,7 @@ except Exception:
                         property real lastCanvasY: 0
 
                         onPressed: (mouse) => {
+                            canvasContainer.dragLayout = canvasContainer.fitLayout;
                             displayConfigPage.draggingMonitor = true;
                             desiredX = monRect.effectivePos.x;
                             desiredY = monRect.effectivePos.y;
@@ -1818,8 +1789,12 @@ except Exception:
                             displayConfigPage.dragMonitorTo(monRect.monName, desiredX, desiredY);
                         }
 
-                        onReleased: displayConfigPage.draggingMonitor = false
-                        onCanceled: displayConfigPage.draggingMonitor = false
+                        function endDrag() {
+                            canvasContainer.dragLayout = null;
+                            displayConfigPage.draggingMonitor = false;
+                        }
+                        onReleased: endDrag()
+                        onCanceled: endDrag()
                     }
                 }
             }
@@ -2331,13 +2306,12 @@ except Exception:
                     anchors { left: parent.left; right: parent.right; top: parent.top }
                     spacing: 0
 
-                    Item {
-                        id: positionRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
+                    DropdownRow {
+                        label: Translation.tr("Position")
+                        topRadius: Appearance.rounding.normal
+                        bottomRadius: Appearance.rounding.normal
 
-                        property bool popupOpen: positionPopup.visible
-
+                        readonly property string currentMode: monitorSection.pending.positionMode ?? "auto-center-right"
                         readonly property var positionOptions: [
                             { label: Translation.tr("To Right of Default Display"), value: "auto-center-right" },
                             { label: Translation.tr("To Left of Default Display"),  value: "auto-center-left"  },
@@ -2345,68 +2319,19 @@ except Exception:
                             { label: Translation.tr("Below Default Display"),       value: "auto-center-down"  },
                         ]
 
-                        property string positionLabel: {
-                            let v = monitorSection.pending.positionMode ?? "auto-center-right";
-                            let opt = positionOptions.find(o => o.value === v);
-                            return opt ? opt.label : Translation.tr("To Right of Default");
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            topLeftRadius: Appearance.rounding.normal
-                            topRightRadius: Appearance.rounding.normal
-                            bottomLeftRadius: Appearance.rounding.normal
-                            bottomRightRadius: Appearance.rounding.normal
-                            color: positionArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Position")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: positionRow.positionLabel
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: positionRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: positionArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: positionPopup.visible ? positionPopup.close() : positionPopup.open()
-                        }
-
-                        SelectPopup {
-                            id: positionPopup
-                            options: positionRow.positionOptions
-                            currentIndex: positionRow.positionOptions.findIndex(o => o.value === (monitorSection.pending.positionMode ?? "auto-center-right"))
-                            onSelected: (modelData, index) => {
-                                let newMode = modelData.value;
-                                let off = displayConfigPage.clampOffset(newMode,
-                                    monitorSection.pending.offsetX ?? 0,
-                                    monitorSection.pending.offsetY ?? 0);
-                                displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                                    positionMode: newMode,
-                                    offsetX: off.x,
-                                    offsetY: off.y,
-                                });
-                            }
+                        options: positionOptions
+                        currentIndex: positionOptions.findIndex(o => o.value === currentMode)
+                        valueText: currentIndex >= 0 ? positionOptions[currentIndex].label : Translation.tr("To Right of Default")
+                        onSelected: (modelData, index) => {
+                            let newMode = modelData.value;
+                            let off = displayConfigPage.clampOffset(newMode,
+                                monitorSection.pending.offsetX ?? 0,
+                                monitorSection.pending.offsetY ?? 0);
+                            displayConfigPage.updatePendingBatch(monitorSection.monName, {
+                                positionMode: newMode,
+                                offsetX: off.x,
+                                offsetY: off.y,
+                            });
                         }
                     }
 
@@ -2422,178 +2347,24 @@ except Exception:
                     // `-- ii_position_offset:` comment (same trick as
                     // ii_hdr_mode) so they round-trip correctly next time this
                     // page reads monitors.lua.
-                    Item {
-                        id: offsetXRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Horizontal Offset")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            ConfigSpinBox {
-                                id: offsetXSpinBox
-                                // Wide enough for the steppers plus five
-                                // digits of offset. Below that the middle is
-                                // squeezed to nothing and the number has
-                                // nowhere to sit.
-                                Layout.preferredWidth: 140
-                                from: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMin
-                                to: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMax
-                                value: monitorSection.pending.offsetX ?? 0
-                                onValueChanged: {
-                                    // A drag writes the mode and both offsets at once, which
-                                    // moves this box's bounds and makes it re-clamp the value
-                                    // it was still showing. That is the box catching up, not
-                                    // the user typing, so it must not land back on the drop.
-                                    if (displayConfigPage.draggingMonitor) return;
-                                    if (value !== (monitorSection.pending.offsetX ?? 0))
-                                        displayConfigPage.updatePending(monitorSection.monName, "offsetX", value);
-                                }
-
-                                // SpinBox severs its declarative `value` binding the
-                                // moment the user types in it or clicks a stepper, so
-                                // any imperative internal write drops the binding.
-                                // After that, external changes (reset button, or a
-                                // position-mode switch clamping the offset) still
-                                // update pendingChanges/the canvas fine, but this
-                                // control's own displayed number goes stale. Re-sync
-                                // it explicitly whenever pending changes.
-                                Connections {
-                                    target: monitorSection
-                                    function onPendingChanged() {
-                                        let stored = monitorSection.pending.offsetX ?? 0;
-                                        if (offsetXSpinBox.value !== stored)
-                                            offsetXSpinBox.value = stored;
-                                    }
-                                }
-                            }
-                            StyledText {
-                                text: "px"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-
-                            MouseArea {
-                                id: resetOffsetXArea
-                                implicitWidth: 30
-                                implicitHeight: 30
-                                cursorShape: Qt.PointingHandCursor
-                                hoverEnabled: true
-                                enabled: (monitorSection.pending.offsetX ?? 0) !== 0
-                                onClicked: displayConfigPage.updatePending(monitorSection.monName, "offsetX", 0)
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Appearance.rounding.small
-                                    color: resetOffsetXArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "restart_alt"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colSubtext
-                                        opacity: resetOffsetXArea.enabled ? 1.0 : 0.35
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    StyledToolTip {
-                                        visible: resetOffsetXArea.containsMouse
-                                        text: Translation.tr("Reset to 0")
-                                    }
-                                }
-                            }
-                        }
+                    OffsetRow {
+                        label: Translation.tr("Horizontal Offset")
+                        value: monitorSection.pending.offsetX ?? 0
+                        minValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMin
+                        maxValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMax
+                        dragging: displayConfigPage.draggingMonitor
+                        onEdited: value => displayConfigPage.updatePending(monitorSection.monName, "offsetX", value)
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
-                    Item {
-                        id: offsetYRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Vertical Offset")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            ConfigSpinBox {
-                                id: offsetYSpinBox
-                                // Wide enough for the steppers plus five
-                                // digits of offset. Below that the middle is
-                                // squeezed to nothing and the number has
-                                // nowhere to sit.
-                                Layout.preferredWidth: 140
-                                from: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMin
-                                to: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMax
-                                value: monitorSection.pending.offsetY ?? 0
-                                onValueChanged: {
-                                    // A drag writes the mode and both offsets at once, which
-                                    // moves this box's bounds and makes it re-clamp the value
-                                    // it was still showing. That is the box catching up, not
-                                    // the user typing, so it must not land back on the drop.
-                                    if (displayConfigPage.draggingMonitor) return;
-                                    if (value !== (monitorSection.pending.offsetY ?? 0))
-                                        displayConfigPage.updatePending(monitorSection.monName, "offsetY", value);
-                                }
-
-                                Connections {
-                                    target: monitorSection
-                                    function onPendingChanged() {
-                                        let stored = monitorSection.pending.offsetY ?? 0;
-                                        if (offsetYSpinBox.value !== stored)
-                                            offsetYSpinBox.value = stored;
-                                    }
-                                }
-                            }
-                            StyledText {
-                                text: "px"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-
-                            MouseArea {
-                                id: resetOffsetYArea
-                                implicitWidth: 30
-                                implicitHeight: 30
-                                cursorShape: Qt.PointingHandCursor
-                                hoverEnabled: true
-                                enabled: (monitorSection.pending.offsetY ?? 0) !== 0
-                                onClicked: displayConfigPage.updatePending(monitorSection.monName, "offsetY", 0)
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Appearance.rounding.small
-                                    color: resetOffsetYArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "restart_alt"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colSubtext
-                                        opacity: resetOffsetYArea.enabled ? 1.0 : 0.35
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    StyledToolTip {
-                                        visible: resetOffsetYArea.containsMouse
-                                        text: Translation.tr("Reset to 0")
-                                    }
-                                }
-                            }
-                        }
+                    OffsetRow {
+                        label: Translation.tr("Vertical Offset")
+                        value: monitorSection.pending.offsetY ?? 0
+                        minValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMin
+                        maxValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMax
+                        dragging: displayConfigPage.draggingMonitor
+                        onEdited: value => displayConfigPage.updatePending(monitorSection.monName, "offsetY", value)
                     }
                 }
             }
