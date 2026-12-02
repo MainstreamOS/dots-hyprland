@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
@@ -17,22 +16,21 @@ Popup {
     property Item targetArea: null
     property var efiData: null
     property int selectedSizeMb: 2048
-    property bool isResizing: false
     property real progressPercent: 0
     property string progressMessage: ""
     property string resizeError: ""
     property bool resizeSuccess: false
+    readonly property bool isResizing: resizeProc.running && !root.resizeSuccess && root.resizeError === ""
+    // After its error line the helper still puts the partition table back, so nothing closes or starts until it exits.
+    readonly property bool helperRunning: resizeProc.running
 
     signal resizeCompleted()
 
     readonly property string helperPath: "/usr/local/bin/mainstream-efi-resize"
 
-    readonly property int currentPartMb: {
-        if (!root.efiData) return 0;
-        const raw = root.efiData.part_bytes ?? root.efiData.total ?? 0;
-        return Math.round(raw / (1024 * 1024));
-    }
-    readonly property bool layoutCanResize: root.sizeOptions.some(option => root.isOptionSelectable(option.mb))
+    readonly property int currentPartMb: Math.round((root.efiData?.part_bytes ?? 0) / (1024 * 1024))
+    // The helper plans only the sizes offered here, so any plan means one of them can be picked.
+    readonly property bool layoutCanResize: (root.efiData?.resize_plans?.length ?? 0) > 0
     readonly property var selectedPlan: root.planFor(root.selectedSizeMb)
     readonly property string resizeReason: root.selectedPlan?.reason ?? root.efiData?.reason ?? ""
 
@@ -56,14 +54,7 @@ Popup {
     }
 
     function pickDefaultTarget() {
-        for (let i = 0; i < root.sizeOptions.length; ++i) {
-            const candidate = root.sizeOptions[i].mb;
-            if (root.isOptionSelectable(candidate)) {
-                root.selectedSizeMb = candidate;
-                return;
-            }
-        }
-        root.selectedSizeMb = 0;
+        root.selectedSizeMb = root.sizeOptions.find(option => root.isOptionSelectable(option.mb))?.mb ?? 0;
     }
 
     onOpened: {
@@ -77,7 +68,7 @@ Popup {
     parent: Overlay.overlay
     modal: true
     dim: true
-    closePolicy: isResizing ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    closePolicy: root.helperRunning ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     padding: 24
     // Built around its text, so it gets room as the text grows, as the Settings window does.
     implicitWidth: Math.round(500 * Appearance.font.roomGrowth)
@@ -92,11 +83,6 @@ Popup {
     background: Item {
         StyledRectangularShadow { target: bg }
         Rectangle {
-            anchors.fill: bg
-            radius: bg.radius
-            color: ColorUtils.applyAlpha(Appearance.colors.colLayer0Base, 1.0)
-        }
-        Rectangle {
             id: bg
             anchors.fill: parent
             radius: 24
@@ -105,9 +91,9 @@ Popup {
     }
 
     function startResize() {
-        if (root.isResizing || root.selectedSizeMb <= 0 || !root.isOptionSelectable(root.selectedSizeMb))
+        // The process itself: isResizing only turns true once the process reports it has started.
+        if (resizeProc.running || root.selectedPlan === null)
             return;
-        root.isResizing = true;
         root.resizeError = "";
         root.resizeSuccess = false;
         root.progressPercent = 2;
@@ -120,20 +106,16 @@ Popup {
         id: resizeProc
         stdout: SplitParser {
             onRead: line => {
-                const trimmed = line.trim();
-                if (!trimmed) return;
                 try {
-                    const msg = JSON.parse(trimmed);
-                    if (msg.error || msg.step === "error") {
+                    const msg = JSON.parse(line);
+                    if (msg.step === "error") {
                         root.resizeError = msg.message || Translation.tr("EFI partition expansion failed.");
-                        root.isResizing = false;
                         return;
                     }
                     if (msg.percent !== undefined) root.progressPercent = msg.percent;
                     if (msg.message) root.progressMessage = msg.message;
                     if (msg.step === "done") {
                         root.resizeSuccess = true;
-                        root.isResizing = false;
                         root.resizeCompleted();
                     }
                 } catch (e) {
@@ -142,19 +124,16 @@ Popup {
             }
         }
         stderr: StdioCollector { id: resizeErrors }
-        onExited: (exitCode) => {
-            if (root.isResizing) {
-                root.isResizing = false;
-                if (exitCode !== 0 && !root.resizeError)
-                    root.resizeError = HelperUtils.failureMessage(exitCode, HelperUtils.helperReason(resizeErrors.text, "mainstream-efi-resize"));
-            }
+        onExited: exitCode => {
+            // Only a run that ended without its own error or done line needs a reason here.
+            if (exitCode !== 0 && !root.resizeSuccess && root.resizeError === "")
+                root.resizeError = HelperUtils.failureMessage(exitCode, HelperUtils.helperReason(resizeErrors.text, "mainstream-efi-resize"));
         }
     }
 
     contentItem: ColumnLayout {
         spacing: 18
 
-        // ── Header ──────────────────────────────────────────────────────────
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
@@ -194,7 +173,6 @@ Popup {
             }
         }
 
-        // ── Current Partition Tonal Capsule ─────────────────────────────────
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: summaryLayout.implicitHeight + 28
@@ -225,14 +203,13 @@ Popup {
 
                     StyledText {
                         text: Translation.tr("%1 of %2 used")
-                            .arg(root.targetArea.formatSize(root.efiData ? root.efiData.used : 0))
-                            .arg(root.targetArea.formatSize(root.efiData ? (root.efiData.part_bytes ?? root.efiData.total) : 0))
+                            .arg(root.targetArea.formatSize(root.efiData?.used ?? 0))
+                            .arg(root.targetArea.formatSize(root.efiData?.part_bytes ?? 0))
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                     }
                 }
 
-                // Edge-matched usage bar
                 Item {
                     id: curUsageTrack
                     Layout.fillWidth: true
@@ -245,7 +222,7 @@ Popup {
                     }
 
                     Rectangle {
-                        readonly property real ratio: (root.efiData && root.efiData.total > 0)
+                        readonly property real ratio: root.efiData?.total > 0
                             ? Math.min(1, root.efiData.used / root.efiData.total)
                             : 0
                         width: Math.max(8, curUsageTrack.width * ratio)
@@ -278,7 +255,6 @@ Popup {
             }
         }
 
-        // ── Coupled Segmented Target Size Capsule ───────────────────────────
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
@@ -311,7 +287,6 @@ Popup {
                         Layout.preferredWidth: 1
                         implicitHeight: 68
 
-                        // Coupled asymmetric corner radii: 17px outer sweep + 5px coupled inner seam
                         topLeftRadius: index === 0 ? 17 : 5
                         bottomLeftRadius: index === 0 ? 17 : 5
                         topRightRadius: index === (root.sizeOptions.length - 1) ? 17 : 5
@@ -376,7 +351,6 @@ Popup {
             }
         }
 
-        // ── Live Progress Capsule ───────────────────────────────────────────
         Rectangle {
             Layout.fillWidth: true
             visible: root.isResizing
@@ -431,7 +405,6 @@ Popup {
             }
         }
 
-        // ── Result / Error Tonal Pill ───────────────────────────────────────
         Rectangle {
             Layout.fillWidth: true
             visible: root.resizeError !== "" || root.resizeSuccess
@@ -469,7 +442,6 @@ Popup {
             }
         }
 
-        // ── Action Row ──────────────────────────────────────────────────────
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -479,7 +451,7 @@ Popup {
             RippleButton {
                 implicitHeight: 38
                 implicitWidth: 104
-                enabled: !root.isResizing
+                enabled: !root.helperRunning
                 buttonRadius: Appearance.rounding.full
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -498,7 +470,7 @@ Popup {
                 visible: !root.resizeSuccess
                 implicitHeight: 38
                 implicitWidth: 164
-                enabled: !root.isResizing && root.selectedSizeMb > 0 && root.isOptionSelectable(root.selectedSizeMb)
+                enabled: !root.helperRunning && root.selectedPlan !== null
                 opacity: enabled ? 1.0 : 0.45
                 buttonRadius: Appearance.rounding.full
                 colBackground: Appearance.colors.colPrimary
