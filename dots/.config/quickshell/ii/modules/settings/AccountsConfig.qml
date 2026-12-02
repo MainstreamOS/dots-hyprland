@@ -35,6 +35,9 @@ ContentPage {
     property bool autologinAvailable: false
     property string autologinUser: ""
     property string gamingBootUser: ""
+    readonly property string autologinTip: root.autologinAvailable
+        ? Translation.tr("Apps that keep saved passwords may ask for this account's password after it starts.")
+        : Translation.tr("Automatic login isn't available on your PC. It needs Mainstream's login screen and Gaming Mode.")
 
     Component.onCompleted: {
         currentUserProc.running = true
@@ -255,14 +258,18 @@ ContentPage {
 
         Process {
             id: autologinProc
+            property bool wantOn: false
             stderr: StdioCollector { id: autologinErr }
             onExited: (code) => {
-                const refusal = HelperUtils.pkexecRefusal(code)
-                if (code === 0)
+                if (code === 0) {
                     root.showStatus(Translation.tr("Done! Changes have been saved."), false)
-                else
-                    root.showStatus(refusal || root.helperReason(autologinErr.text,
+                    // Set now so the switch doesn't swing back until the status
+                    // read below answers. The helper keeps one account at most.
+                    root.autologinUser = autologinProc.wantOn ? account.name : ""
+                } else {
+                    root.showStatus(root.failure(code, autologinErr.text,
                         Translation.tr("Could not change automatic login.")), true)
+                }
                 // The click moved the switch, so it goes back to saying what the machine does.
                 autologinSwitch.checked = Qt.binding(() => root.autologinUser === account.name)
                 root.refresh()
@@ -625,15 +632,15 @@ ContentPage {
 
                 ConfigSwitch {
                     id: autologinSwitch
-                    visible: root.autologinAvailable
-                    enabled: !item.working && !autologinProc.running
+                    enabled: root.autologinAvailable && !item.working && !autologinProc.running
                     buttonIcon: "login"
                     text: Translation.tr("Log in automatically")
-                    tooltipText: Translation.tr("Apps that keep saved passwords may ask for this account's password after it starts.")
+                    tooltipText: root.autologinTip
                     checked: root.autologinUser === account.name
                     onClicked: {
+                        autologinProc.wantOn = root.autologinUser !== account.name
                         autologinProc.command = ["pkexec", "/usr/local/bin/user-manager",
-                            "set-autologin", account.name, root.autologinUser === account.name ? "off" : "on"]
+                            "set-autologin", account.name, autologinProc.wantOn ? "on" : "off"]
                         autologinProc.running = true
                     }
                 }
@@ -1007,17 +1014,16 @@ ContentPage {
 
         ConfigSwitch {
             id: newAutologinSwitch
-            visible: root.autologinAvailable
-            enabled: !createAccountProc.running
+            enabled: root.autologinAvailable && !createAccountProc.running
             buttonIcon: "login"
             text: Translation.tr("Log in automatically")
-            tooltipText: Translation.tr("Apps that keep saved passwords may ask for this account's password after it starts.")
+            tooltipText: root.autologinTip
             checked: false
         }
 
         StyledText {
             Layout.fillWidth: true
-            visible: newAutologinSwitch.visible && newAutologinSwitch.checked
+            visible: root.autologinAvailable && newAutologinSwitch.checked
             text: root.autologinNote("")
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
@@ -1061,7 +1067,7 @@ ContentPage {
                     createAccountProc.command = ["pkexec", "/usr/local/bin/user-manager",
                         "create", username, fullNameField.text.trim(),
                         makeAdminSwitch.checked ? "admin" : "",
-                        newAutologinSwitch.visible && newAutologinSwitch.checked ? "autologin" : ""]
+                        root.autologinAvailable && newAutologinSwitch.checked ? "autologin" : ""]
                     createAccountProc.stdinEnabled = true
                     createAccountProc.running = true
                     root.showStatus(Translation.tr("Creating %1 and setting up their desktop…").arg(username), false)
