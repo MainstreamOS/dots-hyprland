@@ -48,58 +48,22 @@ ContentSection {
 
     Connections {
         target: SystemSecurity
-        function onActionSucceeded(action) {
-            root.closePanel();
-        }
         function onBusyChanged() {
             if (SystemSecurity.busy)
                 root.closePanel();
         }
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         Layout.bottomMargin: 4
-        color: Appearance.colors.colSubtext
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
         text: Translation.tr("Anti-cheat games require Secure Boot. Setting it up here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.")
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: SystemSecurity.closeRefused || SystemSecurity.probeFailed || SystemSecurity.unsupportedText.length > 0
-        spacing: 4
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemSecurity.closeRefused
-            materialIcon: "lock"
-            text: Translation.tr("Settings will stay open until this finishes.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemSecurity.probeFailed
-            materialIcon: "sync_problem"
-            text: Translation.tr("Couldn't read security status. Try refreshing.")
-
-            Item {
-                Layout.fillWidth: true
-            }
-            ActionButton {
-                materialIcon: "refresh"
-                caption: Translation.tr("Refresh")
-                onClicked: SystemSecurity.refresh(true)
-            }
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: SystemSecurity.unsupportedText.length > 0
-            materialIcon: "block"
-            text: SystemSecurity.unsupportedText
-        }
+    ServiceNotices {
+        service: SystemSecurity
+        probeFailedText: Translation.tr("Couldn't read security status. Try refreshing.")
+        // An Anti-Cheat change shows its own notice in that section.
+        lockVisible: SystemSecurity.closeRefused && !SystemSecurity.busyAction.startsWith("ac-")
     }
 
     NoticeBox {
@@ -128,6 +92,8 @@ ContentSection {
         readonly property bool keysMissing: SystemSecurity.secureBoot && !SystemSecurity.sbctlKeysExist
         readonly property bool canRestoreSigning: SystemSecurity.signingKeysKept
             && (secureBootCard.keysMissing || root.secureBootState === "restorable")
+        // A restart now would cut short a change to the boot files.
+        readonly property bool canRestartToFirmware: !SystemSecurity.busy && !SystemKernels.busy && !GamingTuning.busy
 
         available: SystemSecurity.loaded
         icon: {
@@ -208,12 +174,8 @@ ContentSection {
                 : Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
         }
 
-        StyledText {
-            Layout.fillWidth: true
+        Caption {
             visible: root.secureBootState === "enabled"
-            wrapMode: Text.WordWrap
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
             text: Translation.tr("Snapshots taken before Secure Boot was enabled can't boot while Secure Boot is turned on.")
         }
 
@@ -239,7 +201,7 @@ ContentSection {
                 variant: "primary"
                 materialIcon: "restart_alt"
                 caption: Translation.tr("Restart to UEFI setup")
-                enabled: !SystemSecurity.busy
+                enabled: secureBootCard.canRestartToFirmware
                 onClicked: root.togglePanel("firmware-reboot")
             }
 
@@ -297,7 +259,7 @@ ContentSection {
                     visible: !secureBootCard.confirmingReboot
                     materialIcon: "restart_alt"
                     caption: Translation.tr("Restart to UEFI setup")
-                    enabled: !SystemSecurity.busy && !SystemKernels.busy && SystemSecurity.unsupportedReason === ""
+                    enabled: secureBootCard.canRestartToFirmware && SystemSecurity.unsupportedReason === ""
                     onClicked: root.togglePanel("firmware-reboot")
                 }
             },
@@ -306,7 +268,7 @@ ContentSection {
                 prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
                 actionIcon: "restart_alt"
                 actionText: Translation.tr("Restart now")
-                actionEnabled: !SystemSecurity.busy && !SystemKernels.busy
+                actionEnabled: secureBootCard.canRestartToFirmware
                 onCanceled: root.closePanel()
                 onConfirmed: {
                     root.closePanel();

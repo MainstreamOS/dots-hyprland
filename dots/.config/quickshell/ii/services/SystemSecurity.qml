@@ -74,8 +74,9 @@ Singleton {
     readonly property alias unsupportedText: core.unsupportedText
 
     readonly property alias stateKnown: core.stateKnown
+    // A kernel option change rebuilds the same boot image.
     readonly property bool canChangeBoot: root.stateKnown && root.helper && !root.busy && !SystemKernels.busy
-        && root.unsupportedReason === ""
+        && GamingTuning.busyKind !== "kernelopt" && root.unsupportedReason === ""
     readonly property alias pendingPill: core.pendingPill
 
     // Kept here so it survives the page being rebuilt on a theme change.
@@ -170,7 +171,7 @@ Singleton {
     }
 
     function runHelper(action, scope) {
-        if (root.busy || SystemKernels.busy)
+        if (root.busy || SystemKernels.busy || GamingTuning.busyKind === "kernelopt")
             return;
         root.clearError();
         root.clearStatus();
