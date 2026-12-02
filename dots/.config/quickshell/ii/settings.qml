@@ -193,11 +193,26 @@ ApplicationWindow {
         root.requestPage(root.pageIndex(name));
     }
 
+    // A page whose run would die with it sets holdsWindow, and stays until the
+    // run ends. Its leaveRefused lets it say why.
+    function pageHeld() {
+        const page = pageLoader.item;
+        if (page?.holdsWindow !== true)
+            return false;
+        page.leaveRefused = true;
+        return true;
+    }
+
     // Every page change asks first whether an update has replaced this
     // window's files, since the page would load from them.
     function requestPage(index, setting) {
         if (root.restarting || index < 0 || index >= root.pages.length)
             return;
+        if (index !== root.currentPage && root.pageHeld()) {
+            root.closeSearch();
+            root.pendingSettingsSection = "";
+            return;
+        }
         root.pendingSetting = setting ?? null;
         root.closeSearch();
         root.pendingPage = index;
@@ -349,7 +364,8 @@ ApplicationWindow {
         root.restartAsked = false;
         if (root.restarting)
             return;
-        const moving = target !== -1 && target !== root.currentPage;
+        // Held again here for a run that started while the files were checked.
+        const moving = target !== -1 && target !== root.currentPage && !root.pageHeld();
         // Only a page change or the Restart button restarts. Focus or the end
         // of a run raises the banner alone, since the user may be typing.
         if (root.filesReplaced && (asked || (moving && !root.restartFailed))) {
@@ -545,6 +561,10 @@ ApplicationWindow {
     // A successful run's record goes once the Update page has marked it seen and the window
     // closes (not restarts); a run still going, or one that failed, has no mark and stays.
     onClosing: close => {
+        if (root.pageHeld()) {
+            close.accepted = false;
+            return;
+        }
         // Closing now would cut short a change to the boot files or a kernel install.
         if (root.securityUsed && (SystemSecurity.busy || SystemKernels.busy)) {
             close.accepted = false;
@@ -1124,7 +1144,9 @@ ApplicationWindow {
                             // follow Appearance on their own, and rebuilding it
                             // replays the whole run record and asks for the
                             // pending list again, on every wallpaper change.
-                            if (root.pages[root.currentPage].component.endsWith("UpdateConfig.qml"))
+                            // A page holding the window would lose its run.
+                            if (root.pages[root.currentPage].component.endsWith("UpdateConfig.qml")
+                                    || pageLoader.item?.holdsWindow === true)
                                 return;
                             pageLoader.reloadCurrentPage();
                         }
