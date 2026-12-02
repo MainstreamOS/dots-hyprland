@@ -876,11 +876,14 @@ ContentSection {
 
                 ConfigRow {
                     uniform: true
+                    // A rule that already tears can still be switched off
+                    // while tearing is off everywhere else.
                     ConfigSwitch {
                         text: Translation.tr("Allow tearing (games)")
-                        enabled: tearingOption.value !== false
-                        tooltipText: enabled ? "" : !Tearing.enabled
-                            ? Translation.tr("Tearing is turned off in Settings > Gaming.")
+                        enabled: tearingOption.value !== false || root.dTearing
+                        tooltipText: tearingOption.value !== false ? ""
+                            : Tearing.customOverride ? Translation.tr("Your custom/general.lua sets tearing itself, so this switch won't change it.")
+                            : !Tearing.enabled ? Translation.tr("Tearing is turned off in Settings > Gaming.")
                             : Tearing.intelScreen ? Translation.tr("Mainstream keeps tearing off while a screen is connected to Intel graphics, where it can freeze fullscreen games.") : ""
                         checked: root.dTearing
                         onCheckedChanged: root.dTearing = checked
