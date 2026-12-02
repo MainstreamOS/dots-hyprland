@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -19,8 +20,9 @@ ContentPage {
     // scale change. Wayland's QScreen change signals aren't reliable here.
     signal scaleApplied()
 
-    // Laptops have an internal display panel (eDP/LVDS/DSI) or battery present
-    readonly property bool isLaptop: (displayConfigPage.monitors && displayConfigPage.monitors.some(m => /^(eDP|LVDS|DSI)/.test(m.name))) || (Battery.available && !Battery.testMode)
+    // Laptops have an internal display panel (eDP/LVDS/DSI) or battery present.
+    // UPower is read directly, since touching Battery starts that service in Settings.
+    readonly property bool isLaptop: (displayConfigPage.monitors && displayConfigPage.monitors.some(m => /^(eDP|LVDS|DSI)/.test(m.name))) || (UPower.displayDevice.isLaptopBattery && !Config.options.battery.testMode)
 
     property var monitors: []
     property var pendingChanges: ({})
