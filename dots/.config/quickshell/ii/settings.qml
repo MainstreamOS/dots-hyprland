@@ -787,7 +787,8 @@ ApplicationWindow {
         }
 
         Keys.onPressed: (event) => {
-            if (event.modifiers === Qt.ControlModifier) {
+            // Shift is allowed through: Ctrl+Shift+Tab arrives as Backtab with it held.
+            if ((event.modifiers & ~Qt.ShiftModifier) === Qt.ControlModifier) {
                 // From a page change still being checked, so quick presses add up.
                 const from = root.pendingPage !== -1 ? root.pendingPage : root.currentPage;
                 if (event.key === Qt.Key_PageDown) {
