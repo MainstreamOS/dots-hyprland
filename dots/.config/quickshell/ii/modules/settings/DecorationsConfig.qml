@@ -212,15 +212,26 @@ ContentPage {
         { displayName: Translation.tr("Haze"), value: 10 },
     ].map(style => Object.assign({ enabled: root.supportedBlurVariants.includes(style.value) }, style))
 
+    // Each key decorations.py reads and writes, and the property here that holds
+    // it. borderSize, rounding and shadowOffset each drive two, so they're apart.
+    readonly property var decoProps: ({
+        animations: "animationsEnabled", blur: "blurEnabled", shadow: "shadowsEnabled",
+        shadowRange: "shadowRangeValue", shadowRenderPower: "shadowRenderPowerValue",
+        shadowColor: "shadowColorValue", animationProfile: "animationProfileValue",
+        gapsIn: "gapsInValue", gapsOut: "gapsOutValue",
+        blurSize: "blurSizeValue", blurPasses: "blurPassesValue", blurNoise: "blurNoiseValue",
+        blurVibrancy: "blurVibrancyValue", blurXray: "blurXrayEnabled", blurVariant: "blurVariantValue",
+        blurLensStrength: "blurLensStrengthValue", blurLensWidth: "blurLensWidthValue", blurClarity: "blurClarityValue",
+        activeOpacity: "activeOpacityValue", inactiveOpacity: "inactiveOpacityValue",
+        dimInactive: "dimInactiveEnabled", dimStrength: "dimStrengthValue",
+    })
+    readonly property var blurPresetKeys: ["blur", "blurVariant", "blurSize", "blurPasses", "blurNoise", "blurVibrancy",
+        "blurLensStrength", "blurLensWidth", "blurClarity", "activeOpacity", "inactiveOpacity"]
+
     readonly property var shippedBlurPresets: BackdropPresets.windowShipped
     readonly property var blurPresets: root.shippedBlurPresets.concat(Array.from(Config.options.appearance.windowBlurPresets))
     function decorationValue(key) {
-        return {
-            "blur": root.blurEnabled, "blurVariant": root.blurVariantValue, "blurSize": root.blurSizeValue,
-            "blurPasses": root.blurPassesValue, "blurNoise": root.blurNoiseValue, "blurVibrancy": root.blurVibrancyValue,
-            "blurLensStrength": root.blurLensStrengthValue, "blurLensWidth": root.blurLensWidthValue,
-            "blurClarity": root.blurClarityValue, "activeOpacity": root.activeOpacityValue, "inactiveOpacity": root.inactiveOpacityValue,
-        }[key];
+        return root[root.decoProps[key]];
     }
     readonly property int blurPresetIndex: root.blurPresets.findIndex(preset => Object.keys(preset)
         .filter(key => key !== "displayName")
@@ -228,20 +239,14 @@ ContentPage {
             : Math.abs(preset[key] - root.decorationValue(key)) < 0.01))
     function applyBlurPreset(preset) {
         const pairs = [];
-        const setters = {
-            "blur": value => root.blurEnabled = value, "blurVariant": value => root.blurVariantValue = value,
-            "blurSize": value => root.blurSizeValue = value, "blurPasses": value => root.blurPassesValue = value,
-            "blurNoise": value => root.blurNoiseValue = value, "blurVibrancy": value => root.blurVibrancyValue = value,
-            "blurLensStrength": value => root.blurLensStrengthValue = value, "blurLensWidth": value => root.blurLensWidthValue = value,
-            "blurClarity": value => root.blurClarityValue = value, "activeOpacity": value => root.activeOpacityValue = value,
-            "inactiveOpacity": value => root.inactiveOpacityValue = value,
-        };
         for (const key of Object.keys(preset)) {
-            if (key === "displayName") continue;
-            setters[key](preset[key]);
+            // Presets travel inside themes, so one can carry a key from a newer build.
+            if (!root.blurPresetKeys.includes(key)) continue;
+            root[root.decoProps[key]] = preset[key];
             pairs.push(`${key}=${preset[key]}`);
         }
         root.setDecoration(pairs);
+        swBlur.checked = Qt.binding(() => root.blurEnabled);
     }
 
     // Forks can offer more styles than stock Hyprland. Only offer values the
@@ -365,36 +370,22 @@ ContentPage {
     // the page's rows follow one set of assignments, so the reader and the
     // reset cannot disagree about what a key drives.
     function applyDecoValues(values) {
-        if (values.animations !== undefined) root.animationsEnabled = values.animations
-        if (values.blur !== undefined) root.blurEnabled = values.blur
-        if (values.shadow !== undefined) root.shadowsEnabled = values.shadow
-        if (values.borderSize !== undefined) root.bordersEnabled = values.borderSize > 0
-        if (values.rounding !== undefined) root.roundCornersEnabled = values.rounding > 0
-        if (values.rounding !== undefined && values.rounding > 0) root.roundingValue = values.rounding
-        if (values.shadowRange !== undefined) root.shadowRangeValue = values.shadowRange
-        if (values.shadowRenderPower !== undefined) root.shadowRenderPowerValue = values.shadowRenderPower
+        for (const key of Object.keys(root.decoProps))
+            if (values[key] !== undefined) root[root.decoProps[key]] = values[key]
+        // A size of zero is how off is stored, so the last real size is kept for
+        // turning it back on.
+        if (values.borderSize !== undefined) {
+            if (values.borderSize > 0) root.borderSizeValue = values.borderSize
+            root.bordersEnabled = values.borderSize > 0
+        }
+        if (values.rounding !== undefined) {
+            if (values.rounding > 0) root.roundingValue = values.rounding
+            root.roundCornersEnabled = values.rounding > 0
+        }
         if (values.shadowOffset !== undefined) {
             root.shadowOffsetXValue = values.shadowOffset[0]
             root.shadowOffsetYValue = values.shadowOffset[1]
         }
-        if (values.shadowColor !== undefined) root.shadowColorValue = values.shadowColor
-        if (values.animationProfile !== undefined) root.animationProfileValue = values.animationProfile
-        if (values.borderSize !== undefined && values.borderSize > 0) root.borderSizeValue = values.borderSize
-        if (values.gapsIn !== undefined) root.gapsInValue = values.gapsIn
-        if (values.gapsOut !== undefined) root.gapsOutValue = values.gapsOut
-        if (values.blurSize !== undefined) root.blurSizeValue = values.blurSize
-        if (values.blurPasses !== undefined) root.blurPassesValue = values.blurPasses
-        if (values.blurNoise !== undefined) root.blurNoiseValue = values.blurNoise
-        if (values.blurVibrancy !== undefined) root.blurVibrancyValue = values.blurVibrancy
-        if (values.blurXray !== undefined) root.blurXrayEnabled = values.blurXray
-        if (values.blurVariant !== undefined) root.blurVariantValue = values.blurVariant
-        if (values.blurLensStrength !== undefined) root.blurLensStrengthValue = values.blurLensStrength
-        if (values.blurLensWidth !== undefined) root.blurLensWidthValue = values.blurLensWidth
-        if (values.blurClarity !== undefined) root.blurClarityValue = values.blurClarity
-        if (values.activeOpacity !== undefined) root.activeOpacityValue = values.activeOpacity
-        if (values.inactiveOpacity !== undefined) root.inactiveOpacityValue = values.inactiveOpacity
-        if (values.dimInactive !== undefined) root.dimInactiveEnabled = values.dimInactive
-        if (values.dimStrength !== undefined) root.dimStrengthValue = values.dimStrength
     }
 
     // A slider emits on every pixel of a drag, and each write is a process and
@@ -1146,8 +1137,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             reservedNames: root.shippedBlurPresets.map(preset => preset.displayName).concat([Translation.tr("Custom")])
             onSaveRequested: name => {
                 const entry = { displayName: name };
-                for (const key of ["blur", "blurVariant", "blurSize", "blurPasses", "blurNoise", "blurVibrancy", "blurLensStrength",
-                        "blurLensWidth", "blurClarity", "activeOpacity", "inactiveOpacity"])
+                for (const key of root.blurPresetKeys)
                     entry[key] = root.decorationValue(key);
                 Config.options.appearance.windowBlurPresets = Array.from(Config.options.appearance.windowBlurPresets)
                     .filter(preset => preset.displayName !== name)
