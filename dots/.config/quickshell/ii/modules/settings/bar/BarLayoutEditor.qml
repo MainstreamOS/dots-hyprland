@@ -40,7 +40,7 @@ Item {
     // retired is dropped — unknown ids pass through, though every entry
     // written back is normalized to id + enabled.
     readonly property var retiredModules: Config.retiredBarModules
-    // Widgets with no vertical rendering — hidden from the editor while the bar is vertical.
+    // Widgets with no vertical rendering: dimmed in the lists and left out of the pills while the bar is vertical.
     readonly property var verticalUnsupported: ["activeWindow", "activeWindowPill", "utilButtons", "weather", "timers", "releaseUpdates"]
 
     property var dragInfo: null   // { section, gi, wi, id }
@@ -116,9 +116,6 @@ Item {
         if (f) root.setEnabled(f.section, f.gi, f.wi, !f.enabled);
         else root.addWidget(id);
     }
-    function simpleWidgets() {
-        return root.moduleCatalog.filter(m => !root.widgetHiddenHere(m.id));
-    }
     function setEnabled(s, gi, wi, on) {
         let g = root.groupsOf(s);
         if (!g[gi] || !g[gi].widgets[wi]) return;
@@ -127,12 +124,12 @@ Item {
     }
     function placedIds() {
         let ids = [];
-        root.sectionIds.forEach(s => root.groupsOf(s).forEach(g => root.widgetsOf(g).forEach(w => ids.push(w.id))));
+        root.sectionIds.forEach(s => root.groupsOf(s).forEach(g => g.widgets.forEach(w => ids.push(w.id))));
         return ids;
     }
     function unplaced() {
         const placed = root.placedIds();
-        return root.moduleCatalog.filter(m => placed.indexOf(m.id) === -1 && !root.widgetHiddenHere(m.id));
+        return root.moduleCatalog.filter(m => placed.indexOf(m.id) === -1);
     }
     // A widget joins the section the default layout keeps it in, as a group of
     // its own at the end: the same section as on a new install, not the same spot.
@@ -352,19 +349,16 @@ Item {
             Layout.topMargin: 2
             spacing: 6
             Repeater {
-                model: root.simpleWidgets()
+                model: root.moduleCatalog
                 delegate: SelectionGroupButton {
                     required property var modelData
                     leftmost: true
                     rightmost: true
+                    enabled: !root.widgetHiddenHere(modelData.id)
+                    opacity: enabled ? 1 : 0.5
                     buttonIcon: modelData.icon
                     buttonText: modelData.name
-                    toggled: {
-                        Config.options.bar.layout.left;
-                        Config.options.bar.layout.center;
-                        Config.options.bar.layout.right;
-                        return root.isWidgetEnabled(modelData.id);
-                    }
+                    toggled: root.isWidgetEnabled(modelData.id)
                     onClicked: root.toggleWidget(modelData.id)
                 }
             }
@@ -506,7 +500,7 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: 2
             spacing: 3
-            visible: root.unplaced().length > 0
+            visible: addRep.count > 0
 
             StyledText {
                 text: Translation.tr("Add a widget")
@@ -518,10 +512,12 @@ Item {
                 Layout.fillWidth: true
                 spacing: 5
                 Repeater {
+                    id: addRep
                     model: root.unplaced()
                     delegate: RippleButton {
                         id: addChip
                         required property var modelData
+                        enabled: !root.widgetHiddenHere(addChip.modelData.id)
                         implicitHeight: 30
                         implicitWidth: addRow.implicitWidth + 18
                         buttonRadius: Appearance.rounding.full
