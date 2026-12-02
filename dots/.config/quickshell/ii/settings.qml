@@ -23,10 +23,7 @@ import qs.modules.ii.background
 
 ApplicationWindow {
     id: root
-    property string firstRunFilePath: CF.FileUtils.trimFileProtocol(`${Directories.state}/user/first_run.txt`)
-    property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
     property real contentPadding: 8
-    property bool showNextTime: false
     property var pages: [
         {
             group: 1,
@@ -443,7 +440,6 @@ ApplicationWindow {
                 "QS_SETTINGS_SECTION": root.pendingSettingsSection || null,
                 "QS_SETTINGS_SEARCH_LABEL": root.pendingSetting?.sourceLabel || null,
                 "QS_SETTINGS_SEARCH_SECTIONS": root.pendingSetting?.sourceSections.join("\n") || null,
-                "QS_SETTINGS_TAB": null,
                 "QS_SHARING_FOLDER": null,
                 "QS_SETTINGS_SIZE": `${Math.round(root.width)}x${Math.round(root.height)}`,
                 "QS_SETTINGS_RESTART_SIGNAL": signalPath
@@ -525,15 +521,18 @@ ApplicationWindow {
     }
     onCurrentPageChanged: root.restartRefused = false
 
-    // The end of a run is when an update has just replaced these files. The
-    // pause lets the update's own processes exit before the check.
     Connections {
         target: pageLoader.item
         ignoreUnknownSignals: true
+        // The end of a run is when an update has just replaced these files. The
+        // pause lets the update's own processes exit before the check.
         function onIsRunningChanged() {
             if (!pageLoader.item.isRunning)
                 runEndCheck.restart();
         }
+        // The Display page's scale apply has fully landed, which Screen.* does
+        // not reliably report on Wayland.
+        function onScaleApplied() { recenterTimer.restart() }
     }
     Timer {
         id: runEndCheck
@@ -547,10 +546,6 @@ ApplicationWindow {
     property int initialPage: {
         const envPage = Quickshell.env("QS_SETTINGS_PAGE");
         return envPage ? Math.max(root.resolvePage(envPage), 0) : 0;
-    }
-    property int initialTab: {
-        const envTab = Quickshell.env("QS_SETTINGS_TAB");
-        return envTab ? parseInt(envTab) : 0;
     }
     // Handed to the next page loaded and cleared once it has looked, so later
     // page visits start at the top as usual.
@@ -679,20 +674,10 @@ ApplicationWindow {
         onTriggered: root.recenter()
     }
 
+    // Not on the window's own size changes: Settings floats, so the user can
+    // resize it, and it stays where they put it.
     Screen.onWidthChanged:  recenterTimer.restart()
     Screen.onHeightChanged: recenterTimer.restart()
-    onWidthChanged:  recenterTimer.restart()
-    onHeightChanged: recenterTimer.restart()
-
-    // The Loader below swaps in DisplayConfig.qml when the user opens the
-    // Display page. DisplayConfig emits scaleApplied() after its reloadProc
-    // exits, which is the only deterministic "apply has fully landed"
-    // signal — Screen.* changes are unreliable on Wayland scale apply.
-    Connections {
-        target: pageLoader.item
-        ignoreUnknownSignals: true
-        function onScaleApplied() { recenterTimer.restart() }
-    }
 
     Component.onCompleted: {
         // Off so an update copying this tree cannot reload the window and kill its child
@@ -781,8 +766,11 @@ ApplicationWindow {
     // at every step, which flickered and left the desktop showing past it as it shrank.
     property real windowGrowth: 1
     function takeWindowGrowth() {
-        if (Config.ready)
+        if (Config.ready) {
             root.windowGrowth = Appearance.font.roomGrowth;
+            // The one resize Settings makes itself.
+            recenterTimer.restart();
+        }
     }
     minimumWidth: Math.round(750 * root.windowGrowth)
     minimumHeight: Math.round(500 * root.windowGrowth)
@@ -825,7 +813,7 @@ ApplicationWindow {
             visible: Config.options?.windows.showTitlebar
             Layout.fillWidth: true
             Layout.fillHeight: false
-            implicitHeight: Math.max(titleText.implicitHeight, windowControlsRow.implicitHeight)
+            implicitHeight: titleText.implicitHeight
             StyledText {
                 id: titleText
                 anchors {
@@ -840,26 +828,6 @@ ApplicationWindow {
                     family: Appearance.font.family.title
                     pixelSize: Appearance.font.pixelSize.title
                     variableAxes: Appearance.font.variableAxes.title
-                }
-            }
-            RowLayout { // Window controls row
-                id: windowControlsRow
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.right: parent.right
-                // Close button suppressed — use Super+Q (or the window
-                // manager's own close gesture) to dismiss the window.
-                RippleButton {
-                    visible: false
-                    buttonRadius: Appearance.rounding.full
-                    implicitWidth: 35
-                    implicitHeight: 35
-                    onClicked: root.close()
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "close"
-                        iconSize: 20
-                    }
                 }
             }
         }
