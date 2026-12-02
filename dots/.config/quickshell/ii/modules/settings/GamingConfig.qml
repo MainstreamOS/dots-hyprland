@@ -1,10 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.kernel
 import qs.modules.settings.security
@@ -30,8 +28,12 @@ ContentPage {
     property bool ready: false
     // A kernel switch rebuilds the boot image, which takes a while; the
     // switches wait for it rather than take a second change underneath it.
-    property bool applying: false
-    property string lastError: ""
+    readonly property bool applying: GamingTuning.busy
+    // Other boot changes rebuild the same image, and a snapshot's boot line
+    // is gone after a restart.
+    readonly property bool canChangeKernelOpts: root.ready && root.helperPresent && root.kernelOptsAvailable
+        && !root.applying && !SystemKernels.busy && !SystemSecurity.busy
+        && SystemKernels.unsupportedReason !== "snapshot"
 
     // The kernel takes the last occurrence of a key, so the scan runs from
     // the end.
@@ -61,7 +63,11 @@ ContentPage {
         probeProc.running = true;
     }
 
-    Component.onCompleted: root.refresh()
+    Component.onCompleted: {
+        GamingTuning.watch();
+        root.refresh();
+    }
+    Component.onDestruction: GamingTuning.unwatch()
 
     Process {
         id: probeProc
@@ -106,44 +112,24 @@ ContentPage {
         }
     }
 
-    Process {
-        id: applyProc
-        stderr: StdioCollector { id: applyErr }
-        onExited: (code) => root.applyFinished(code)
-    }
-
-    function apply(args) {
-        root.lastError = "";
-        root.applying = true;
-        applyProc.command = ["pkexec", "/usr/local/bin/gaming-tuning"].concat(args);
-        applyProc.running = true;
-    }
-
-    function applyFinished(code) {
-        root.applying = false;
-        if (code !== 0)
-            root.lastError = HelperUtils.failureMessage(code, HelperUtils.helperReason(applyErr.text, "gaming-tuning"));
-        root.refresh();
+    Connections {
+        target: GamingTuning
+        function onFinished() {
+            root.refresh();
+        }
     }
 
     // Everything on this page goes through one helper; without it there is
     // nothing to switch.
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         visible: root.ready && !root.helperPresent
-        wrapMode: Text.Wrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        color: Appearance.colors.colSubtext
         text: Translation.tr("The gaming stack is not fully installed on this machine. Run an update, then come back.")
     }
 
-    StyledText {
-        Layout.fillWidth: true
-        visible: root.lastError.length > 0
-        wrapMode: Text.Wrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
+    Caption {
+        visible: GamingTuning.lastError.length > 0
         color: Appearance.m3colors.m3error
-        text: root.lastError
+        text: GamingTuning.lastError
     }
 
     ContentSection {
@@ -166,7 +152,7 @@ ContentPage {
                 onCheckedChanged: {
                     if (!root.ready || checked === root.schedulerOn)
                         return;
-                    root.apply(["scheduler", checked ? "on" : "off"]);
+                    GamingTuning.apply(["scheduler", checked ? "on" : "off"]);
                 }
             }
 
@@ -227,8 +213,16 @@ ContentPage {
     }
 
     ContentSection {
+        objectName: "kernelOptions"
         icon: "memory"
         title: Translation.tr("Kernel options")
+
+        NoticeBox {
+            Layout.fillWidth: true
+            visible: GamingTuning.closeRefused
+            materialIcon: "lock"
+            text: Translation.tr("Settings will stay open until this finishes.")
+        }
 
         ContentSubsection {
             title: Translation.tr("Per game, worth testing")
@@ -245,7 +239,7 @@ ContentPage {
                 onCheckedChanged: {
                     if (!root.ready || checked === root.splitLockOff)
                         return;
-                    root.apply(["kernelopt", "splitlock", checked ? "on" : "off"]);
+                    GamingTuning.apply(["kernelopt", "splitlock", checked ? "on" : "off"]);
                 }
             }
 
@@ -260,32 +254,20 @@ ContentPage {
                 onCheckedChanged: {
                     if (!root.ready || checked === root.hugePagesOn)
                         return;
-                    root.apply(["kernelopt", "hugepages", checked ? "on" : "off"]);
+                    GamingTuning.apply(["kernelopt", "hugepages", checked ? "on" : "off"]);
                 }
             }
 
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: root.ready && root.helperPresent && !root.kernelOptsAvailable
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Only available when Mainstream manages the boot menu.")
             }
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.applying
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
+            Caption {
+                visible: GamingTuning.busyKind === "kernelopt"
                 text: Translation.tr("Rebuilding the boot image. This takes a moment.")
             }
-            StyledText {
-                Layout.fillWidth: true
+            Caption {
                 visible: root.rebootPending && !root.applying
-                wrapMode: Text.Wrap
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
                 text: Translation.tr("Restart to apply.")
             }
         }

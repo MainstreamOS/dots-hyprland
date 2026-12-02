@@ -4,6 +4,9 @@ set -euo pipefail
 # pkexec keeps the caller's umask, and the boot line and state must not end up
 # writable by anyone else.
 umask 022
+# Settings may close while this runs, and a write to its gone stderr pipe
+# must not stop the change partway.
+trap '' PIPE
 
 SERVICE=mainstream-scx-lavd.service
 CMDLINE=/etc/kernel/cmdline
