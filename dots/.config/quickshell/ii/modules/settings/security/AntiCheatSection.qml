@@ -97,13 +97,16 @@ ContentSection {
     Component.onCompleted: SystemSecurity.watch()
     Component.onDestruction: SystemSecurity.unwatch()
 
-    StyledText {
-        Layout.fillWidth: true
+    Caption {
         Layout.bottomMargin: 4
-        color: Appearance.colors.colSubtext
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
         text: Translation.tr("Some online games verify how your PC booted before letting you play. These checks follow Epic's Easy Anti-Cheat requirements for Linux, though each game makes the final check at launch.")
+    }
+
+    NoticeBox {
+        Layout.fillWidth: true
+        visible: SystemSecurity.closeRefused && SystemSecurity.busyAction.startsWith("ac-")
+        materialIcon: "lock"
+        text: Translation.tr("Settings will stay open until this finishes.")
     }
 
     SecurityCard {
@@ -141,12 +144,8 @@ ContentSection {
                         color: Appearance.colors.colOnLayer1
                         text: checkRow.modelData.what
                     }
-                    StyledText {
-                        Layout.fillWidth: true
+                    Caption {
                         visible: !checkRow.modelData.met
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        color: Appearance.colors.colSubtext
                         text: checkRow.modelData.fix
                     }
                 }
@@ -180,12 +179,8 @@ ContentSection {
             text: Translation.tr("Your PC booted into your normal system instead. Turn off Fast Boot in UEFI setup and try again, or choose \"Mainstream OS (Anti-Cheat)\" from your UEFI boot menu at startup (F12 on Gigabyte, F8 on ASUS, F11 on MSI/ASRock).")
         }
 
-        StyledText {
-            Layout.fillWidth: true
+        Caption {
             visible: !SystemSecurity.acStartReady && root.startBlocked.length > 0
-            wrapMode: Text.WordWrap
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
             text: root.startBlocked
         }
 
