@@ -397,20 +397,30 @@ ContentSection {
             // The list is about to be replaced from outside, so an open editor
             // would save at an index into a list that no longer exists.
             root.editIndex = -1;
-            rulesReader.running = false;
-            rulesReader.running = true;
+            root.reloadRules();
         }
+    }
+
+    // A read still going is stopped for the fresh one. The stopped run ends
+    // with no output, so its exit is skipped rather than read as a broken file.
+    function reloadRules() {
+        rulesReader.skipNextExit = rulesReader.running;
+        rulesReader.running = false;
+        rulesReader.running = true;
     }
 
     Process {
         id: rulesReader
         command: ["python3", root.rulesScript, "read", root.rulesJson]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => rulesReader.buf += data }
+        property bool skipNextExit: false
+        stdout: StdioCollector { id: rulesOutput }
         onExited: {
+            if (rulesReader.skipNextExit) {
+                rulesReader.skipNextExit = false;
+                return;
+            }
             try {
-                const parsed = JSON.parse(rulesReader.buf);
+                const parsed = JSON.parse(rulesOutput.text);
                 root.loadError = parsed.error ?? "";
                 root.rules = parsed.rules ?? [];
             } catch (e) {
@@ -423,12 +433,12 @@ ContentSection {
     Process {
         id: windowsProc
         command: ["python3", root.rulesScript, "windows"]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => windowsProc.buf += data }
-        onExited: {
+        stdout: StdioCollector { id: windowsOutput }
+        // A run stopped for a fresh one (status 1) leaves the list to that one.
+        onExited: (exitCode, exitStatus) => {
+            if (exitStatus === 1) return;
             try {
-                root.openWindows = JSON.parse(windowsProc.buf) ?? [];
+                root.openWindows = JSON.parse(windowsOutput.text) ?? [];
             } catch (e) {}
         }
     }
@@ -436,11 +446,9 @@ ContentSection {
     Process {
         id: writerProc
         command: ["python3", root.rulesScript, "write", root.rulesJson, root.rulesLua]
-        property string buf: ""
-        stdout: SplitParser { onRead: data => writerProc.buf += data }
+        stdout: StdioCollector { id: writerOutput }
         onRunningChanged: {
             if (!running) return;
-            buf = "";
             write(JSON.stringify({ rules: root.rules }) + "\n");
             stdinEnabled = false;
         }
@@ -456,10 +464,8 @@ ContentSection {
             // The script refused the list (or died): its JSON on disk is
             // still the last good one, so fall back to that rather than
             // keep showing a state that never landed.
-            if (!writerProc.buf.startsWith("OK")) {
-                rulesReader.running = false;
-                rulesReader.running = true;
-            }
+            if (!writerOutput.text.startsWith("OK"))
+                root.reloadRules();
         }
     }
 
