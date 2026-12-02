@@ -7,14 +7,17 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.settings.terminal
 
 ContentPage {
     id: root
     forceWidth: true
 
-    property string outputText: ""
+    property alias outputText: outputBox.text
     property bool isRunning: false
     property bool userStopped: false
+    // A double-click on Start would otherwise stop the run it just started.
+    property double startedAt: 0
 
     // Opening this page counts as having seen the waiting release, as it does from the Island.
     // Settings runs in its own process and only the shell keeps that record, so it is asked to.
@@ -62,11 +65,6 @@ ContentPage {
     // Set while a finished record is replayed; its plan marker predicts nothing now.
     property bool replaying: false
 
-    // Batched so a burst of lines costs one text layout, not one per line.
-    property var pendingLines: []
-    // The view keeps only the newest part; Copy reads the full record on disk.
-    readonly property int outputKeepChars: 250000
-    property bool outputTrimmed: false
     // The helper's first line. A run without it was refused by sudo, which tells
     // a wrong password from a later failure in any language.
     readonly property string startMarker: "@@MAINSTREAM-UPDATE-HELPER-START"
@@ -108,10 +106,10 @@ ContentPage {
 
     // Notices above the terminal come out of its height, so they never push the
     // password box off-screen.
-    readonly property real extraNoticesHeight:
-        (pendingNoticeBox.visible ? pendingNoticeBox.implicitHeight + (pendingNoticeBox.parent ? pendingNoticeBox.parent.spacing : 4) : 0)
-        + (reloginNoticeBox.visible ? reloginNoticeBox.implicitHeight + (reloginNoticeBox.parent ? reloginNoticeBox.parent.spacing : 4) : 0)
-        + (outputTrimmedText.visible ? outputTrimmedText.implicitHeight + (outputTrimmedText.parent ? outputTrimmedText.parent.spacing : 4) : 0)
+    readonly property real extraNoticesHeight: noticeSpace(pendingNoticeBox) + noticeSpace(reloginNoticeBox) + noticeSpace(outputTrimmedText)
+    function noticeSpace(item) {
+        return item.visible ? item.implicitHeight + (item.parent ? item.parent.spacing : 4) : 0;
+    }
 
     // Cleared as soon as it is written to the launcher's stdin.
     property string pendingPassword: ""
@@ -152,9 +150,7 @@ ContentPage {
     }
 
     function resetRunState() {
-        outputText = "";
-        pendingLines = [];
-        outputTrimmed = false;
+        outputBox.clear();
         helperStarted = false;
         rebootVerdict = false;
         rebootPredicted = false;
@@ -173,15 +169,16 @@ ContentPage {
 
     function startUpdate(finishing) {
         if (isRunning) return;
-        if (passwordField.text.length === 0) {
+        if (passwordBox.field.text.length === 0) {
             outputText = Translation.tr("Enter your password to start the update.");
             return;
         }
         resetRunState();
         // The last run may have installed a newer helper.
         helperMarkCheck.running = true;
-        pendingPassword = passwordField.text;
-        passwordField.text = "";
+        pendingPassword = passwordBox.field.text;
+        passwordBox.field.text = "";
+        startedAt = Date.now();
         helperProc.command = ["bash", root.launcher, root.stateDir].concat(buildHelperArgs(finishing === true));
         helperProc.stdinEnabled = true;
         helperProc.running = true;
@@ -191,15 +188,15 @@ ContentPage {
     // The notice already asks for the password, so an empty field only takes
     // focus. The output stays: it may record the run that left this undone.
     function finishPendingUpdate() {
-        if (passwordField.text.length === 0) {
-            passwordField.forceActiveFocus();
+        if (passwordBox.field.text.length === 0) {
+            passwordBox.field.forceActiveFocus();
             return;
         }
         startUpdate(true);
     }
 
     function showStopFailed() {
-        root.flushOutput();
+        outputBox.flush();
         root.outputText += "\n" + Translation.tr("Nothing to stop: that update is no longer running.");
         root.isRunning = false;
         probeProc.running = true;
@@ -232,7 +229,7 @@ ContentPage {
         tailProc.running = false;
         root.isRunning = false;
         root.pendingPassword = "";
-        root.flushOutput();
+        outputBox.flush();
         // So the auto-scroll lands on the summary, not the log's trailing blank lines.
         root.outputText = root.outputText.replace(/\s+$/, "");
         // Whatever the run did, it may have finished what an earlier one left.
@@ -386,40 +383,12 @@ ContentPage {
             root.helperStarted = true;
         const at = line.indexOf(root.exitSentinel);
         if (at === -1) {
-            root.queueOutput(line + "\n");
+            outputBox.queue(line + "\n");
             return;
         }
-        if (at > 0) root.queueOutput(line.substring(0, at));
+        if (at > 0) outputBox.queue(line.substring(0, at));
         const code = parseInt(line.substring(at + root.exitSentinel.length), 10);
         root.finish(isNaN(code) ? -1 : code);
-    }
-
-    function queueOutput(text) {
-        root.pendingLines.push(text);
-        if (!flushTimer.running)
-            flushTimer.start();
-    }
-
-    function flushOutput() {
-        flushTimer.stop();
-        if (root.pendingLines.length === 0)
-            return;
-        let text = root.outputText + root.pendingLines.join("");
-        root.pendingLines = [];
-        if (text.length > root.outputKeepChars) {
-            const from = text.length - root.outputKeepChars;
-            const cut = text.indexOf("\n", from);
-            text = text.substring(cut === -1 ? from : cut + 1);
-            root.outputTrimmed = true;
-        }
-        root.outputText = text;
-    }
-
-    Timer {
-        id: flushTimer
-        interval: 60
-        repeat: false
-        onTriggered: root.flushOutput()
     }
 
     // Only launches the update; the helper runs detached in its own session, so
@@ -463,7 +432,7 @@ ContentPage {
         onExited: (code) => {
             if (code === 0) {
                 if (!root.userStopped) {
-                    root.flushOutput();
+                    outputBox.flush();
                     root.outputText += "\n" + Translation.tr("Stopping. AUR builds and developer extras stop right away; any other step finishes first, so nothing is left half installed.");
                 }
                 root.userStopped = true;
@@ -483,7 +452,7 @@ ContentPage {
             Quickshell.shellPath("scripts/update/update-busy.sh"), root.pidPath, Directories.dotfilesClone + "/.update-lock"]
         onExited: (code) => {
             if (code !== 0) {
-                root.flushOutput();
+                outputBox.flush();
                 root.outputText += "\n\n" + Translation.tr("An update or package install is still running, so the computer was not restarted. Reboot once it finishes.");
                 return;
             }
@@ -589,8 +558,8 @@ ContentPage {
                     root.takeLine(lines[i]);
                     if (sawSentinel) break;
                 }
-                if (!sawSentinel) root.finish(isNaN(root.pendingExitCode) ? -1 : root.pendingExitCode);
-                root.flushOutput();
+                if (!sawSentinel) root.finish(root.pendingExitCode);
+                outputBox.flush();
                 root.replaying = false;
                 // No reboot pending, so still predict what a run started now would do.
                 if (!root.rebootRequired)
@@ -909,7 +878,7 @@ ContentPage {
 
         StyledText {
             id: outputTrimmedText
-            visible: root.outputTrimmed
+            visible: outputBox.trimmed
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.pixelSize: Appearance.font.pixelSize.smaller
@@ -917,7 +886,7 @@ ContentPage {
             text: Translation.tr("Showing the end of a long run. Copy takes all of it.")
         }
 
-        Rectangle {
+        TerminalOutput {
             id: outputBox
             Layout.fillWidth: true
             // The tips' space (or what the release notes leave of it) unless the advanced options use it,
@@ -926,65 +895,8 @@ ContentPage {
                 : whatsNewSection.visible ? Math.max(0, root.cachedTipsHeight - whatsNewSection.implicitHeight)
                 : Config.options.updates.disableTips ? Math.max(tipsSection.implicitHeight, root.cachedTipsHeight) + root.sectionSpacing
                 : 0))
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer0
-            clip: true
-
-            Flickable {
-                id: outputFlickable
-                anchors {
-                    fill: parent
-                    margins: 10
-                }
-                contentHeight: outputDisplay.implicitHeight
-                clip: true
-                flickableDirection: Flickable.VerticalFlick
-                boundsBehavior: Flickable.StopAtBounds
-
-                StyledText {
-                    id: outputDisplay
-                    width: outputFlickable.width
-                    text: root.outputText || Translation.tr("Enter your password and press \"Start update\" to begin.")
-                    font.family: Appearance.font.family.monospace
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: root.outputText ? Appearance.colors.colOnLayer0 : Appearance.m3colors.m3outlineVariant
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                }
-
-                // Follows the end unless the reader scrolls up. Not tied to isRunning,
-                // since the result lines land after the run ends.
-                property bool followTail: true
-                onContentYChanged: followTail = atYEnd
-                onContentHeightChanged: {
-                    if (followTail) {
-                        contentY = Math.max(0, contentHeight - height);
-                    }
-                }
-
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
-            }
-
-            Rectangle {
-                visible: root.isRunning
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: parent.bottom
-                }
-                height: 3
-                color: Appearance.m3colors.m3primary
-                radius: 2
-
-                SequentialAnimation on opacity {
-                    running: root.isRunning
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0.3; to: 1.0; duration: 800 }
-                    NumberAnimation { from: 1.0; to: 0.3; duration: 800 }
-                }
-            }
+            running: root.isRunning
+            placeholderText: Translation.tr("Enter your password and press \"Start update\" to begin.")
         }
 
         // The controls below stay as they are: a reboot the page asks for is advice,
@@ -1017,52 +929,22 @@ ContentPage {
 
         ConfigRow {
             id: startRow
-            // Required for every run, with no polkit dialog fallback; it reaches
-            // sudo -S over stdin and is cleared on submit.
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 38
-                radius: Appearance.rounding.small
-                color: Appearance.colors.colLayer1
-                border.color: passwordField.activeFocus ? Appearance.m3colors.m3primary : Appearance.m3colors.m3outlineVariant
-                border.width: 1
-
-                TextInput {
-                    id: passwordField
-                    anchors {
-                        fill: parent
-                        leftMargin: 12
-                        rightMargin: 12
-                    }
-                    verticalAlignment: TextInput.AlignVCenter
-                    echoMode: TextInput.Password
-                    passwordCharacter: "•"
-                    color: Appearance.colors.colOnLayer1
-                    font.family: Appearance.font.family.main
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    selectByMouse: true
-                    enabled: !root.isRunning
-                    onAccepted: {
-                        if (!root.isRunning) root.startUpdate();
-                    }
-
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: passwordField.text.length === 0 && !passwordField.activeFocus
-                        text: Translation.tr("Password")
-                        color: Appearance.m3colors.m3outlineVariant
-                        font: passwordField.font
-                    }
-                }
+            // Required for every run, with no polkit dialog fallback.
+            PasswordField {
+                id: passwordBox
+                editable: !root.isRunning
+                onAccepted: root.startUpdate()
             }
 
             RippleButtonWithIcon {
                 materialIcon: root.isRunning ? "stop" : "play_arrow"
                 mainText: root.isRunning ? Translation.tr("Stop") : Translation.tr("Start update")
-                enabled: root.isRunning || passwordField.text.length > 0
+                enabled: root.isRunning || passwordBox.field.text.length > 0
                 onClicked: {
-                    if (root.isRunning) root.stopUpdate();
-                    else root.startUpdate();
+                    if (!root.isRunning)
+                        root.startUpdate();
+                    else if (Date.now() - root.startedAt >= 1000)
+                        root.stopUpdate();
                 }
             }
             RippleButtonWithIcon {

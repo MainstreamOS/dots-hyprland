@@ -1,0 +1,3 @@
+module qs.modules.settings.terminal
+PasswordField 1.0 PasswordField.qml
+TerminalOutput 1.0 TerminalOutput.qml
