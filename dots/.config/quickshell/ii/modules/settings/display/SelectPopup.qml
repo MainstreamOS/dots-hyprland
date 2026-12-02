@@ -6,7 +6,7 @@ import qs.modules.common.widgets
 // Shared dropdown popup for the monitor settings rows: a scrollable option
 // list that caps at maxVisibleRows, keeps the current option in view when it
 // opens, and shows the scrollbar whenever the list overflows. Positioned
-// relative to its parent row.
+// relative to its parent row. Options are { label, enabled? } objects.
 Popup {
     id: root
 
@@ -49,6 +49,9 @@ Popup {
                 width: ListView.view.width
                 height: root.rowHeight
                 radius: Appearance.rounding.small
+                // An option with enabled: false stays listed, dimmed and unclickable.
+                enabled: modelData.enabled ?? true
+                opacity: enabled ? 1.0 : 0.38
                 readonly property bool isCurrent: index === root.currentIndex
                 color: itemArea.containsMouse
                     ? (isCurrent ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover)

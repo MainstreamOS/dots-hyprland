@@ -114,6 +114,269 @@ ContentPage {
         sdrBrightness: 1.0, sdrSaturation: 1.0,
     })
 
+    // A settings-card row that opens a SelectPopup: label on the left, value and chevron on
+    // the right. An unavailable row is dimmed and explains why on hover.
+    component DropdownRow: Item {
+        id: dropdownRow
+        property string label
+        property string valueText: dropdownPopup.options[dropdownPopup.currentIndex]?.label ?? ""
+        property alias options: dropdownPopup.options
+        property alias currentIndex: dropdownPopup.currentIndex
+        property alias maxVisibleRows: dropdownPopup.maxVisibleRows
+        property bool available: true
+        property string unavailableText
+        property real topRadius: 0
+        property real bottomRadius: 0
+        signal selected(var modelData, int index)
+
+        Layout.fillWidth: true
+        implicitHeight: 44
+        opacity: available ? 1.0 : 0.4
+
+        Rectangle {
+            anchors.fill: parent
+            topLeftRadius: dropdownRow.topRadius
+            topRightRadius: dropdownRow.topRadius
+            bottomLeftRadius: dropdownRow.bottomRadius
+            bottomRightRadius: dropdownRow.bottomRadius
+            color: dropdownArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
+            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
+        }
+
+        RowLayout {
+            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
+            spacing: 8
+            StyledText {
+                text: dropdownRow.label
+                font.pixelSize: Appearance.font.pixelSize.normal
+                color: Appearance.colors.colOnLayer2
+            }
+            Item { Layout.fillWidth: true }
+            StyledText {
+                text: dropdownRow.valueText
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
+            }
+            MaterialSymbol {
+                text: "keyboard_arrow_down"
+                iconSize: Appearance.font.pixelSize.larger
+                color: Appearance.colors.colSubtext
+                rotation: dropdownPopup.visible ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
+            }
+        }
+
+        MouseArea {
+            id: dropdownArea
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: dropdownRow.available
+            cursorShape: Qt.PointingHandCursor
+            onClicked: dropdownPopup.visible ? dropdownPopup.close() : dropdownPopup.open()
+        }
+
+        // The MouseArea is off while unavailable, so hover comes from here.
+        HoverHandler { id: dropdownHover }
+
+        StyledToolTip {
+            extraVisibleCondition: !dropdownRow.available && dropdownRow.unavailableText !== "" && dropdownHover.hovered
+            y: (parent.height - implicitHeight) / 2
+            text: dropdownRow.unavailableText
+        }
+
+        SelectPopup {
+            id: dropdownPopup
+            onSelected: (modelData, index) => dropdownRow.selected(modelData, index)
+        }
+    }
+
+    // SDR or HDR heading inside the Fine Tune card.
+    component FineTuneHeader: Item {
+        property alias text: fineTuneHeaderText.text
+        property bool dimmed: false
+        Layout.fillWidth: true
+        implicitHeight: visible ? 32 : 0
+        clip: true
+        opacity: dimmed ? 0.38 : 1.0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
+
+        Rectangle {
+            anchors { top: parent.top; left: parent.left; right: parent.right }
+            implicitHeight: 1
+            color: Appearance.m3colors.m3outlineVariant
+            opacity: 0.5
+        }
+        StyledText {
+            id: fineTuneHeaderText
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 16 }
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.colors.colSubtext
+        }
+    }
+
+    // One Fine Tune slider; modelData is { label, prop, minV, maxV, step, dec }.
+    component FineTuneSlider: Item {
+        id: fineTuneSlider
+        required property var modelData
+        property real value
+        property bool dimmed: false
+        property color accent
+        signal edited(real value)
+
+        Layout.fillWidth: true
+        implicitHeight: visible ? 44 : 0
+        clip: true
+        opacity: dimmed ? 0.38 : 1.0
+        enabled: !dimmed
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
+
+        Rectangle {
+            anchors { top: parent.top; left: parent.left; right: parent.right }
+            implicitHeight: 1
+            color: Appearance.m3colors.m3outlineVariant
+            opacity: 0.25
+        }
+        RowLayout {
+            anchors { fill: parent; leftMargin: 24; rightMargin: 16 }
+            spacing: 10
+            StyledText {
+                text: fineTuneSlider.modelData.label
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colOnLayer2
+                Layout.minimumWidth: 172
+            }
+            Slider {
+                id: fineSlider
+                Layout.fillWidth: true
+                from:     fineTuneSlider.modelData.minV
+                to:       fineTuneSlider.modelData.maxV
+                stepSize: fineTuneSlider.modelData.step
+                value: fineTuneSlider.value
+                onMoved: fineTuneSlider.edited(value)
+                background: Rectangle {
+                    x: fineSlider.leftPadding
+                    y: fineSlider.topPadding + fineSlider.availableHeight / 2 - height / 2
+                    width: fineSlider.availableWidth; height: 3; radius: 2
+                    color: Appearance.colors.colLayer3
+                    Rectangle {
+                        width: fineSlider.visualPosition * parent.width
+                        height: parent.height; radius: 2
+                        color: fineTuneSlider.accent
+                    }
+                }
+                handle: Rectangle {
+                    x: fineSlider.leftPadding + fineSlider.visualPosition * (fineSlider.availableWidth - width)
+                    y: fineSlider.topPadding + fineSlider.availableHeight / 2 - height / 2
+                    width: 14; height: 14; radius: 7
+                    color: fineSlider.pressed ? Qt.lighter(fineTuneSlider.accent, 1.2) : fineTuneSlider.accent
+                    Behavior on color { ColorAnimation { duration: 80 } }
+                }
+            }
+            StyledText {
+                text: fineTuneSlider.value.toFixed(fineTuneSlider.modelData.dec)
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.family: "monospace"
+                color: Appearance.colors.colSubtext
+                horizontalAlignment: Text.AlignRight
+                Layout.minimumWidth: 56
+            }
+        }
+    }
+
+    // Horizontal or Vertical Offset row in the Position card.
+    component OffsetRow: Item {
+        id: offsetRow
+        property string label
+        property int value
+        property int minValue
+        property int maxValue
+        // A drag writes the mode and both offsets at once, which moves the
+        // box's bounds and makes it re-clamp the value it was still showing.
+        // That is the box catching up, not the user typing.
+        property bool dragging: false
+        signal edited(int value)
+
+        Layout.fillWidth: true
+        implicitHeight: 44
+
+        RowLayout {
+            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
+            spacing: 8
+            StyledText {
+                text: offsetRow.label
+                font.pixelSize: Appearance.font.pixelSize.normal
+                color: Appearance.colors.colOnLayer2
+            }
+            Item { Layout.fillWidth: true }
+            ConfigSpinBox {
+                id: offsetSpinBox
+                // Wide enough for the steppers plus five
+                // digits of offset. Below that the middle is
+                // squeezed to nothing and the number has
+                // nowhere to sit.
+                Layout.preferredWidth: 140
+                from: offsetRow.minValue
+                to: offsetRow.maxValue
+                value: offsetRow.value
+                onValueChanged: {
+                    if (offsetRow.dragging) return;
+                    if (value !== offsetRow.value)
+                        offsetRow.edited(value);
+                }
+
+                // SpinBox severs its declarative `value` binding the
+                // moment the user types in it or clicks a stepper, so
+                // re-sync the shown number whenever the stored one changes
+                // (reset button, or a position-mode switch clamping it).
+                Connections {
+                    target: offsetRow
+                    function onValueChanged() {
+                        if (offsetSpinBox.value !== offsetRow.value)
+                            offsetSpinBox.value = offsetRow.value;
+                    }
+                }
+            }
+            StyledText {
+                text: "px"
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
+            }
+
+            MouseArea {
+                id: resetOffsetArea
+                implicitWidth: 30
+                implicitHeight: 30
+                cursorShape: Qt.PointingHandCursor
+                hoverEnabled: true
+                enabled: offsetRow.value !== 0
+                onClicked: offsetRow.edited(0)
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Appearance.rounding.small
+                    color: resetOffsetArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "restart_alt"
+                        iconSize: Appearance.font.pixelSize.normal
+                        color: Appearance.colors.colSubtext
+                        opacity: resetOffsetArea.enabled ? 1.0 : 0.35
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+
+                    StyledToolTip {
+                        visible: resetOffsetArea.containsMouse
+                        text: Translation.tr("Reset to 0")
+                    }
+                }
+            }
+        }
+    }
+
     // Helper: update a single key in pendingChanges for a monitor and trigger bindings.
     function updatePending(monName, key, value) {
         let p = Object.assign({}, pendingChanges[monName] ?? {});
@@ -789,34 +1052,6 @@ print(json.dumps(result))
                 sdrSaturation:   c.sdrSaturation   ?? hdrDefaults.sdrSaturation,
             };
         }
-    }
-
-    function currentModeIndex(monitor) {
-        let seen = new Set();
-        let sorted = [];
-        let modes = monitor.availableModes || [];
-        modes.forEach(modeStr => {
-            let m = parseMode(modeStr);
-            if (!m) return;
-            let key = `${m.width}x${m.height}@${Math.round(m.refreshRate)}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            sorted.push(m);
-        });
-        sorted.sort((a, b) => {
-            let pixelDiff = (b.width * b.height) - (a.width * a.height);
-            if (pixelDiff !== 0) return pixelDiff;
-            return b.refreshRate - a.refreshRate;
-        });
-        for (let i = 0; i < sorted.length; i++) {
-            let m = sorted[i];
-            if (m.width === monitor.width &&
-                m.height === monitor.height &&
-                Math.abs(m.refreshRate - monitor.refreshRate) < 0.1) {
-                return i;
-            }
-        }
-        return 0;
     }
 
     // The logical footprint a monitor occupies in Hyprland's coordinate space,
@@ -1776,14 +2011,16 @@ except Exception:
                     spacing: 0
 
                     // ── Row: Mode ──────────────────────────────────────────
-                    Item {
-                        id: modeRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
+                    DropdownRow {
+                        label: Translation.tr("Mode")
+                        topRadius: Appearance.rounding.normal
+                        maxVisibleRows: 8
 
-                        property bool popupOpen: modePopup.visible
+                        readonly property int currentWidth: monitorSection.pending.width ?? monitorSection.mon.width
+                        readonly property int currentHeight: monitorSection.pending.height ?? monitorSection.mon.height
+                        readonly property real currentRate: monitorSection.pending.refreshRate ?? monitorSection.mon.refreshRate
 
-                        property var modeModel: {
+                        readonly property var modeModel: {
                             let seen = new Set();
                             let out = [];
                             monitorSection.availableModes.forEach(modeStr => {
@@ -1801,78 +2038,37 @@ except Exception:
                             return out;
                         }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            topLeftRadius: Appearance.rounding.normal
-                            topRightRadius: Appearance.rounding.normal
-                            color: modeArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Mode")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: {
-                                    let p = monitorSection.pending;
-                                    let m = monitorSection.mon;
-                                    return `${p.width ?? m.width}×${p.height ?? m.height} @ ${(p.refreshRate ?? m.refreshRate).toFixed(2)} Hz`;
+                        valueText: `${currentWidth}×${currentHeight} @ ${currentRate.toFixed(2)} Hz`
+                        options: modeModel
+                        // The closest rate wins: hyprctl reports a 59.94 Hz mode as 59.93999.
+                        currentIndex: {
+                            let best = -1;
+                            let bestDiff = 0.1;
+                            modeModel.forEach((o, i) => {
+                                if (o.width !== currentWidth || o.height !== currentHeight) return;
+                                const diff = Math.abs(o.refreshRate - currentRate);
+                                if (diff < bestDiff) {
+                                    best = i;
+                                    bestDiff = diff;
                                 }
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: modeRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
+                            });
+                            return best;
                         }
-
-                        MouseArea {
-                            id: modeArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: modePopup.visible ? modePopup.close() : modePopup.open()
-                        }
-
-                        SelectPopup {
-                            id: modePopup
-                            maxVisibleRows: 8
-                            options: modeRow.modeModel
-                            currentIndex: {
-                                let p = monitorSection.pending;
-                                let m = monitorSection.mon;
-                                return modeRow.modeModel.findIndex(o =>
-                                    o.width === (p.width ?? m.width) &&
-                                    o.height === (p.height ?? m.height) &&
-                                    Math.abs(o.refreshRate - (p.refreshRate ?? m.refreshRate)) < 0.1);
-                            }
-                            onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                                width: modelData.width,
-                                height: modelData.height,
-                                refreshRate: modelData.refreshRate,
-                            })
-                        }
+                        onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
+                            width: modelData.width,
+                            height: modelData.height,
+                            refreshRate: modelData.refreshRate,
+                        })
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
                     // ── Row: Scale ─────────────────────────────────────────
-                    Item {
-                        id: scaleRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
+                    DropdownRow {
+                        label: Translation.tr("Scale")
+                        maxVisibleRows: 4
 
-                        property bool popupOpen: scalePopup.visible
+                        readonly property real currentScale: monitorSection.pending.scale ?? monitorSection.mon.scale
 
                         // Only scales that render pixel-perfectly on this
                         // monitor make the list: a scale must be a multiple of
@@ -1897,9 +2093,8 @@ except Exception:
                             const opts = ladder
                                 .filter(o => (w * 120) % o.k === 0 && (h * 120) % o.k === 0)
                                 .map(o => ({ label: o.label, value: o.k / 120 }));
-                            // Keep a saved legacy scale (e.g. 188% from the old
-                            // fixed list) selectable on its monitor.
-                            const cur = monitorSection.pending.scale ?? monitorSection.mon.scale;
+                            // Keep a saved scale that's off the ladder selectable on its monitor.
+                            const cur = currentScale;
                             if (cur && !opts.some(o => Math.abs(o.value - cur) < 0.006)) {
                                 opts.push({ label: `${Math.round(cur * 100)}%`, value: cur });
                                 opts.sort((a, b) => a.value - b.value);
@@ -1907,62 +2102,19 @@ except Exception:
                             return opts;
                         }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            color: scaleArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Scale")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: `${Math.round((monitorSection.pending.scale ?? monitorSection.mon.scale) * 100)}%`
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: scaleRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: scaleArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: scalePopup.visible ? scalePopup.close() : scalePopup.open()
-                        }
-
-                        SelectPopup {
-                            id: scalePopup
-                            maxVisibleRows: 4
-                            options: scaleRow.scaleOptions
-                            currentIndex: scaleRow.scaleOptions.findIndex(o => Math.abs(o.value - (monitorSection.pending.scale ?? monitorSection.mon.scale)) < 0.006)
-                            onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "scale", modelData.value)
-                        }
+                        valueText: `${Math.round(currentScale * 100)}%`
+                        options: scaleOptions
+                        currentIndex: scaleOptions.findIndex(o => Math.abs(o.value - currentScale) < 0.006)
+                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "scale", modelData.value)
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
                     // ── Row: Rotation ──────────────────────────────────────
-                    Item {
-                        id: rotationRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
+                    DropdownRow {
+                        label: Translation.tr("Orientation")
 
-                        property bool popupOpen: rotationPopup.visible
-
+                        readonly property int currentTransform: monitorSection.pending.transform ?? monitorSection.mon.transform
                         readonly property var rotationOptions: [
                             { label: Translation.tr("Landscape"),          value: 0 },
                             { label: Translation.tr("Portrait"),           value: 1 },
@@ -1970,127 +2122,35 @@ except Exception:
                             { label: Translation.tr("Portrait (Flipped)"), value: 3 },
                         ]
 
-                        property string rotationLabel: {
-                            let t = monitorSection.pending.transform ?? monitorSection.mon.transform;
-                            let opt = rotationOptions.find(o => o.value === t);
-                            return opt ? opt.label : Translation.tr("0°");
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: rotationArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Orientation")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: rotationRow.rotationLabel
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: rotationRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: rotationArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: rotationPopup.visible ? rotationPopup.close() : rotationPopup.open()
-                        }
-
-                        SelectPopup {
-                            id: rotationPopup
-                            options: rotationRow.rotationOptions
-                            currentIndex: rotationRow.rotationOptions.findIndex(o => o.value === (monitorSection.pending.transform ?? monitorSection.mon.transform))
-                            onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "transform", modelData.value)
-                        }
+                        options: rotationOptions
+                        currentIndex: rotationOptions.findIndex(o => o.value === currentTransform)
+                        valueText: currentIndex >= 0 ? rotationOptions[currentIndex].label : Translation.tr("0°")
+                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "transform", modelData.value)
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
 
                     // ── Row: Duplicate screen ─────────────────────────────
-                    Item {
-                        id: mirrorRow
-                        Layout.fillWidth: true
-                        implicitHeight: 44
+                    DropdownRow {
+                        label: Translation.tr("Duplicate screen")
                         visible: displayConfigPage.monitors.length > 1
 
-                        property bool popupOpen: mirrorPopup.visible
-
+                        readonly property string currentMirror: monitorSection.pending.mirror ?? ""
+                        // A display that already duplicates this one can't be its source as well.
                         readonly property var mirrorOptions: {
                             let opts = [{ label: Translation.tr("Off (extend)"), value: "" }];
                             for (const other of displayConfigPage.monitors) {
                                 if (other.name === monitorSection.monName) continue;
                                 const otherMirror = (displayConfigPage.pendingChanges[other.name]?.mirror) ?? "";
-                                if (otherMirror === monitorSection.monName) continue;
-                                opts.push({ label: other.name, value: other.name });
+                                opts.push({ label: other.name, value: other.name, enabled: otherMirror !== monitorSection.monName });
                             }
                             return opts;
                         }
 
-                        property string mirrorLabel: {
-                            let v = monitorSection.pending.mirror ?? "";
-                            return v === "" ? Translation.tr("Off (extend)") : v;
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: mirrorArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            StyledText {
-                                text: Translation.tr("Duplicate screen")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            StyledText {
-                                text: mirrorRow.mirrorLabel
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colSubtext
-                            }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: mirrorRow.popupOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: mirrorArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: mirrorPopup.visible ? mirrorPopup.close() : mirrorPopup.open()
-                        }
-
-                        SelectPopup {
-                            id: mirrorPopup
-                            options: mirrorRow.mirrorOptions
-                            currentIndex: mirrorRow.mirrorOptions.findIndex(o => o.value === (monitorSection.pending.mirror ?? ""))
-                            onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "mirror", modelData.value)
-                        }
+                        options: mirrorOptions
+                        currentIndex: mirrorOptions.findIndex(o => o.value === currentMirror)
+                        valueText: currentMirror === "" ? Translation.tr("Off (extend)") : currentMirror
+                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "mirror", modelData.value)
                     }
 
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
