@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.terminal
 
 ContentPage {
     id: root
@@ -16,17 +17,21 @@ ContentPage {
     readonly property real advancedControlsHeight: advancedOptionsRow.implicitHeight + advancedOptionsRow.parent.spacing
         + (Config.options.recovery.showAdvanced ? advancedOptions.implicitHeight + advancedOptions.Layout.topMargin + advancedOptions.parent.spacing : 0)
 
-    property string outputText: ""
+    property alias outputText: outputBox.text
     property bool isRunning: false
     property bool restoreSuccess: false
     // The restore wrapper's exit code 90: restored, but signing could not be carried over.
     property bool restoreNeedsSecureBootOff: false
+    // Unloading the page would kill a run, so the window keeps it while one is going.
+    readonly property bool holdsWindow: root.isRunning
+    // Set by the window when it refused to leave this page.
+    property bool leaveRefused: false
+    onIsRunningChanged: if (!isRunning) leaveRefused = false
 
-    // Held in QML state from the moment the user submits the password
-    // until the restore process exits. Cleared from the visible field
-    // immediately on submit, and from this property in onRunningChanged
-    // / onExited so it doesn't linger longer than needed.
+    // Cleared from the field on submit and from here once sudo has read it.
     property string pendingPassword: ""
+    // The wrapper's expect echoes its first spawn, which only happens once sudo let it in.
+    property bool restoreStarted: false
 
     property bool snapshotsAvailable: true
     Process {
@@ -59,15 +64,16 @@ ContentPage {
 
     function startRestore() {
         if (isRunning) return;
-        if (passwordField.text.length === 0) {
+        if (passwordBox.field.text.length === 0) {
             outputText = Translation.tr("Enter your password to start the restore.");
             return;
         }
-        outputText = "";
+        outputBox.clear();
         restoreSuccess = false;
         restoreNeedsSecureBootOff = false;
-        pendingPassword = passwordField.text;
-        passwordField.text = "";
+        restoreStarted = false;
+        pendingPassword = passwordBox.field.text;
+        passwordBox.field.text = "";
         restoreProc.stdinEnabled = true;
         restoreProc.running = true;
         isRunning = true;
@@ -106,12 +112,13 @@ ContentPage {
     Process {
         id: repairProc
         stdout: SplitParser {
-            onRead: data => { root.outputText += data + "\n"; }
+            onRead: data => outputBox.queue(data + "\n")
         }
         stderr: SplitParser {
-            onRead: data => { root.outputText += data + "\n"; }
+            onRead: data => outputBox.queue(data + "\n")
         }
         onExited: (exitCode, exitStatus) => {
+            outputBox.flush();
             root.isRunning = false;
             root.outputText = root.outputText.replace(/\s+$/, "");
             if (exitCode === 0 && root.keyringMode) {
@@ -128,20 +135,20 @@ ContentPage {
 
     Process {
         id: restoreProc
-        // sudo -S reads the password from stdin (written in
-        // onRunningChanged below). Drops the SUDO_ASKPASS dance —
-        // matches the Update panel's authentication pattern.
+        // sudo -S reads the password from stdin, written as the process starts.
         command: ["sudo", "-S", "/usr/bin/limine-restore-auto"]
         stdout: SplitParser {
-            onRead: data => { root.outputText += data + "\n"; }
+            onRead: data => {
+                if (data.indexOf("spawn ") === 0)
+                    root.restoreStarted = true;
+                outputBox.queue(data + "\n");
+            }
         }
         stderr: SplitParser {
-            onRead: data => { root.outputText += data + "\n"; }
+            onRead: data => outputBox.queue(data + "\n")
         }
         onRunningChanged: {
-            // When the process flips idle → running, push the password
-            // into stdin and close the pipe so sudo's read returns
-            // immediately. Same pattern as disk-mounter.qml.
+            // Closing stdin after the one line makes sudo's read return at once.
             if (running && root.pendingPassword.length > 0) {
                 write(root.pendingPassword + "\n");
                 root.pendingPassword = "";
@@ -149,6 +156,7 @@ ContentPage {
             }
         }
         onExited: (exitCode, exitStatus) => {
+            outputBox.flush();
             root.isRunning = false;
             // Defensive: clear any straggler password from QML state.
             root.pendingPassword = "";
@@ -262,68 +270,24 @@ ContentPage {
             }
         ]
 
-        Rectangle {
+        NoticeBox {
+            id: leaveNotice
+            Layout.fillWidth: true
+            visible: root.leaveRefused && root.isRunning
+            materialIcon: "hourglass_top"
+            text: Translation.tr("Still working. Leaving this page now could cut it short, so wait until it finishes.")
+        }
+
+        TerminalOutput {
+            id: outputBox
             Layout.fillWidth: true
             // Recover hidden instructions' space, then allow for the new controls.
             implicitHeight: Math.max(80, 200 + (Config.options.recovery.disableTips ? tipsSection.implicitHeight + root.sectionSpacing : 0)
-                - root.advancedControlsHeight)
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer0
-            clip: true
-
-            Flickable {
-                id: outputFlickable
-                anchors {
-                    fill: parent
-                    margins: 10
-                }
-                contentHeight: outputDisplay.implicitHeight
-                clip: true
-                flickableDirection: Flickable.VerticalFlick
-                boundsBehavior: Flickable.StopAtBounds
-
-                StyledText {
-                    id: outputDisplay
-                    width: outputFlickable.width
-                    text: root.outputText || (root.snapshotsAvailable
-                        ? Translation.tr("Enter your password and press \"Restore Snapshot\" to begin.")
-                        : Translation.tr("Press \"Repair Install\" or \"Repair Package Keys\" to begin."))
-                    font.family: Appearance.font.family.monospace
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: root.outputText ? Appearance.colors.colOnLayer0 : Appearance.m3colors.m3outlineVariant
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                }
-
-                onContentHeightChanged: {
-                    if (root.isRunning) {
-                        contentY = Math.max(0, contentHeight - height);
-                    }
-                }
-
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
-            }
-
-            Rectangle {
-                visible: root.isRunning
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: parent.bottom
-                }
-                height: 3
-                color: Appearance.m3colors.m3primary
-                radius: 2
-
-                SequentialAnimation on opacity {
-                    running: root.isRunning
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0.3; to: 1.0; duration: 800 }
-                    NumberAnimation { from: 1.0; to: 0.3; duration: 800 }
-                }
-            }
+                - root.advancedControlsHeight - (leaveNotice.visible ? leaveNotice.implicitHeight + leaveNotice.parent.spacing : 0))
+            running: root.isRunning
+            placeholderText: root.snapshotsAvailable
+                ? Translation.tr("Enter your password and press \"Restore Snapshot\" to begin.")
+                : Translation.tr("Press \"Repair Install\" or \"Repair Package Keys\" to begin.")
         }
 
         ConfigRow {
@@ -338,59 +302,24 @@ ContentPage {
         }
 
         ConfigRow {
-            // Inline password field. Submitted via sudo -S stdin in
-            // startRestore() \u2014 same UX as the Update panel. Visible
-            // field clears the moment the user clicks Restore so the
-            // password doesn't sit on screen during the restore.
-            Rectangle {
-                visible: root.snapshotsAvailable
-                Layout.fillWidth: true
-                Layout.preferredHeight: 38
-                radius: Appearance.rounding.small
-                color: Appearance.colors.colLayer1
-                border.color: passwordField.activeFocus ? Appearance.m3colors.m3primary : Appearance.m3colors.m3outlineVariant
-                border.width: 1
-
-                TextInput {
-                    id: passwordField
-                    anchors {
-                        fill: parent
-                        leftMargin: 12
-                        rightMargin: 12
-                    }
-                    verticalAlignment: TextInput.AlignVCenter
-                    echoMode: TextInput.Password
-                    passwordCharacter: "\u2022"
-                    color: Appearance.colors.colOnLayer1
-                    font.family: Appearance.font.family.main
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    selectByMouse: true
-                    enabled: !root.isRunning
-                    onAccepted: {
-                        if (!root.isRunning) root.startRestore();
-                    }
-
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: passwordField.text.length === 0 && !passwordField.activeFocus
-                        text: Translation.tr("Password")
-                        color: Appearance.m3colors.m3outlineVariant
-                        font: passwordField.font
-                    }
-                }
+            // Dimmed rather than hidden without snapshots, which the tips explain.
+            PasswordField {
+                id: passwordBox
+                enabled: root.snapshotsAvailable
+                editable: !root.isRunning
+                onAccepted: root.startRestore()
             }
             RippleButtonWithIcon {
-                visible: root.snapshotsAvailable
                 materialIcon: root.isRunning ? "hourglass_top" : "play_arrow"
-                mainText: root.isRunning ? Translation.tr("Restoring\u2026") : Translation.tr("Restore Snapshot")
-                enabled: !root.isRunning && passwordField.text.length > 0
+                mainText: root.isRunning ? Translation.tr("Restoring…") : Translation.tr("Restore Snapshot")
+                enabled: root.snapshotsAvailable && !root.isRunning && passwordBox.field.text.length > 0
                 onClicked: root.startRestore()
             }
             RippleButtonWithIcon {
                 materialIcon: "delete"
                 mainText: Translation.tr("Clear output")
                 enabled: !root.isRunning
-                onClicked: root.outputText = ""
+                onClicked: outputBox.clear()
             }
         }
 
@@ -409,10 +338,7 @@ ContentPage {
 
     }
 
-    // Success overlay — parented to Overlay.overlay (the QtQuick.Controls
-    // window-level layer) so it sits on top of all content regardless of how
-    // ContentPage lays out its children internally.
-    // Fills the full window and uses the window background color from settings.qml.
+    // Parented to the window-level layer so it covers the whole page.
     Rectangle {
         parent: Overlay.overlay
         visible: root.restoreSuccess
