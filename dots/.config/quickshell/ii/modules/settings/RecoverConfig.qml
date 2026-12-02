@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.terminal
 
@@ -41,6 +42,28 @@ ContentPage {
         // snapshot service configured for this root, not merely a Btrfs one.
         command: ["sh", "-c", "test -f /etc/limine-snapper-sync.conf && test -f /etc/snapper/configs/root"]
         onExited: (code) => root.snapshotsAvailable = (code === 0)
+    }
+
+    // Only the ISO and updatems-system install the key repair tool.
+    property bool keyRepairPresent: true
+    Process {
+        running: true
+        command: ["test", "-x", "/usr/local/bin/mainstream-keyring-repair"]
+        onExited: (code) => root.keyRepairPresent = (code === 0)
+    }
+
+    // sudo names a refused account only in the session's language; Mainstream's administrators are the wheel group.
+    property bool isAdmin: true
+    Process {
+        running: true
+        command: ["id", "-nG"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const groups = this.text.trim();
+                if (groups.length > 0)
+                    root.isAdmin = groups.split(/\s+/).indexOf("wheel") !== -1;
+            }
+        }
     }
 
     // Boot entries are named for their kernel package; name the one the boot menu puts first.
@@ -101,14 +124,8 @@ ContentPage {
         isRunning = true;
     }
 
-    Process {
-        id: rebootProc
-        command: ["systemctl", "reboot"]
-    }
-
-    // Privileged install repair: re-asserts the plugin machinery + configs
-    // and rebuilds the Hyprland plugins via pkexec (its own polkit prompt),
-    // streaming into the same output pane as the snapshot restore.
+    // Re-asserts the plugin machinery and configs, or the package keys, as root
+    // through pkexec's own prompt.
     Process {
         id: repairProc
         stdout: SplitParser {
@@ -158,14 +175,14 @@ ContentPage {
         onExited: (exitCode, exitStatus) => {
             outputBox.flush();
             root.isRunning = false;
-            // Defensive: clear any straggler password from QML state.
             root.pendingPassword = "";
-            // sudo writes a recognisable line to stderr on auth failure;
-            // surface a clearer message than a bare "exit code 1".
-            const authFailed = root.outputText.indexOf("incorrect password") !== -1
-                || root.outputText.indexOf("Sorry, try again") !== -1;
-            if (authFailed) {
-                root.outputText += "\n" + Translation.tr("Authentication failed — wrong password. Try again.");
+            if (exitCode === 1 && !root.restoreStarted) {
+                const notAllowed = !root.isAdmin
+                    || root.outputText.indexOf("is not in the sudoers file") !== -1
+                    || root.outputText.indexOf("is not allowed to run sudo") !== -1;
+                root.outputText += "\n" + (notAllowed
+                    ? Translation.tr("This account can't restore snapshots. An administrator can run the restore, or make this account an administrator in Settings > Accounts.")
+                    : Translation.tr("Authentication failed — wrong password. Try again."));
                 return;
             }
             if (exitCode === 0 || exitCode === 90) {
@@ -173,6 +190,8 @@ ContentPage {
                 root.restoreSuccess = true;
             } else if (exitCode === 91) {
                 root.outputText += "\n" + Translation.tr("The snapshot was restored, but the boot loader couldn't be updated, so your PC may fail to boot. Don't restart. Run Restore Snapshot again.");
+            } else if (exitCode === 92) {
+                root.outputText += "\n" + Translation.tr("You're not booted into a snapshot, so there's nothing to restore. Follow the steps above to boot into one first.");
             } else {
                 root.outputText += "\n" + Translation.tr("Restore finished with exit code %1.").arg(exitCode);
             }
@@ -383,7 +402,7 @@ ContentPage {
                 Layout.alignment: Qt.AlignHCenter
                 materialIcon: "restart_alt"
                 mainText: Translation.tr("Reboot Now")
-                onClicked: rebootProc.running = true
+                onClicked: Session.reboot()
             }
         }
     }

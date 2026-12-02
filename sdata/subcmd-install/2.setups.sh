@@ -1037,14 +1037,6 @@ function setup_limine_snapper(){
     # Before the menu is built: its default entry is the first kernel it lists.
     if $MAINSTREAM_KERNEL_ADDED; then _mainstream_kernel_boot_order; fi
     x sudo bash "${REPO_ROOT}/scripts/limine-snapper/setup-limine-snapper.sh" --yes
-    # Deploy the non-interactive restore wrapper used by the settings recovery page.
-    # Uses expect to handle /dev/tty prompts that pipe-based automation cannot reach.
-    if [[ -f "${REPO_ROOT}/scripts/limine-snapper/limine-restore-auto" ]]; then
-      x sudo install -m 755 "${REPO_ROOT}/scripts/limine-snapper/limine-restore-auto" /usr/local/bin/limine-restore-auto
-      echo -e "${STY_CYAN}[$0]: limine-restore-auto installed to /usr/local/bin/${STY_RST}"
-    else
-      echo -e "${STY_YELLOW}[$0]: scripts/limine-snapper/limine-restore-auto not found — skipping. Recovery page restore button will not work.${STY_RST}"
-    fi
   else
     echo -e "${STY_BLUE}[$0]: Skipping limine + snapper setup.${STY_RST}"
   fi

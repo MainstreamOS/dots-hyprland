@@ -7,20 +7,21 @@
 #   mismatch menu [s/r/c]         → r  (restore anyway)
 #   legacy confirm "Your input:"  → y
 #   snapshot/backup description   → Enter (accept default) — reads from /dev/tty, requires expect
-#   snapshot ID picker            → c  (not booted from a snapshot; bail out)
+#   snapshot ID picker            → c  (not booted from a snapshot; bail out with 92)
 #   delete unused files [y/N]     → n
 #   reboot [y/N]                  → n  (caller handles reboot)
 #   close terminal [y/N]          → y
 # SUDO_ASKPASS must be set in the calling environment when not already root.
 # Exit code is propagated from the spawned process so the QML Process.onExited
 # handler can distinguish success (0) from failure reliably; 124 = timed out
-# waiting for output, 125 = a prompt kept rejecting our answer. After a successful
-# restore: 90 = the restored system starts only with Secure Boot off, 91 = its boot
-# loader could not be prepared.
+# waiting for output, 125 = a prompt kept rejecting our answer, 92 = not booted into
+# a snapshot, so nothing was restored. After a successful restore: 90 = the restored
+# system starts only with Secure Boot off, 91 = its boot loader could not be prepared.
 
 log_user 1
 set timeout 300
 set answers 0
+set cancelled 0
 
 proc answer {text} {
     global answers
@@ -38,7 +39,7 @@ expect {
     -re {Your input:(?:[ \t]|\e\[[0-9;?]*[A-Za-z])+$} { answer "y\r"; exp_continue }
     -re {Enter snapshot description[^\n]*$}         { answer "\r";  exp_continue }
     -re {Description for backup subvolume[^\n]*:(?:\s|\e\[[0-9;?]*[A-Za-z])*$} { answer "\r";  exp_continue }
-    -re {type \[ID\][^\n]*cancel[^\n]*(?:\n[^\n]*Choice:[^\n]*)?$} { answer "c\r"; exp_continue }
+    -re {type \[ID\][^\n]*cancel[^\n]*(?:\n[^\n]*Choice:[^\n]*)?$} { set cancelled 1; answer "c\r"; exp_continue }
     -re {unused files\? \[y/N\]:(?:[ \t]|\e\[[0-9;?]*[A-Za-z])+$} { answer "n\r"; exp_continue }
     -re {[Rr]eboot[^\n]*\[y/N\][^\n]*$}             { answer "n\r"; exp_continue }
     -re {Close the terminal[^\n]*\[y/N\]:(?:[ \t]|\e\[[0-9;?]*[A-Za-z])+$} { answer "y\r"; exp_continue }
@@ -50,6 +51,8 @@ expect {
 # Without this, expect exits 0 on eof regardless of the child's status.
 catch wait result
 set exit_code [lindex $result 3]
+# The tool exits 0 on a cancel too, which would otherwise read as a restore.
+if {$cancelled} { exit 92 }
 
 # The restore leaves a changed boot menu with nothing enrolled or signed for it. On a
 # machine with Secure Boot signing set up the helper carries that into the restored
