@@ -36,13 +36,14 @@ ContentSection {
         id: sourcePicker
         Layout.fillWidth: true
         options: root.sources
-        ready: root.stateLoaded
+        // Dimmed while a pick is applied, so a second one can't slip past it.
+        ready: root.stateLoaded && !applyProc.running
         layoutIdOf: source => source.engine
         searchPlaceholder: Translation.tr("Search input sources…")
         onSelectedIdChanged: {
             if (!root.stateLoaded || applyProc.running) return;
             root.statusText = Translation.tr("Applying input method…");
-            applyProc.command = ["bash", `${Directories.scriptPath}/keyboard/set-input-source.sh`.replace(/file:\/\//, ""), sourcePicker.selectedId];
+            applyProc.command = ["bash", Quickshell.shellPath("scripts/keyboard/set-input-source.sh"), sourcePicker.selectedId];
             applyProc.running = true;
         }
     }
@@ -76,6 +77,12 @@ ContentSection {
             root.statusText = exitCode === 0
                 ? Translation.tr("Input method ready.")
                 : Translation.tr("Could not set the input method.");
+            // The picker goes back to what's really set; selectedId lands
+            // before stateLoaded, so the re-read starts no apply of its own.
+            if (exitCode !== 0) {
+                root.stateLoaded = false;
+                readStateProc.running = true;
+            }
         }
     }
 }
