@@ -103,23 +103,29 @@ ContentPage {
     }
     Process {
         id: cursorSizesProc
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => cursorSizesProc.buf += data + "\n" }
-        onExited: root.cursorSizesAvailable = (cursorSizesProc.buf || "")
-            .split("\n").map(l => parseInt(l.trim()))
-            .filter(n => !isNaN(n) && n > 0)
+        stdout: StdioCollector { id: cursorSizesOut }
+        // A run stopped for a newer cursor theme has a successor coming.
+        onExited: (exitCode, exitStatus) => {
+            if (exitStatus !== 0) return
+            root.cursorSizesAvailable = cursorSizesOut.text
+                .split("\n").map(l => parseInt(l.trim()))
+                .filter(n => !isNaN(n) && n > 0)
+        }
     }
     onSysCurrentCursorChanged: if (root.sysCurrentCursor.length > 0) root.refreshCursorSizes()
 
     Component.onCompleted: decoReader.running = true
 
+    // An apply also sets the app, icon and cursor themes and the cursor size,
+    // so everything this page read is read again.
     Connections {
         target: Config
         function onThemeApplyInProgressChanged() {
             if (Config.themeApplyInProgress) return
-            decoReader.running = false
-            decoReader.running = true
+            for (const proc of [decoReader, systemLookScanProc, cursorSizeReader]) {
+                proc.running = false
+                proc.running = true
+            }
         }
     }
 
@@ -287,18 +293,28 @@ ContentPage {
         // can never disagree about what a setting is or where it lives.
         command: ["python3", root.decorationsPy, "read", root.generalConf,
                   "--flag-dir", root.flagDir]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => decoReader.buf += data }
-        onExited: {
+        stdout: StdioCollector { id: decoReaderOut }
+        onExited: (exitCode, exitStatus) => {
+            // A run stopped for a newer one leaves the reading to that one.
+            if (exitStatus !== 0) return
             let values = ({})
-            try { values = JSON.parse(decoReader.buf || "{}") } catch (e) { values = ({}) }
+            try { values = JSON.parse(decoReaderOut.text || "{}") } catch (e) { values = ({}) }
             root.applyDecoValues(values)
-            // A clicked switch no longer follows its value (see ConfigSwitch),
-            // and a theme apply can change the corners under it.
-            swRoundCorners.checked = Qt.binding(() => root.roundCornersEnabled)
+            root.rearmDecoSwitches()
             root._decoReady = true
         }
+    }
+
+    // A clicked switch no longer follows its value (see ConfigSwitch), and a
+    // theme apply or a reset can change the value under it.
+    function rearmDecoSwitches() {
+        swAnimations.checked = Qt.binding(() => root.animationsEnabled);
+        swBlur.checked = Qt.binding(() => root.blurEnabled);
+        swShadows.checked = Qt.binding(() => root.shadowsEnabled);
+        swBorders.checked = Qt.binding(() => root.bordersEnabled);
+        swRoundCorners.checked = Qt.binding(() => root.roundCornersEnabled);
+        swBlurXray.checked = Qt.binding(() => root.blurXrayEnabled);
+        swDimInactive.checked = Qt.binding(() => root.dimInactiveEnabled);
     }
 
     // Every window section back to stock in one motion, from the same table
@@ -318,20 +334,10 @@ ContentPage {
         if (pairs.length === 0) return;
         root.setDecoration(pairs);
         root.applyDecoValues(d);
-        // A switch the user has toggled has lost its `checked:` binding (see
-        // ConfigSwitch), so setting the backing property above no longer moves
-        // it. Re-arm each so the reset shows on the switches, not just in the
-        // file and the compositor.
-        swAnimations.checked = Qt.binding(() => root.animationsEnabled);
-        swBlur.checked = Qt.binding(() => root.blurEnabled);
-        swShadows.checked = Qt.binding(() => root.shadowsEnabled);
-        swBorders.checked = Qt.binding(() => root.bordersEnabled);
-        swRoundCorners.checked = Qt.binding(() => root.roundCornersEnabled);
+        root.rearmDecoSwitches();
         // Reset turns the window corners on at the stock radius, so the bar
         // and the screen corners come back with them, as from the switch.
         if (wasOff && d.rounding > 0) RoundedCorners.turnOn(d.rounding);
-        swBlurXray.checked = Qt.binding(() => root.blurXrayEnabled);
-        swDimInactive.checked = Qt.binding(() => root.dimInactiveEnabled);
         if (d.titleBars !== undefined) TitleBars.setEnabled(d.titleBars);
         swTitleBars.checked = Qt.binding(() => TitleBars.enabled);
         titleBarSection.resetAppearance();
@@ -460,10 +466,17 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     root.sysCurrentIcon = d.curIcon;
                     root.sysCurrentCursor = d.curCursor;
                 } catch (e) {
-                    console.log("[ThemesConfig] system look scan failed: " + e);
+                    console.log("[DecorationsConfig] system look scan failed: " + e);
                 }
             }
         }
+    }
+
+    function lookModel(names) {
+        return names.map(name => ({
+            displayName: name.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
+            value: name
+        }));
     }
 
     function applySystemLook(kind, value) {
@@ -488,6 +501,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
     }
 
     Process {
+        id: cursorSizeReader
         running: true
         command: ["gsettings", "get", "org.gnome.desktop.interface", "cursor-size"]
         stdout: SplitParser {
@@ -506,11 +520,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
     }
 
     // ── Decorations ──────────────────────────────────────────────────────────
-    // Shown only while title bars are drawn: with them off there is no bar for
-    // a colour to land on, and the controls would be asking about something
-    // that is not on screen. TitleBars.enabled mirrors the same flag file the
-    // toggle writes, so this follows it without the two pages having to agree
-    // with each other.
     ContentSection {
         icon: "auto_awesome"
         title: Translation.tr("Window decorations")
@@ -534,7 +543,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 checked: root.animationsEnabled
                 animateChanges: root._decoReady
                 onCheckedChanged: {
-                    if (!root._decoReady) return;
+                    if (!root._decoReady || checked === root.animationsEnabled) return;
                     root.animationsEnabled = checked;
                     root.setDecoration(["animations=" + checked]);
                 }
@@ -550,7 +559,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 checked: root.blurEnabled
                 animateChanges: root._decoReady
                 onCheckedChanged: {
-                    if (!root._decoReady) return;
+                    if (!root._decoReady || checked === root.blurEnabled) return;
                     root.blurEnabled = checked;
                     root.setDecoration(["blur=" + checked]);
                 }
@@ -569,7 +578,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 checked: root.shadowsEnabled
                 animateChanges: root._decoReady
                 onCheckedChanged: {
-                    if (!root._decoReady) return;
+                    if (!root._decoReady || checked === root.shadowsEnabled) return;
                     root.shadowsEnabled = checked;
                     root.setDecoration(["shadow=" + checked]);
                 }
@@ -585,7 +594,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 checked: root.bordersEnabled
                 animateChanges: root._decoReady
                 onCheckedChanged: {
-                    if (!root._decoReady) return;
+                    if (!root._decoReady || checked === root.bordersEnabled) return;
                     root.bordersEnabled = checked;
                     root.setDecoration([`borderSize=${checked ? root.borderSizeValue : 0}`,
                                         `resizeOnBorder=${checked}`]);
@@ -654,6 +663,8 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
     }
 
+    // Shown only while title bars are drawn: with them off there's no bar for
+    // these controls to change.
     ContentSection {
         id: titleBarSection
         icon: "title"
@@ -1070,42 +1081,61 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
     }
 
+    // An icon, a label and a dropdown, the row every list on this page uses.
+    // Dimming and visibility stay on each row.
+    component ComboRow: ConfigRow {
+        id: comboRow
+        required property string icon
+        required property string label
+        property var model: []
+        property int currentIndex: -1
+        property string tooltip: ""
+        signal activated(int index)
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+
+        OptionalMaterialSymbol {
+            icon: comboRow.icon
+            Layout.alignment: Qt.AlignVCenter
+        }
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: 6
+            text: comboRow.label
+            color: Appearance.colors.colOnSecondaryContainer
+        }
+        StyledComboBox {
+            textRole: "displayName"
+            Layout.fillWidth: false
+            Layout.preferredWidth: 220 * Appearance.font.textGrowth
+            model: comboRow.model
+            currentIndex: comboRow.currentIndex
+            onActivated: index => comboRow.activated(index)
+            StyledToolTip {
+                text: comboRow.tooltip
+                extraVisibleCondition: comboRow.tooltip.length > 0
+            }
+        }
+    }
+
     // ── Blur depth ────────────────────────────────────────────────────────────
     ContentSection {
         icon: "blur_on"
         title: Translation.tr("Window blur")
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
+        ComboRow {
+            icon: "auto_awesome"
+            label: Translation.tr("Blur preset")
+            tooltip: Translation.tr("Sets the blur and window opacity together. Everything below stays free to change.")
             visible: root.supportedBlurVariants.includes(8)
-
-            OptionalMaterialSymbol {
-                icon: "auto_awesome"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Blur preset")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.blurPresetIndex >= 0 ? root.blurPresets
-                    : root.blurPresets.concat([{ displayName: Translation.tr("Custom") }])
-                currentIndex: root.blurPresetIndex >= 0 ? root.blurPresetIndex : root.blurPresets.length
-                onActivated: index => {
-                    if (root.blurPresets[index])
-                        root.applyBlurPreset(root.blurPresets[index]);
-                }
-                StyledToolTip {
-                    text: Translation.tr("Sets the blur and window opacity together. Everything below stays free to change.")
-                }
+            model: root.blurPresetIndex >= 0 ? root.blurPresets
+                : root.blurPresets.concat([{ displayName: Translation.tr("Custom") }])
+            currentIndex: root.blurPresetIndex >= 0 ? root.blurPresetIndex : root.blurPresets.length
+            onActivated: index => {
+                if (root.blurPresets[index])
+                    root.applyBlurPreset(root.blurPresets[index]);
             }
         }
 
@@ -1132,41 +1162,21 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
 
         // Greyed rather than hidden when blur is off, so the settings stay
         // where they were found rather than moving as things are toggled.
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
+        ComboRow {
+            icon: "blur_circular"
+            label: Translation.tr("Blur style")
+            tooltip: Translation.tr("Blur styles can increase GPU usage, especially animated styles.")
             visible: root.supportedBlurVariants.length > 0
             enabled: root.blurEnabled
             opacity: root.blurEnabled ? 1 : 0.5
-
-            OptionalMaterialSymbol {
-                icon: "blur_circular"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Blur style")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.blurStyles
-                currentIndex: root.blurStyles.findIndex(style => style.value === root.blurVariantValue)
-                onActivated: index => {
-                    const chosen = root.blurStyles[index].value;
-                    // A style this Hyprland lacks is never sent, however it was reached.
-                    if (chosen === root.blurVariantValue || !root.supportedBlurVariants.includes(chosen)) return;
-                    root.blurVariantValue = chosen;
-                    root.setDecoration([`blurVariant=${chosen}`]);
-                }
-                StyledToolTip {
-                    text: Translation.tr("Blur styles can increase GPU usage, especially animated styles.")
-                }
+            model: root.blurStyles
+            currentIndex: root.blurStyles.findIndex(style => style.value === root.blurVariantValue)
+            onActivated: index => {
+                const chosen = root.blurStyles[index].value;
+                // A style this Hyprland lacks is never sent, however it was reached.
+                if (chosen === root.blurVariantValue || !root.supportedBlurVariants.includes(chosen)) return;
+                root.blurVariantValue = chosen;
+                root.setDecoration([`blurVariant=${chosen}`]);
             }
         }
 
@@ -1287,9 +1297,8 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             checked: root.blurXrayEnabled
             animateChanges: root._decoReady
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             onCheckedChanged: {
-                if (!root._decoReady) return;
+                if (!root._decoReady || checked === root.blurXrayEnabled) return;
                 root.blurXrayEnabled = checked;
                 root.setDecoration([`blurXray=${checked}`]);
             }
@@ -1313,7 +1322,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             checked: root.dimInactiveEnabled
             animateChanges: root._decoReady
             onCheckedChanged: {
-                if (!root._decoReady) return;
+                if (!root._decoReady || checked === root.dimInactiveEnabled) return;
                 root.dimInactiveEnabled = checked;
                 root.setDecoration([`dimInactive=${checked}`]);
             }
@@ -1592,35 +1601,18 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         // A profile is the whole set at once — curves, speeds and styles are
         // tuned against each other, so they travel together rather than as
         // fourteen separate knobs.
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
+        ComboRow {
+            icon: "auto_awesome_motion"
+            label: Translation.tr("Style")
             enabled: root.animationsEnabled
             opacity: root.animationsEnabled ? 1 : 0.5
-            OptionalMaterialSymbol {
-                icon: "auto_awesome_motion"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Style")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.animationProfiles
-                currentIndex: root.animationProfiles.findIndex(p => p.value === root.animationProfileValue)
-                onActivated: index => {
-                    const chosen = root.animationProfiles[index].value;
-                    if (chosen === root.animationProfileValue) return;
-                    root.animationProfileValue = chosen;
-                    root.setDecoration([`animationProfile=${chosen}`]);
-                }
+            model: root.animationProfiles
+            currentIndex: root.animationProfiles.findIndex(p => p.value === root.animationProfileValue)
+            onActivated: index => {
+                const chosen = root.animationProfiles[index].value;
+                if (chosen === root.animationProfileValue) return;
+                root.animationProfileValue = chosen;
+                root.setDecoration([`animationProfile=${chosen}`]);
             }
         }
     }
@@ -1650,91 +1642,28 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         title: Translation.tr("System look")
         Layout.fillWidth: true
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "widgets"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("App style")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                id: gtkThemeCombo
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.sysGtkThemes.map(t => ({
-                    displayName: t.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
-                    value: t
-                }))
-                currentIndex: root.sysGtkThemes.indexOf(root.sysCurrentGtk)
-                onActivated: index => root.applySystemLook("gtk", model[index].value)
-            }
+        ComboRow {
+            icon: "widgets"
+            label: Translation.tr("App style")
+            model: root.lookModel(root.sysGtkThemes)
+            currentIndex: root.sysGtkThemes.indexOf(root.sysCurrentGtk)
+            onActivated: index => root.applySystemLook("gtk", root.sysGtkThemes[index])
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "interests"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Icons")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                id: iconThemeCombo
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.sysIconThemes.map(t => ({
-                    displayName: t.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
-                    value: t
-                }))
-                currentIndex: root.sysIconThemes.indexOf(root.sysCurrentIcon)
-                onActivated: index => root.applySystemLook("icon", model[index].value)
-            }
+        ComboRow {
+            icon: "interests"
+            label: Translation.tr("Icons")
+            model: root.lookModel(root.sysIconThemes)
+            currentIndex: root.sysIconThemes.indexOf(root.sysCurrentIcon)
+            onActivated: index => root.applySystemLook("icon", root.sysIconThemes[index])
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "mouse"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Mouse cursor")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                id: cursorThemeCombo
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.sysCursorThemes.map(t => ({
-                    displayName: t.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
-                    value: t
-                }))
-                currentIndex: root.sysCursorThemes.indexOf(root.sysCurrentCursor)
-                onActivated: index => root.applySystemLook("cursor", model[index].value)
-            }
+        ComboRow {
+            icon: "mouse"
+            label: Translation.tr("Mouse cursor")
+            model: root.lookModel(root.sysCursorThemes)
+            currentIndex: root.sysCursorThemes.indexOf(root.sysCurrentCursor)
+            onActivated: index => root.applySystemLook("cursor", root.sysCursorThemes[index])
         }
     }
 
@@ -1743,40 +1672,24 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         icon: "highlight_mouse_cursor"
         title: Translation.tr("Cursor")
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "straighten"
-                Layout.alignment: Qt.AlignVCenter
+        ComboRow {
+            icon: "straighten"
+            label: Translation.tr("Cursor Size")
+            model: root.cursorSizeOptions
+            currentIndex: {
+                const options = root.cursorSizeOptions
+                const exact = options.findIndex(item => item.value === root.cursorSize)
+                if (exact !== -1) return exact
+                // The saved size may be one this theme can't draw, in which
+                // case show the entry it is actually being drawn at rather
+                // than a size that isn't among the choices.
+                let nearest = 0
+                for (let i = 1; i < options.length; i++)
+                    if (Math.abs(options[i].value - root.cursorSize) < Math.abs(options[nearest].value - root.cursorSize))
+                        nearest = i
+                return nearest
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Cursor Size")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: root.cursorSizeOptions
-                currentIndex: {
-                    const exact = model.findIndex(item => item.value === root.cursorSize)
-                    if (exact !== -1) return exact
-                    // The saved size may be one this theme can't draw, in which
-                    // case show the entry it is actually being drawn at rather
-                    // than a size that isn't among the choices.
-                    let nearest = 0
-                    for (let i = 1; i < model.length; i++)
-                        if (Math.abs(model[i].value - root.cursorSize) < Math.abs(model[nearest].value - root.cursorSize))
-                            nearest = i
-                    return nearest
-                }
-                onActivated: index => root.applyCursorSize(model[index].value)
-            }
+            onActivated: index => root.applyCursorSize(root.cursorSizeOptions[index].value)
         }
 
         // Whether a cursor can be drawn at more than one size is decided by how
@@ -1794,96 +1707,62 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
     }
 
+    // The main, monospace and reading fonts also reach apps outside the shell.
+    component FontRow: ContentSubsection {
+        id: fontRow
+        required property string key
+        property bool appFont: false
+        FontPicker {
+            value: Config.options.appearance.fonts[fontRow.key]
+            onFontSelected: family => {
+                Config.options.appearance.fonts[fontRow.key] = family;
+                if (fontRow.appFont) Config.queueAppFontApply();
+            }
+        }
+    }
+
     // ── Fonts ─────────────────────────────────────────────────────────────────
     ContentSection {
         icon: "text_format"
         title: Translation.tr("Fonts")
 
-        ContentSubsection {
+        FontRow {
+            key: "main"
+            appFont: true
             title: Translation.tr("Main font")
             tooltip: Translation.tr("Used for general UI text")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.main
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.main = family;
-                    Config.queueAppFontApply();
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "numbers"
             title: Translation.tr("Numbers font")
             tooltip: Translation.tr("Used for displaying numbers")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.numbers
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.numbers = family;
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "title"
             title: Translation.tr("Title font")
             tooltip: Translation.tr("Used for headings and titles")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.title
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.title = family;
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "monospace"
+            appFont: true
             title: Translation.tr("Monospace font")
             tooltip: Translation.tr("Used for code and terminal")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.monospace
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.monospace = family;
-                    Config.queueAppFontApply();
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "iconNerd"
             title: Translation.tr("Nerd font icons")
             tooltip: Translation.tr("Font used for Nerd Font icons")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.iconNerd
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.iconNerd = family;
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "reading"
+            appFont: true
             title: Translation.tr("Reading font")
             tooltip: Translation.tr("Used for reading large blocks of text")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.reading
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.reading = family;
-                    Config.queueAppFontApply();
-                }
-            }
         }
-
-        ContentSubsection {
+        FontRow {
+            key: "expressive"
             title: Translation.tr("Expressive font")
             tooltip: Translation.tr("Used for decorative/expressive text")
-
-            FontPicker {
-                value: Config.options.appearance.fonts.expressive
-                onFontSelected: family => {
-                    Config.options.appearance.fonts.expressive = family;
-                }
-            }
         }
     }
 
