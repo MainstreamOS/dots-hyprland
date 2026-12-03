@@ -18,6 +18,8 @@ _mac_pci()          { printf '%s\n' "$FIX_PCI"; }
 _mac_proc_cmdline() { printf '%s\n' "$FIX_PROC"; }
 _mac_t2fanrd_installed() { [[ $FIX_T2FANRD == true ]]; }
 _mac_pkg_installed() { [[ " $FIX_INSTALLED " == *" $1 "* ]]; }
+FIX_UCM_PRESENT=false
+_mac_t2_ucm_present() { $FIX_UCM_PRESENT; }
 eval "real_$(declare -f mac_has_t2_support)"
 mac_has_t2_support() { [[ $FIX_T2_SUPPORT == true ]]; }
 
@@ -284,6 +286,10 @@ FIX_INSTALLED=""; FIX_REPO="apple-t2-audio-config"
 chk t2-pkgs-offered-only "$(mac_t2_packages)" "apple-t2-audio-config"
 FIX_REPO=""
 chk t2-pkgs-none-offered "$(mac_t2_packages)" ""
+# Another package already carries the audio profile (t2bce's own build): only the fan daemon.
+FIX_REPO="t2fanrd apple-t2-audio-config"; FIX_UCM_PRESENT=true
+chk t2-pkgs-profile-elsewhere "$(mac_t2_packages)" "t2fanrd"
+FIX_UCM_PRESENT=false
 
 # 15. The live session: a T2 Mac gets its keyboard and camera drivers and its fan
 #     control started; anything else gets neither.

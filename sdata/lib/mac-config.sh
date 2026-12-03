@@ -144,6 +144,9 @@ _mac_kernel_pkgbases() {
     return 0
 }
 _mac_pkg_available() { pacman -Si "$1" >/dev/null 2>&1; }
+# The T2 audio profile under any package name, such as a t2bce build's own
+# t2bce_audio-alsa-ucm-conf, which conflicts with Mainstream's.
+_mac_t2_ucm_present() { pacman -Qqo "${MAC_UCM_DIR:-/usr/share/alsa/ucm2}/AppleT2" >/dev/null 2>&1; }
 
 # The packages that driver needs: the module source, DKMS, and headers for
 # every installed kernel, or the module is missing whenever another one boots.
@@ -208,6 +211,7 @@ mac_t2_packages() {
     mac_has_t2 || return 0
     for p in t2fanrd apple-t2-audio-config; do
         _mac_pkg_installed "$p" && continue
+        [ "$p" = apple-t2-audio-config ] && _mac_t2_ucm_present && continue
         _mac_pkg_available "$p" && out="$out $p"
     done
     [ -z "$out" ] || echo "${out# }"
