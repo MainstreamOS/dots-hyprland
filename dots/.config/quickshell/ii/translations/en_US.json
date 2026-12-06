@@ -3790,5 +3790,6 @@
   "Server domain": "Server domain",
   "Without a server domain, a fake network nearby could steal your password. You can find it in the Wi-Fi instructions from your school or workplace.": "Without a server domain, a fake network nearby could steal your password. You can find it in the Wi-Fi instructions from your school or workplace.",
   "Edit sign-in details": "Edit sign-in details",
-  "This network asks for a user name": "This network asks for a user name"
+  "This network asks for a user name": "This network asks for a user name",
+  "This network needs a few more details, like the server domain, before you sign in for the first time.": "This network needs a few more details, like the server domain, before you sign in for the first time."
 }
