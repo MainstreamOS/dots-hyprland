@@ -72,7 +72,8 @@ Singleton {
     // Kept from the last sort: the rows' own active flags are already the new ones.
     property string sortedActive: ""
     // Networks gone from the list. A view holds its rows still while one asks
-    // for a password, so these may still be on screen until no prompt is open.
+    // for a password or signs in for the first time, so these may still be on
+    // screen until that ends.
     property var retiredNetworks: []
 
     function reorderNetworks() {
@@ -96,7 +97,7 @@ Singleton {
 
     function freeRetiredNetworks() {
         const all = [...root.wifiNetworks, ...root.retiredNetworks, ...(root.frameProfile ? [root.frameProfile] : [])];
-        if (all.some(n => n.askingPassword) || root.firstJoin)
+        if (all.some(n => n.askingPassword) || root.firstSignIn || root.firstJoin)
             return;
         for (const network of root.retiredNetworks)
             network.destroy();
@@ -148,6 +149,7 @@ Singleton {
         // Steam brings its link up by itself, on the adapter, when the headset is near.
         if (accessPoint.frameProfile)
             return;
+        root.stopSignIn();
         accessPoint.askingPassword = false;
         root.firstJoinTarget = accessPoint.isSecure && !accessPoint.isSaved ? accessPoint : null;
         root.wifiConnectTarget = accessPoint;
@@ -171,8 +173,8 @@ Singleton {
         Quickshell.execDetached(["xdg-open", "https://nmcheck.gnome.org/"]) // From some StackExchange thread, seems to work
     }
 
-    function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
-        // TODO: enterprise wifi with username
+    function changePassword(network: WifiAccessPoint, password: string): void {
+        root.stopSignIn();
         if (root.firstJoinTarget !== network)
             root.firstJoinTarget = null;
         network.askingPassword = false;
@@ -202,7 +204,192 @@ Singleton {
         connectionTimeoutTimer.stop();
         connectProc.signal(15); // SIGTERM
         changePasswordProc.signal(15);
+        root.stopSignIn();
         root.wifiConnectTarget = null;
+    }
+
+    // Networks that sign in with a user name (802.1X). The script makes or
+    // updates the profile and joins; secrets go to it on stdin only.
+    readonly property string signInScript: Quickshell.shellPath("scripts/network/wifi-sign-in.sh")
+    readonly property bool signInBusy: signInProc.running
+    readonly property string signInSsid: signInProc.running ? signInProc.ssid : ""
+    // A first sign-in saves a profile that a failed try removes again, so views
+    // hold their rows while it runs, as for a prompt.
+    readonly property WifiAccessPoint firstSignIn: signInProc.target && !signInProc.target.signInSaved ? signInProc.target : null
+    // For forms with no network row to show the outcome, such as Hidden Network.
+    signal signInFinished(string ssid, string error)
+
+    // The prompt opens once the saved sign-in, if there is one, has been read.
+    // A profile is found by the network name it stores, whatever it's called.
+    function askSignIn(ap: WifiAccessPoint, moreOptions = false): void {
+        ap.signInMoreOptions = moreOptions;
+        if (signInDetailsProc.running && signInDetailsProc.next === ap)
+            return;
+        signInDetailsProc.next = ap;
+        signInDetailsProc.exec(["bash", root.signInScript, "details", root.rawSsid(ap.ssid)]);
+    }
+
+    // Scan rows keep the backslash escapes nmcli adds to a name, and the script
+    // and the saved profile have the name itself.
+    function rawSsid(ssid: string): string {
+        return ssid.replace(/\\(.)/g, "$1");
+    }
+
+    function applySignInDetails(ap, text) {
+        const v = {};
+        for (const line of text.split("\n")) {
+            const sep = line.indexOf(":");
+            if (sep > 0)
+                v[line.slice(0, sep)] = line.slice(sep + 1);
+        }
+        ap.signInSaved = v["802-11-wireless.ssid"] === root.rawSsid(ap.ssid) && /^wpa-eap/.test(v["802-11-wireless-security.key-mgmt"] ?? "");
+        ap.askingPassword = true;
+        if (!ap.signInSaved)
+            return;
+        const caFile = (v["802-1x.ca-cert"] ?? "").replace(/^file:\/\//, "");
+        ap.signInDetails = {
+            eap: (v["802-1x.eap"] ?? "").split(",")[0] || "peap",
+            phase2: v["802-1x.phase2-auth"] || "mschapv2",
+            identity: v["802-1x.identity"] ?? "",
+            anonymousIdentity: v["802-1x.anonymous-identity"] ?? "",
+            domain: v["802-1x.domain-suffix-match"] ?? "",
+            ca: caFile.length > 0 ? "file" : v["802-1x.system-ca-certs"] === "yes" ? "system" : "none",
+            caFile: caFile
+        };
+    }
+
+    // details: identity, password, eap, phase2, anonymousIdentity, domain, ca
+    // (system, file or none), caFile, mode (full, or credentials to keep the
+    // saved settings), and ssid and hidden when there is no network row.
+    function signIn(ap, details): void {
+        if (signInProc.running)
+            return;
+        // One join at a time: the one before would take the card back.
+        if (connectProc.running) {
+            connectProc.superseded = true;
+            connectProc.signal(15);
+        }
+        if (changePasswordProc.running) {
+            connectionTimeoutTimer.stop();
+            changePasswordProc.signal(15);
+        }
+        const d = Object.assign({ eap: "peap", phase2: "mschapv2", anonymousIdentity: "", domain: "", ca: "system", caFile: "", mode: "full" }, details);
+        const ssid = ap ? ap.ssid : d.ssid;
+        if (ap) {
+            ap.askingPassword = false;
+            ap.connectionError = "";
+            ap.signInDetails = d.mode === "credentials"
+                ? Object.assign({}, ap.signInDetails, { identity: d.identity })
+                : { eap: d.eap, phase2: d.phase2, identity: d.identity, anonymousIdentity: d.anonymousIdentity, domain: d.domain, ca: d.ca, caFile: d.caFile };
+            root.wifiConnectTarget = ap;
+        }
+        signInProc.target = ap;
+        signInProc.ssid = ssid;
+        signInProc.canceled = false;
+        signInProc.input = root.passwdLine("802-1x.identity", d.identity) + root.passwdLine("802-1x.password", d.password);
+        signInProc.stdinEnabled = true;
+        signInProc.exec(["bash", root.signInScript, "connect", ap ? root.rawSsid(ap.ssid) : ssid, (ap ? false : d.hidden) ? "yes" : "no", d.mode,
+            d.eap, d.phase2, d.identity, d.anonymousIdentity, d.domain, d.ca, d.caFile,
+            ap && ap.device.length > 0 && !ap.onFrameAdapter ? ap.device : ""]);
+    }
+
+    function stopSignIn(): void {
+        if (!signInProc.running)
+            return;
+        signInProc.canceled = true;
+        signInProc.signal(15);
+    }
+
+    function signInError(code, out, err, ssid) {
+        // 5: nothing saved to sign in to, which the prompt offers to set up.
+        if (code === 0 || code === 5)
+            return "";
+        if (/Failed to recognize certificate|Failed to open file/.test(err))
+            return Translation.tr("That file doesn't contain a CA certificate. Choose the file your school or workplace gave you.");
+        if (/Insufficient privileges|not authorized/i.test(err))
+            return Translation.tr("Not authorized");
+        const eap = (out.match(/^eap=(\w+)$/m) ?? [])[1];
+        if (eap === "cert")
+            return Translation.tr("Couldn't verify the network's certificate. Check the server domain and CA certificate under More options.");
+        if (eap === "credentials")
+            return Translation.tr("Wrong user name or password. Check both and try again.");
+        if (/could not be found|No suitable device|no access point/i.test(err))
+            return Translation.tr("Network not found");
+        if (/Timeout expired|took too long/i.test(err))
+            return Translation.tr("Connection timed out");
+        // Without wpa_supplicant's lines in the journal, a wrong password and a refused certificate look alike.
+        if (/Secrets were required/.test(err))
+            return Translation.tr("Couldn't sign in. Make sure your user name and password are right, then open More options to check the certificate settings.");
+        if (/802\.1X supplicant failed|configuration failed/i.test(err))
+            return Translation.tr("This network didn't accept that sign-in method. Try a different one under More options.");
+        const reason = (err.match(/^Error: (?:Connection activation failed: )?(.*)$/m) ?? [])[1] ?? "";
+        const message = Translation.tr("Couldn't sign in to %1.").arg(ssid);
+        return reason.length > 0 ? message + " (" + reason.trim() + ")" : message;
+    }
+
+    Process {
+        id: signInProc
+        property WifiAccessPoint target: null
+        property string ssid: ""
+        property bool canceled: false
+        property string input: ""
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        stdout: StdioCollector {
+            id: signInOut
+        }
+        stderr: StdioCollector {
+            id: signInErr
+        }
+        onRunningChanged: {
+            if (!running)
+                return;
+            write(input);
+            input = "";
+            stdinEnabled = false;
+        }
+        onExited: (exitCode, exitStatus) => {
+            const target = signInProc.target;
+            const error = signInProc.canceled ? "" : root.signInError(exitCode, signInOut.text, signInErr.text, signInProc.ssid);
+            signInProc.target = null;
+            if (target && (exitCode === 0 || exitCode === 5))
+                target.signInSaved = exitCode === 0;
+            // The form comes back with the reason, for another try.
+            if (target && (error.length > 0 || exitCode === 5)) {
+                target.connectionError = error;
+                target.askingPassword = true;
+            }
+            if (target && root.wifiConnectTarget === target)
+                root.wifiConnectTarget = null;
+            getNetworks.rescan = "no";
+            getNetworks.running = true;
+            if (!signInProc.canceled)
+                root.signInFinished(signInProc.ssid, error);
+        }
+    }
+
+    Process {
+        id: signInDetailsProc
+        // The network asked about last, and the one this run reads. A newer
+        // read starts once the one it replaces has ended, whose reply is dropped.
+        property WifiAccessPoint next: null
+        property WifiAccessPoint target: null
+        environment: ({
+            LANG: "C",
+            LC_ALL: "C"
+        })
+        stdout: StdioCollector {
+            id: signInDetailsOut
+        }
+        onStarted: signInDetailsProc.target = signInDetailsProc.next
+        onExited: {
+            const target = signInDetailsProc.target;
+            signInDetailsProc.target = null;
+            if (target && target === signInDetailsProc.next)
+                root.applySignInDetails(target, signInDetailsOut.text);
+        }
     }
 
     Process {
@@ -226,7 +413,10 @@ Singleton {
             onRead: line => {
                 // print("err:", line)
                 if (line.includes("Secrets were required") && root.wifiConnectTarget && !connectProc.superseded) {
-                    root.wifiConnectTarget.askingPassword = true
+                    if (root.wifiConnectTarget.isEnterprise)
+                        root.askSignIn(root.wifiConnectTarget);
+                    else
+                        root.wifiConnectTarget.askingPassword = true
                 }
             }
         }
@@ -236,7 +426,10 @@ Singleton {
             if (superseded)
                 return;
             const target = root.wifiConnectTarget;
-            if (target && exitCode !== 0 && !target.askingPassword)
+            // nmcli can't make a profile for a network that signs in with a user name, so the sign-in form does.
+            if (target && exitCode !== 0 && !target.askingPassword && target.isEnterprise && !target.isSaved)
+                root.askSignIn(target);
+            else if (target && exitCode !== 0 && !target.askingPassword)
                 target.askingPassword = target.isSecure && !target.isSaved;
             root.wifiConnectTarget = null
         }

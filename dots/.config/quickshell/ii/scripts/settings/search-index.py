@@ -23,7 +23,7 @@ CLEANUP_LABEL = re.compile(rf"\bname:\s*{TRANSLATION_CALL}")
 CLEANUP_ROWS = re.compile(r"^    readonly property var cleanupRows: \[(.*?)^    \]", re.MULTILINE | re.DOTALL)
 SECTION_TYPES = {"ContentSection", "ContentSubsection"}
 DESCRIPTION_FIELDS = {"tooltipText", "tooltip", "description"}
-NON_NAVIGABLE_TYPES = {"Window", "ApplicationWindow", "QtObject", "ContextMenuItem", "MenuItem"}
+NON_NAVIGABLE_TYPES = {"Window", "ApplicationWindow", "QtObject", "ContextMenuItem", "MenuItem", "WifiSignInForm"}
 TEXT_TYPES = {"StyledText", "Text", "Label", "Caption", "NoticeBox", "SubtleNoticeBox"}
 ROW_TYPES = {"ConfigRow", "RippleButton"}
 CUSTOM_ROW_LABELS = {
@@ -45,6 +45,7 @@ SEARCH_TERMS = {
     ("DisplayConfig", "App font size"): ["application text size"],
     ("DisplayConfig", "UI text size"): ["desktop font size"],
     ("StorageConfig", "EFI Boot Partition"): ["boot partition", "kernel updates", "snapshots"],
+    ("WifiConfig", "Available Networks"): ["eduroam", "enterprise", "802.1X", "WPA2 Enterprise", "WPA3 Enterprise"],
     ("DefaultAppsSection", "Web Browser"): ["default browser"],
     ("KernelSection", "Kernel"): ["kernel", "linux-mainstream", "Mainstream kernel", "Mainstream Performance", "performance kernel", "Arch kernel",
                                   "install kernel", "remove kernel", "boot menu", "next restart", "boot next"],

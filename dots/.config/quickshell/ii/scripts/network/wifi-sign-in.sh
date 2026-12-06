@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Joins a Wi-Fi network that signs in with a user name (WPA-Enterprise, 802.1X).
+#   wifi-sign-in.sh details SSID
+#     The saved profile's 802.1X settings as nmcli prints them, secrets left out.
+#   wifi-sign-in.sh connect SSID HIDDEN MODE EAP PHASE2 IDENTITY ANON DOMAIN CA CA_FILE IFNAME
+#     HIDDEN is yes or no, MODE full or credentials (user name and password only,
+#     for a network with a sign-in saved), CA system, file or none. The secrets come
+#     on stdin as nmcli passwd-file lines and reach nmcli through fd 3, so they're
+#     never on a command line or in a file.
+#     Exits 0 signed in, 3 profile refused (nmcli's reason on stderr), 4 sign-in
+#     failed (eap=cert or eap=credentials on stdout when the journal says why), 5 no
+#     sign-in saved for credentials alone, 143 canceled. The password that signs
+#     in is saved. A saved sign-in that fails is put back as it was, with no
+#     password saved.
+set -u
+
+action=${1:-}
+ssid=${2:-}
+
+# Profiles are matched by the network name they store, not their own name,
+# and one already set up for 802.1X wins.
+find_profile() {
+    local uuid type stored first=""
+    while IFS=: read -r uuid type; do
+        [ "$type" = 802-11-wireless ] || continue
+        stored=$(nmcli -e no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)
+        [ "$stored" = "$ssid" ] || continue
+        case $(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+            wpa-eap*) echo "$uuid"; return ;;
+        esac
+        [ -n "$first" ] || first=$uuid
+    done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
+    [ -n "$first" ] && echo "$first"
+}
+
+if [ "$action" = details ]; then
+    uuid=$(find_profile)
+    [ -n "$uuid" ] || exit 1
+    exec nmcli -e no -t -f 802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-1x connection show uuid "$uuid"
+fi
+[ "$action" = connect ] || exit 2
+
+hidden=$3 mode=$4 eap=$5 phase2=$6 identity=$7 anon=$8 domain=$9 ca=${10} ca_file=${11} ifname=${12:-}
+exec 3<&0 0</dev/null
+
+uuid=$(find_profile)
+created=0
+modified=0
+pid=""
+
+# nmcli reads a private key as "path [password]", split at spaces a backslash doesn't escape.
+escape_key() {
+    local s=${1//\\/\\\\}
+    s=${s//$'\t'/\\$'\t'}
+    printf '%s' "${s// /\\ }"
+}
+
+# A saved sign-in keeps its method. Without one, credentials alone can't sign in
+# safely: the server domain or a certificate has to come from the full form.
+if [ "$mode" = credentials ]; then
+    saved_eap=""
+    [ -n "$uuid" ] && saved_eap=$(nmcli -g 802-1x.eap connection show uuid "$uuid" 2>/dev/null)
+    [ -n "$saved_eap" ] || exit 5
+fi
+
+settings=(802-1x.identity "$identity")
+if [ "$mode" = full ]; then
+    settings+=(wifi-sec.key-mgmt wpa-eap 802-1x.eap "$eap" 802-1x.phase2-auth "$phase2" 802-1x.anonymous-identity "$anon"
+        802-1x.domain-suffix-match "$domain" 802-1x.phase2-autheap "" 802-1x.private-key "" 802-1x.client-cert "")
+    case $ca in
+        system) settings+=(802-1x.system-ca-certs yes 802-1x.ca-cert "") ;;
+        file) settings+=(802-1x.system-ca-certs no 802-1x.ca-cert "$ca_file") ;;
+        *) settings+=(802-1x.system-ca-certs no 802-1x.ca-cert "") ;;
+    esac
+    # A home-style profile saved for this name turns into a sign-in one.
+    [ -n "$uuid" ] && settings+=(wifi-sec.psk "")
+fi
+[ -n "$uuid" ] && [ "$hidden" = yes ] && settings+=(802-11-wireless.hidden yes)
+# With no saved password NetworkManager asks nmcli for the new one and saves
+# it, and one try fails a wrong password in about 30 s instead of 90.
+settings+=(802-1x.password-flags 0 connection.auth-retries 1)
+
+# What this try changes on a saved sign-in, to put back if it fails. The
+# password isn't: NetworkManager saves the one just tried as soon as it has it.
+restore=()
+retries=-1
+if [ -n "$uuid" ]; then
+    retries=$(nmcli -g connection.auth-retries connection show uuid "$uuid" 2>/dev/null)
+    retries=${retries:--1}
+    case $(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+        wpa-eap*)
+            for ((i = 0; i < ${#settings[@]}; i += 2)); do
+                key=${settings[i]}
+                case $key in wifi-sec.psk | connection.auth-retries) continue ;; esac
+                # nmcli reads settings by their full names only.
+                value=$(nmcli -e no -g "${key/#wifi-sec./802-11-wireless-security.}" connection show uuid "$uuid" 2>/dev/null) || continue
+                case $key in
+                    802-1x.private-key | 802-1x.client-cert | 802-1x.ca-cert)
+                        # A file or a smart card can be named again; a key stored in the profile can't.
+                        case $value in "" | /* | file://* | pkcs11:*) ;; *) continue ;; esac
+                        [ "$key" = 802-1x.private-key ] && value=$(escape_key "$value") ;;
+                esac
+                restore+=("$key" "$value")
+            done ;;
+    esac
+fi
+
+# An empty password in a modify keeps the saved one, which would be sent instead
+# of the one on fd 3. Marking it not saved (2) drops it.
+forget_secret() {
+    nmcli connection modify uuid "$uuid" 802-1x.password-flags 2 >/dev/null 2>&1
+}
+
+finish() {
+    if [ "$created" = 1 ]; then
+        nmcli connection delete uuid "$uuid" >/dev/null 2>&1
+    elif [ "$modified" = 1 ]; then
+        forget_secret
+        nmcli connection modify uuid "$uuid" 802-1x.password-flags 0 "${restore[@]}" connection.auth-retries "$retries" >/dev/null 2>&1
+    fi
+}
+# The form copies each picked certificate to its own file, named after the
+# network. Once a sign-in works, copies that no saved profile names are removed.
+remove_old_copies() {
+    local f used
+    used=$(nmcli -t -f UUID connection show 2>/dev/null | while IFS= read -r u; do
+        nmcli -e no -g 802-1x.ca-cert connection show uuid "$u" 2>/dev/null
+    done)
+    for f in "${XDG_DATA_HOME:-$HOME/.local/share}/mainstream/wifi-certificates/${ssid//[^A-Za-z0-9._-]/_}"-*; do
+        [ -f "$f" ] || continue
+        case $used in *"$f"*) continue ;; esac
+        rm -f -- "$f"
+    done
+}
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; finish; exit 143' TERM
+
+if [ -z "$uuid" ]; then
+    uuid=$(cat /proc/sys/kernel/random/uuid)
+    # Set first: a cancel that lands during the add still removes it.
+    created=1
+    # Off until signed in, so NetworkManager doesn't try it before nmcli can answer.
+    nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$uuid" \
+        connection.autoconnect no 802-11-wireless.hidden "$hidden" "${settings[@]}" >/dev/null \
+        || { created=0; exit 3; }
+else
+    # Set first, as with created: a cancel during the modify still puts it back.
+    modified=1
+    nmcli connection modify uuid "$uuid" "${settings[@]}" >/dev/null || { modified=0; exit 3; }
+    forget_secret && nmcli connection modify uuid "$uuid" 802-1x.password-flags 0 >/dev/null 2>&1 || { finish; exit 3; }
+fi
+
+up=(-w 60 connection up uuid "$uuid")
+[ -n "$ifname" ] && up+=(ifname "$ifname")
+start=$(date +%s)
+# In the background, so a cancel is handled while nmcli waits.
+nmcli "${up[@]}" passwd-file /dev/fd/3 &
+pid=$!
+wait "$pid"
+code=$?
+pid=""
+exec 3<&-
+
+if [ "$code" -eq 0 ]; then
+    after=(connection.auth-retries "$retries")
+    [ "$created" = 1 ] && after+=(connection.autoconnect yes)
+    nmcli connection modify uuid "$uuid" "${after[@]}" >/dev/null 2>&1
+    [ "$mode" = full ] && remove_old_copies
+    exit 0
+fi
+
+# nmcli says "Secrets were required" for a wrong password and a refused
+# certificate alike; wpa_supplicant's own lines tell them apart.
+case $(journalctl -b -q -o cat --no-pager --since "@$start" _COMM=wpa_supplicant 2>/dev/null) in
+    *CTRL-EVENT-EAP-TLS-CERT-ERROR*) echo eap=cert ;;
+    *CTRL-EVENT-EAP-FAILURE*) echo eap=credentials ;;
+esac
+finish
+exit 4

@@ -12,6 +12,7 @@ Rectangle {
     property bool isConnecting: !!root.wifiNetwork && Network.wifiConnectTarget === root.wifiNetwork && !root.wifiNetwork.active
     property bool isActive: wifiNetwork?.active ?? false
     property bool isAskingPassword: wifiNetwork?.askingPassword ?? false
+    readonly property bool isEnterprise: wifiNetwork?.isEnterprise ?? false
     // Steam's link to the Steam Frame: only Steam joins it, and it cannot be shared.
     readonly property bool isFrameProfile: wifiNetwork?.frameProfile ?? false
     // Leaving the page counts as Cancel: a prompt left open would hold the
@@ -25,6 +26,7 @@ Rectangle {
     // Parse security type for display
     property string securityType: {
         const sec = (wifiNetwork?.security ?? "").toUpperCase();
+        if (root.isEnterprise) return Translation.tr("Work or school");
         if (sec.includes("WPA3")) return "WPA3";
         if (sec.includes("WPA2")) return "WPA2";
         if (sec.includes("WPA")) return "WPA";
@@ -250,9 +252,9 @@ Rectangle {
                         color: Appearance.colors.colSubtext
                     }
                     
-                    // Error message
+                    // Error message. The sign-in form shows its own, wrapped.
                     StyledText {
-                        visible: root.wifiNetwork?.connectionError?.length > 0
+                        visible: root.wifiNetwork?.connectionError?.length > 0 && !signInLoader.active
                         text: root.wifiNetwork?.connectionError ?? ""
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colError
@@ -407,9 +409,20 @@ Rectangle {
             }
         }
 
+        Loader {
+            id: signInLoader
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            active: root.isAskingPassword && root.isEnterprise
+            visible: active
+            sourceComponent: WifiSignInForm {
+                network: root.wifiNetwork
+            }
+        }
+
         // Password entry section
         ColumnLayout {
-            visible: root.isAskingPassword
+            visible: root.isAskingPassword && !root.isEnterprise
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 10

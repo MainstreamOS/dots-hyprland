@@ -1,4 +1,5 @@
 ConnectivityWifiItem 1.0 ConnectivityWifiItem.qml
 ConnectivityBluetoothItem 1.0 ConnectivityBluetoothItem.qml
 WifiShareDialog 1.0 WifiShareDialog.qml
+WifiSignInForm 1.0 WifiSignInForm.qml
 CircleIconButton 1.0 CircleIconButton.qml
