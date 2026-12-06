@@ -54,7 +54,9 @@ Scope {
                     }
                 }
                 property bool superShow: false
-                property bool mustShow: hoverRegion.containsMouse || hoverGrace.running || superShow
+                // Counted by StyledPopup while one of this bar's popups is open.
+                property int popupHolds: 0
+                property bool mustShow: hoverRegion.containsMouse || hoverGrace.running || superShow || popupHolds > 0
                 // Opening a sidebar from the bar starts a focus grab, and Hyprland
                 // answers a grab by sending the pointer out and straight back in.
                 // A leave counts only once it has held this long, so that round

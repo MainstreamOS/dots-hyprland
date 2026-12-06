@@ -27,6 +27,19 @@ LazyLoader {
 
     active: forceShow || (showOnHover && hoverTarget && hoverTarget.containsMouse)
 
+    // An auto-hiding bar stays out while one of its popups is up, so the popup
+    // never hangs below a bar that slid away.
+    property QtObject heldBar: null
+    function holdBar(hold: bool): void {
+        const bar = hold ? (root.QsWindow?.window ?? null) : null;
+        if (bar === heldBar) return;
+        if (heldBar) heldBar.popupHolds--;
+        heldBar = bar?.popupHolds === undefined ? null : bar;
+        if (heldBar) heldBar.popupHolds++;
+    }
+    onActiveChanged: holdBar(active)
+    Component.onDestruction: holdBar(false)
+
     component: PanelWindow {
         id: popupWindow
         property real uiScale: root.uiScale

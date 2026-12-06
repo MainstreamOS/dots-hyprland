@@ -57,7 +57,9 @@ Scope {
                     }
                 }
                 property bool superShow: false
-                property bool mustShow: hoverRegion.containsMouse || superShow
+                // Counted by StyledPopup while one of this bar's popups is open.
+                property int popupHolds: 0
+                property bool mustShow: hoverRegion.containsMouse || superShow || popupHolds > 0
                 // Hidden, the surfaces ride off the window with the strip, so a
                 // surfaces-only mask would go empty and the pointer could never
                 // reach the sliver that brings the bar back.
