@@ -30,6 +30,7 @@ ContentPage {
     property string countryRegdb: ""
     property var countryNames: ({})
     property string hiddenError: ""
+    property string hiddenSignInSsid: ""
 
     readonly property bool countryCanChange: root.countryReady && root.countryInstalled && !root.countryApplying
     // Countries regulatory.db has no rules for are listed but dimmed.
@@ -233,6 +234,18 @@ ContentPage {
         }
     }
 
+    Connections {
+        target: Network
+        function onSignInFinished(ssid, error) {
+            if (ssid !== root.hiddenSignInSsid)
+                return;
+            root.hiddenSignInSsid = "";
+            root.hiddenError = error;
+            if (error.length === 0 && hiddenSsidField.text === ssid)
+                hiddenSsidField.text = "";
+        }
+    }
+
     ContentSection {
         icon: "wifi"
         title: "Wi-Fi"
@@ -398,8 +411,29 @@ ContentPage {
                 placeholderText: Translation.tr("Network name (SSID)")
             }
 
+            ConfigSwitch {
+                id: hiddenSignInSwitch
+                text: Translation.tr("This network asks for a user name")
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: hiddenSignInSwitch.checked
+                visible: active
+                sourceComponent: WifiSignInForm {
+                    ssid: hiddenSsidField.text
+                    hidden: true
+                    showCancel: false
+                    onSubmitted: ssid => {
+                        root.hiddenError = "";
+                        root.hiddenSignInSsid = ssid;
+                    }
+                }
+            }
+
             MaterialTextField {
                 id: hiddenPasswordField
+                visible: !hiddenSignInSwitch.checked
                 Layout.fillWidth: true
                 placeholderText: Translation.tr("Password (optional)")
                 echoMode: TextInput.Password
@@ -407,6 +441,7 @@ ContentPage {
             }
 
             RippleButton {
+                visible: !hiddenSignInSwitch.checked
                 Layout.alignment: Qt.AlignRight
                 implicitWidth: 140
                 implicitHeight: 40

@@ -30,6 +30,8 @@ ColumnLayout {
     readonly property bool canSignIn: root.ssid.length > 0 && userField.text.trim().length > 0 && passwordField.text.length > 0
         && !root.needsDomain && (root.ca !== "file" || root.caFile.length > 0) && !Network.signInBusy
 
+    signal submitted(string ssid)
+
     spacing: 10
 
     // Fills in what the saved profile or the last try used. The fields keep
@@ -67,6 +69,7 @@ ColumnLayout {
             ca: root.ca,
             caFile: root.caFile
         });
+        root.submitted(root.ssid);
         passwordField.text = "";
     }
 
@@ -280,15 +283,19 @@ ColumnLayout {
             Layout.fillWidth: true
         }
 
+        // A form with no Cancel of its own still gets one while it signs in.
         RippleButton {
-            visible: root.showCancel
+            visible: root.showCancel || root.busy
             implicitWidth: 80
             implicitHeight: 32
             buttonRadius: Appearance.rounding.full
             colBackground: Appearance.colors.colLayer3
             colBackgroundHover: Appearance.colors.colLayer3Hover
             onClicked: {
-                root.removeUnusedPicks(true);
+                if (root.busy)
+                    Network.stopSignIn();
+                else
+                    root.removeUnusedPicks(true);
                 if (root.network) {
                     root.network.askingPassword = false;
                     root.network.connectionError = "";
