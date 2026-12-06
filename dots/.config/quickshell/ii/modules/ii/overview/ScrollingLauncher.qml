@@ -123,6 +123,8 @@ Item {
     }
 
     function begin(resetQuery = true) {
+        // Queued first, so the field gets focus even if a later step throws.
+        Qt.callLater(() => search.focusSearchInput());
         settleTimer.stop();
         activationStart.stop();
         activationPending = false;
@@ -150,14 +152,14 @@ Item {
         viewState.monocleOrder = order;
         cancelDrag();
         const active = HyprlandData.clientForToplevel(ToplevelManager.activeToplevel);
-        if (active && !pannedByWorkspace[active.workspace.id]) selectWindow(active.workspace.id, active.address);
+        // A window on a special workspace has no workspace id and no card here.
+        if (active?.workspace?.id > 0 && !pannedByWorkspace[active.workspace.id]) selectWindow(active.workspace.id, active.address);
         search.setSearchingText(resetQuery ? "" : LauncherSearch.query);
         drawer.closeContextMenu();
         drawer.folderPopupVisible = false;
         drawer.resetScroll();
         recentApps.closeContextMenu();
         recentApps.resetScroll();
-        Qt.callLater(() => search.focusSearchInput());
     }
     function setSearchingText(text) { search.setSearchingText(text); }
     function focusSearchInput() { search.focusSearchInput(); }

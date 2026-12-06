@@ -439,7 +439,10 @@ Scope {
 
         function setSearchingText(text) {
             if (panelWindow.useScrollingLauncher) {
-                if (scrollingLauncher.item) scrollingLauncher.item.setSearchingText(text);
+                if (scrollingLauncher.item) {
+                    scrollingLauncher.item.setSearchingText(text);
+                    Qt.callLater(scrollingLauncher.item.focusSearchInput);
+                }
                 else LauncherSearch.query = text;
                 return;
             }
