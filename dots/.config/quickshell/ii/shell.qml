@@ -86,6 +86,8 @@ ShellRoot {
         // Only the shell draws the launcher, see _judgeLauncherEnabled.
         Appearance._judgeLauncherEnabled = true
         WallpaperPlacement._panelBlurEnabled = true
+        // Only the shell tells Hyprland about the Transparency switch, see _mirrorEnabled.
+        Transparency._mirrorEnabled = true
     }
 
 

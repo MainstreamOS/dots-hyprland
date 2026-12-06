@@ -25,6 +25,9 @@
 --     Settable from Lua via hl.config({ plugin = { hyprbars = { ... } } }).
 
 local HOME = os.getenv("HOME") or ""
+local Transparency = require("hyprland.transparency")
+-- Here rather than in rules.lua, which dontLoadDefaultRules skips, so the switch always reaches windows.
+Transparency.registerRule()
 
 -- Runtime detection that hyprbars is loaded.
 --
@@ -193,6 +196,8 @@ local function titleBarColor(mode)
     local on = tonumber(readCustomValue(titleBarSlot("titlebars.opacity", mode)) or "")
         or TITLE_BAR_DEFAULTS[mode].opacity
     if on < 0 then on = 0 elseif on > 1 then on = 1 end
+    -- The Transparency switch, off, makes the bar solid; the saved opacity waits for it.
+    if not Transparency.enabled() then on = 1 end
     return string.format("rgba(%s%02x)", hex, math.floor(on * 255 + 0.5))
 end
 
