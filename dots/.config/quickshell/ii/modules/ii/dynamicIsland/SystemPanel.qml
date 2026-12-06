@@ -528,10 +528,38 @@ ColumnLayout {
                     readonly property bool isConnecting: Network.wifiConnectTarget === modelData && !isCurrent
                     readonly property int totalCount: shownNetworks.networks.length
                     readonly property bool askingPassword: modelData?.askingPassword ?? false
+                    readonly property bool isEnterprise: modelData?.isEnterprise ?? false
+                    // A new network needs its server domain or a certificate, which Settings asks for.
+                    readonly property bool needsSetup: isEnterprise && !(modelData?.signInSaved ?? false)
+                    readonly property bool canSignIn: userField.text.trim().length > 0 && pwdField.text.length > 0 && !Network.signInBusy
                     onAskingPasswordChanged: {
                         if (askingPassword) wifiListView.promptItem = wifiItem;
                         else if (wifiListView.promptItem === wifiItem) wifiListView.promptItem = null;
                         Qt.callLater(wifiListView.centerPrompt);
+                        prefillUser();
+                    }
+                    // A saved network keeps its method and certificate settings; More options
+                    // opens the full form in Settings.
+                    function signIn(): void {
+                        if (!canSignIn) return;
+                        Network.signIn(modelData, {
+                            identity: userField.text.trim(),
+                            password: pwdField.text,
+                            mode: "credentials"
+                        });
+                        pwdField.text = "";
+                    }
+                    function openSignInForm(): void {
+                        const ssid = modelData.ssid;
+                        root.wifiDrawerOpen = false;
+                        Session.openSettings("WifiConfig.qml", "wifiSignIn:" + ssid);
+                    }
+                    function prefillUser(): void {
+                        if (userField.text.length === 0) userField.text = modelData?.signInDetails?.identity ?? "";
+                    }
+                    Connections {
+                        target: wifiItem.modelData
+                        function onSignInDetailsChanged() { wifiItem.prefillUser(); }
                     }
                     onHeightChanged: if (askingPassword) Qt.callLater(wifiListView.centerPrompt)
 
@@ -648,42 +676,103 @@ ColumnLayout {
                             visible: wifiItem.askingPassword
                             spacing: 6 * Appearance.sizes.islandScale
 
+                            // One line, so the prompt fits the drawer; a longer reason shows on hover.
                             StyledText {
+                                id: wifiErrorText
                                 visible: (wifiItem.modelData?.connectionError ?? "").length > 0
                                 text: wifiItem.modelData?.connectionError ?? ""
+                                elide: Text.ElideRight
                                 font.pixelSize: 10 * Appearance.sizes.islandScale
                                 color: Appearance.islandContent.colErrorMark
                                 Layout.fillWidth: true
-                            }
 
-                            ToolbarTextField {
-                                id: pwdField
-                                Layout.fillWidth: true
-                                Layout.fillHeight: false
-                                implicitHeight: 30 * Appearance.sizes.islandScale
-                                padding: 8 * Appearance.sizes.islandScale
-                                colBackground: Appearance.colors.colLayer1
-                                radius: Appearance.rounding.small * Appearance.sizes.islandScale
-                                placeholderText: Translation.tr("Password")
-                                echoMode: TextInput.Password
-                                inputMethodHints: Qt.ImhSensitiveData
-                                onActiveFocusChanged: root.wifiDrawerPasswordFocused = activeFocus
-                                onAccepted: {
-                                    Network.changePassword(wifiItem.modelData, pwdField.text);
+                                HoverHandler {
+                                    id: wifiErrorHover
                                 }
 
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: pwdField.radius
-                                    color: "transparent"
-                                    border.width: 1
-                                    border.color: pwdField.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                                StyledToolTip {
+                                    text: wifiErrorText.text
+                                    extraVisibleCondition: wifiErrorHover.hovered && wifiErrorText.truncated
+                                }
+                            }
+
+                            StyledText {
+                                visible: wifiItem.needsSetup
+                                text: Translation.tr("This network needs a few more details, like the server domain, before you sign in for the first time.")
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 10 * Appearance.sizes.islandScale
+                                color: Appearance.islandContent.colSubtext
+                                Layout.fillWidth: true
+                            }
+
+                            // Side by side, so a sign-in fits the drawer as a password does.
+                            RowLayout {
+                                visible: !wifiItem.needsSetup
+                                Layout.fillWidth: true
+                                spacing: 6 * Appearance.sizes.islandScale
+
+                                ToolbarTextField {
+                                    id: userField
+                                    visible: wifiItem.isEnterprise
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: false
+                                    implicitHeight: 30 * Appearance.sizes.islandScale
+                                    padding: 8 * Appearance.sizes.islandScale
+                                    colBackground: Appearance.colors.colLayer1
+                                    radius: Appearance.rounding.small * Appearance.sizes.islandScale
+                                    placeholderText: Translation.tr("User name")
+                                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                                    onActiveFocusChanged: root.wifiDrawerPasswordFocused = userField.activeFocus || pwdField.activeFocus
+                                    onAccepted: pwdField.forceActiveFocus()
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: userField.radius
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: userField.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                                    }
+                                }
+
+                                ToolbarTextField {
+                                    id: pwdField
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: false
+                                    implicitHeight: 30 * Appearance.sizes.islandScale
+                                    padding: 8 * Appearance.sizes.islandScale
+                                    colBackground: Appearance.colors.colLayer1
+                                    radius: Appearance.rounding.small * Appearance.sizes.islandScale
+                                    placeholderText: Translation.tr("Password")
+                                    echoMode: TextInput.Password
+                                    inputMethodHints: Qt.ImhSensitiveData
+                                    onActiveFocusChanged: root.wifiDrawerPasswordFocused = userField.activeFocus || pwdField.activeFocus
+                                    onAccepted: {
+                                        if (wifiItem.isEnterprise)
+                                            wifiItem.signIn();
+                                        else
+                                            Network.changePassword(wifiItem.modelData, pwdField.text);
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: pwdField.radius
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: pwdField.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                                    }
                                 }
                             }
 
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6 * Appearance.sizes.islandScale
+
+                                DialogButton {
+                                    visible: wifiItem.isEnterprise && !wifiItem.needsSetup
+                                    buttonText: Translation.tr("More options")
+                                    implicitHeight: 24 * Appearance.sizes.islandScale
+                                    onClicked: wifiItem.openSignInForm()
+                                }
 
                                 Item { Layout.fillWidth: true }
 
@@ -698,14 +787,20 @@ ColumnLayout {
                                 }
 
                                 DialogButton {
-                                    buttonText: Translation.tr("Connect")
+                                    buttonText: wifiItem.needsSetup ? Translation.tr("Set up") : wifiItem.isEnterprise ? Translation.tr("Sign in") : Translation.tr("Connect")
+                                    enabled: !wifiItem.isEnterprise || wifiItem.needsSetup || wifiItem.canSignIn
                                     implicitHeight: 24 * Appearance.sizes.islandScale
                                     colBackground: Appearance.colors.colPrimary
                                     colBackgroundHover: Appearance.colors.colPrimaryHover
                                     colText: Appearance.colors.colOnPrimary
                                     colEnabled: Appearance.colors.colOnPrimary
                                     onClicked: {
-                                        Network.changePassword(wifiItem.modelData, pwdField.text);
+                                        if (wifiItem.needsSetup)
+                                            wifiItem.openSignInForm();
+                                        else if (wifiItem.isEnterprise)
+                                            wifiItem.signIn();
+                                        else
+                                            Network.changePassword(wifiItem.modelData, pwdField.text);
                                     }
                                 }
                             }
