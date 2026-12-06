@@ -292,6 +292,13 @@ Rectangle {
                 onClicked: Network.cancelConnection()
             }
 
+            CircleIconButton {
+                visible: root.isEnterprise && (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword
+                icon: "manage_accounts"
+                tip: Translation.tr("Edit sign-in details")
+                onClicked: Network.askSignIn(root.wifiNetwork)
+            }
+
             // Delete button (for saved networks, not active/connecting)
             CircleIconButton {
                 id: deleteButton
@@ -382,6 +389,16 @@ Rectangle {
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: 4
                 spacing: 12
+
+                CircleIconButton {
+                    visible: root.isEnterprise
+                    icon: "manage_accounts"
+                    tip: Translation.tr("Edit sign-in details")
+                    onClicked: {
+                        root.expanded = false;
+                        Network.askSignIn(root.wifiNetwork);
+                    }
+                }
 
                 CircleIconButton {
                     icon: "link_off"
