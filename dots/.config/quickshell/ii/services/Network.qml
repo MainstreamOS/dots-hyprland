@@ -171,27 +171,20 @@ Singleton {
         network.askingPassword = false;
         network.connectionError = ""; // Clear previous errors
         root.wifiConnectTarget = network;
-        // Try to update saved password first, then connect
-        // This handles both: 1) saved networks with changed passwords, 2) new networks
-        changePasswordProc.exec({
-            "environment": {
-                "PASSWORD": password,
-                "SSID": network.ssid
-            },
-            // First try to modify existing profile, if that fails (no profile exists), 
-            // create new connection with password
-            "command": ["bash", "-c", `
-                if nmcli connection show "$SSID" &>/dev/null; then
-                    # Profile exists - update password and reconnect
-                    nmcli connection modify "$SSID" wifi-sec.psk "$PASSWORD" && \
-                    nmcli connection up "$SSID"
-                else
-                    # No profile - create new connection
-                    nmcli dev wifi connect "$SSID" password "$PASSWORD"
-                fi
-            `]
-        })
+        // The password goes to the script on stdin, never on a command line.
+        changePasswordProc.input = root.passwdLine("802-11-wireless-security.psk", password);
+        changePasswordProc.stdinEnabled = true;
+        changePasswordProc.exec(["bash", root.passwordScript, network.ssid]);
         connectionTimeoutTimer.restart(); // Start timeout
+    }
+
+    // Home networks (WPA2 or WPA3 Personal) with a typed password.
+    readonly property string passwordScript: Quickshell.shellPath("scripts/network/wifi-password.sh")
+
+    // nmcli's passwd-file unescapes backslashes and trims spaces, so those and
+    // control characters go as three-digit octal escapes, exactly as typed.
+    function passwdLine(key, value) {
+        return key + ":" + String(value).replace(/[\x00-\x20\\\x7f]/g, c => "\\" + c.charCodeAt(0).toString(8).padStart(3, "0")) + "\n";
     }
 
     function cancelConnection(): void {
@@ -272,6 +265,14 @@ Singleton {
             LANG: "C",
             LC_ALL: "C"
         })
+        property string input: ""
+        onRunningChanged: {
+            if (!running)
+                return;
+            write(input);
+            input = "";
+            stdinEnabled = false;
+        }
         stderr: SplitParser {
             onRead: line => {
                 // Capture common error messages

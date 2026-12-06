@@ -206,10 +206,18 @@ ContentPage {
     Process {
         id: hiddenConnectProc
         property string ssid: ""
+        property string input: ""
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
+        onRunningChanged: {
+            if (!running || !stdinEnabled)
+                return;
+            write(input);
+            input = "";
+            stdinEnabled = false;
+        }
         stderr: StdioCollector {
             id: hiddenConnectErr
         }
@@ -408,12 +416,15 @@ ContentPage {
                 colBackgroundHover: Appearance.colors.colPrimaryHover
 
                 onClicked: {
-                    const args = ["nmcli", "dev", "wifi", "connect", hiddenSsidField.text, "hidden", "yes"];
-                    if (hiddenPasswordField.text.length > 0)
-                        args.push("password", hiddenPasswordField.text);
+                    const password = hiddenPasswordField.text;
                     root.hiddenError = "";
                     hiddenConnectProc.ssid = hiddenSsidField.text;
-                    hiddenConnectProc.command = args;
+                    // A password goes to the script on stdin, never on a command line.
+                    hiddenConnectProc.input = password.length > 0 ? Network.passwdLine("802-11-wireless-security.psk", password) : "";
+                    hiddenConnectProc.stdinEnabled = password.length > 0;
+                    hiddenConnectProc.command = password.length > 0
+                        ? ["bash", Network.passwordScript, hiddenSsidField.text, "yes"]
+                        : ["nmcli", "dev", "wifi", "connect", hiddenSsidField.text, "hidden", "yes"];
                     hiddenConnectProc.running = true;
                     hiddenPasswordField.text = "";
                 }
