@@ -45,7 +45,7 @@ Item {
             : ColorUtils.transparentize(root.blendedColors.colSecondaryContainerActive, 0.4)
         contentItem: StyledText {
             id: actionButtonText
-            anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
             text: actionButton.label
             font.pixelSize: root.fontSizes.small * root.uiScale
             font.weight: actionButton.filled ? Font.DemiBold : Font.Normal

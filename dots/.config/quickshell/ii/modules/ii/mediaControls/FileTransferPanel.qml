@@ -295,8 +295,8 @@ Item {
                             colRipple: ColorUtils.transparentize(root.blendedColors.colSecondaryContainerActive, 0.4)
                             onClicked: GlobalStates.mediaControlsOpen = false
                             contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
                                 id: cancelText
-                                anchors.centerIn: parent
                                 text: Translation.tr("Cancel")
                                 font.pixelSize: root.fontSizes.small * root.uiScale
                                 color: root.blendedColors.colOnLayer0
@@ -321,8 +321,8 @@ Item {
                                 LocalSend.send(dev, root.fileUrls);
                             }
                             contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
                                 id: sendText
-                                anchors.centerIn: parent
                                 text: Translation.tr("Send")
                                 font.pixelSize: root.fontSizes.small * root.uiScale
                                 font.weight: Font.DemiBold
@@ -428,8 +428,8 @@ Item {
                                 GlobalStates.mediaControlsOpen = false;
                             }
                             contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
                                 id: dismissText
-                                anchors.centerIn: parent
                                 text: Translation.tr("Dismiss")
                                 font.pixelSize: root.fontSizes.small * root.uiScale
                                 color: root.blendedColors.colOnLayer0

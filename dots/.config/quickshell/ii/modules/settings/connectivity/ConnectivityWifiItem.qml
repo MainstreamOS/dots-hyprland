@@ -448,7 +448,7 @@ Rectangle {
                     }
                     
                     contentItem: StyledText {
-                        anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
                         text: Translation.tr("Cancel")
                         color: Appearance.colors.colOnLayer3
                     }
@@ -467,8 +467,7 @@ Rectangle {
                         passwordField.text = "";
                     }
                     
-                    contentItem: RowLayout {
-                        anchors.centerIn: parent
+                    contentItem: ButtonContentRow {
                         spacing: 4
                         MaterialSymbol {
                             text: "wifi"

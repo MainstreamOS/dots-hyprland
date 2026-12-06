@@ -525,9 +525,8 @@ Item {
                         colBackgroundHover: Appearance.colors.colLayer2Hover
                         colRipple: Appearance.colors.colLayer2Active
                         onClicked: root.addWidget(addChip.modelData.id)
-                        contentItem: RowLayout {
+                        contentItem: ButtonContentRow {
                             id: addRow
-                            anchors.centerIn: parent
                             spacing: 4
                             MaterialSymbol { text: "add"; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
                             MaterialSymbol { text: addChip.modelData.icon; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }

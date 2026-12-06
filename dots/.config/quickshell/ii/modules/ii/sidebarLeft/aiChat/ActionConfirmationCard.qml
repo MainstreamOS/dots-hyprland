@@ -354,9 +354,8 @@ Rectangle {
                 colBackground: "transparent"
                 colBackgroundHover: Appearance.colors.colLayer1Hover
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
 
                     MaterialSymbol {
                         text: "close"
@@ -387,9 +386,8 @@ Rectangle {
                 colBackground: Appearance.colors.colPrimary
                 colBackgroundHover: Appearance.colors.colPrimaryHover
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
 
                     MaterialSymbol {
                         text: "check"

@@ -454,6 +454,7 @@ ColumnLayout {
                         ButtonGroup {
                             GroupButton {
                                 contentItem: StyledText {
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: Translation.tr("Reject")
                                     font.pixelSize: Appearance.font.pixelSize.small
                                     color: Appearance.colors.colOnLayer2
@@ -465,6 +466,7 @@ ColumnLayout {
                             GroupButton {
                                 toggled: true
                                 contentItem: StyledText {
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: Translation.tr("Approve")
                                     font.pixelSize: Appearance.font.pixelSize.small
                                     color: Appearance.colors.colOnPrimary

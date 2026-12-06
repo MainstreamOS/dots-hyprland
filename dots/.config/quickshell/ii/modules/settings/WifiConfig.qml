@@ -239,8 +239,7 @@ ContentPage {
                 colBackgroundHover: Appearance.colors.colLayer2Hover
                 onClicked: Network.rescanWifi()
 
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 4
                     MaterialSymbol {
                         text: "refresh"
@@ -419,8 +418,7 @@ ContentPage {
                     hiddenPasswordField.text = "";
                 }
 
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 6
                     MaterialSymbol {
                         text: hiddenConnectProc.running ? "hourglass_top" : "add"

@@ -147,9 +147,8 @@ Rectangle {
                 colBackgroundHover: Appearance.colors.colLayer1Hover
                 onClicked: FileSearch.showInFiles(root.save.path)
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
                     MaterialSymbol {
                         text: "folder_open"
                         iconSize: Appearance.font.pixelSize.normal
@@ -171,9 +170,8 @@ Rectangle {
                 colBackgroundHover: Appearance.colors.colPrimaryHover
                 onClicked: Phone.openLocal(root.save.path)
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
                     MaterialSymbol {
                         text: "open_in_new"
                         iconSize: Appearance.font.pixelSize.normal

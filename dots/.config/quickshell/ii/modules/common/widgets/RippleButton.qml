@@ -192,7 +192,10 @@ Button {
         }
     }
 
+    // The button stretches its contentItem to its full width, so the label
+    // centers itself rather than sitting at the left edge.
     contentItem: StyledText {
         text: root.buttonText
+        horizontalAlignment: Text.AlignHCenter
     }
 }

@@ -175,9 +175,8 @@ Item {
                 colRipple: Appearance.colors.colPrimaryContainerActive
                 onClicked: root.newMessage()
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     id: composeRow
-                    anchors.centerIn: parent
                     spacing: 6
                     MaterialSymbol {
                         text: "edit_square"

@@ -203,9 +203,8 @@ ContentPage {
         buttonRadius: Appearance.rounding.full
         colBackground: selected ? selectedColor : Appearance.colors.colLayer2
         colBackgroundHover: selected ? selectedHoverColor : Appearance.colors.colLayer2Hover
-        contentItem: RowLayout {
+        contentItem: ButtonContentRow {
             id: pillContent
-            anchors.centerIn: parent
             spacing: 5
             MaterialSymbol {
                 text: pill.symbol
@@ -634,7 +633,7 @@ ContentPage {
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
                             onClicked: { item.openForm = ""; oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = "" }
-                            contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
                             implicitWidth: savePassContent.implicitWidth + 28; implicitHeight: 32
@@ -663,9 +662,9 @@ ContentPage {
                                 actionProc.stdinEnabled = true
                                 actionProc.running = true
                             }
-                            contentItem: RowLayout {
+                            contentItem: ButtonContentRow {
                                 id: savePassContent
-                                anchors.centerIn: parent; spacing: 4
+                                spacing: 4
                                 MaterialSymbol { text: "lock_reset"; iconSize: 14; color: Appearance.colors.colOnPrimary }
                                 StyledText { text: Translation.tr("Save New Password"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
                             }
@@ -710,7 +709,7 @@ ContentPage {
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
                             onClicked: { item.openForm = ""; newNameField.text = account.fullName ?? "" }
-                            contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
                             implicitWidth: 80; implicitHeight: 32
@@ -727,8 +726,8 @@ ContentPage {
                                 actionProc.command = ["pkexec", "/usr/local/bin/user-manager", "rename", oldName, newName]
                                 actionProc.running = true
                             }
-                            contentItem: RowLayout {
-                                anchors.centerIn: parent; spacing: 4
+                            contentItem: ButtonContentRow {
+                                spacing: 4
                                 MaterialSymbol { text: "check"; iconSize: 14; color: Appearance.colors.colOnPrimary }
                                 StyledText { text: Translation.tr("Save"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
                             }
@@ -779,7 +778,7 @@ ContentPage {
                             colBackground: Appearance.colors.colLayer3
                             colBackgroundHover: Appearance.colors.colLayer3Hover
                             onClicked: item.openForm = ""
-                            contentItem: StyledText { anchors.centerIn: parent; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
                         }
                         RippleButton {
                             implicitWidth: 150; implicitHeight: 32
@@ -793,8 +792,8 @@ ContentPage {
                                     : ["pkexec", "/usr/local/bin/user-manager", "delete", account.name, "keep-home"]
                                 actionProc.running = true
                             }
-                            contentItem: RowLayout {
-                                anchors.centerIn: parent; spacing: 4
+                            contentItem: ButtonContentRow {
+                                spacing: 4
                                 MaterialSymbol { text: "delete_forever"; iconSize: 14; color: Appearance.colors.colOnError }
                                 StyledText { text: Translation.tr("Yes"); color: Appearance.colors.colOnError; font.pixelSize: Appearance.font.pixelSize.small }
                             }
@@ -992,8 +991,8 @@ ContentPage {
                     createAccountProc.running = true
                     root.showStatus(Translation.tr("Creating %1 and setting up their desktop…").arg(username), false)
                 }
-                contentItem: RowLayout {
-                    anchors.centerIn: parent; spacing: 6
+                contentItem: ButtonContentRow {
+                    spacing: 6
                     MaterialSymbol {
                         text: createAccountProc.running ? "hourglass_top" : "person_add"
                         iconSize: 18

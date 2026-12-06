@@ -17,8 +17,7 @@ RippleButton {
     colBackground: root.primary ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
     colBackgroundHover: root.primary ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
 
-    contentItem: RowLayout {
-        anchors.centerIn: parent
+    contentItem: ButtonContentRow {
         spacing: 6
         MaterialSymbol {
             text: root.iconName

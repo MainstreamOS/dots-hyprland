@@ -39,9 +39,8 @@ Item {
         Accessible.name: root.text
         onClicked: root.clicked()
 
-        contentItem: RowLayout {
+        contentItem: ButtonContentRow {
             id: rowLayout
-            anchors.centerIn: parent
             spacing: 4
 
             CustomIcon {

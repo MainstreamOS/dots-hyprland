@@ -238,9 +238,8 @@ ContentSection {
                         colBackground: Appearance.colors.colPrimary
                         colBackgroundHover: Appearance.colors.colPrimaryHover
                         colRipple: Appearance.colors.colPrimaryActive
-                        contentItem: RowLayout {
+                        contentItem: ButtonContentRow {
                             spacing: 6
-                            anchors.centerIn: parent
                             MaterialSymbol { text: "add"; iconSize: 18; color: Appearance.colors.colOnPrimary }
                             StyledText {
                                 text: Translation.tr("Add")

@@ -469,8 +469,7 @@ SheetBase {
                     ? Appearance.colors.colPrimaryContainerHover
                     : Appearance.colors.colLayer1Hover
 
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 4
 
                     MaterialSymbol {
@@ -521,7 +520,7 @@ SheetBase {
                 colBackgroundHover: Appearance.colors.colLayer1Hover
 
                 contentItem: StyledText {
-                    anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
                     text: typeChipBtn.modelData.name
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     font.weight: root.selectedTypeFilter === typeChipBtn.modelData.id ? Font.DemiBold : Font.Normal

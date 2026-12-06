@@ -178,8 +178,7 @@ SheetBase {
             colBackgroundHover: root.mode === "load" ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer1Hover
             onClicked: root.switchMode("load")
 
-            contentItem: RowLayout {
-                anchors.centerIn: parent
+            contentItem: ButtonContentRow {
                 spacing: 6
                 MaterialSymbol {
                     text: "history"
@@ -215,8 +214,7 @@ SheetBase {
                 opacity: enabled ? 1 : 0.4
                 onClicked: root.switchMode("save")
 
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 6
                     MaterialSymbol {
                         text: "save"
@@ -282,9 +280,8 @@ SheetBase {
                 opacity: enabled ? 1 : 0.5
                 onClicked: root.performSave()
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     id: saveConfirmRow
-                    anchors.centerIn: parent
                     spacing: 4
                     MaterialSymbol {
                         text: "save"

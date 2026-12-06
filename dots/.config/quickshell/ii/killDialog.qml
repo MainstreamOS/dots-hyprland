@@ -87,6 +87,7 @@ ApplicationWindow {
             RippleButton {
                 colBackground: Appearance.colors.colLayer2
                 contentItem: StyledText {
+                    horizontalAlignment: Text.AlignHCenter
                     text: Translation.tr("Always")
                 }
                 onClicked: {
@@ -98,6 +99,7 @@ ApplicationWindow {
             RippleButton {
                 colBackground: Appearance.colors.colLayer2
                 contentItem: StyledText {
+                    horizontalAlignment: Text.AlignHCenter
                     text: Translation.tr("Yes")
                 }
                 onClicked: {
@@ -108,6 +110,7 @@ ApplicationWindow {
             RippleButton {
                 colBackground: Appearance.colors.colLayer2
                 contentItem: StyledText {
+                    horizontalAlignment: Text.AlignHCenter
                     text: Translation.tr("No")
                 }
                 onClicked: conflictGroup.visible = false

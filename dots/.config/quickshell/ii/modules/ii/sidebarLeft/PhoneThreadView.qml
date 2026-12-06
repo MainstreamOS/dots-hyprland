@@ -1660,8 +1660,8 @@ Item {
                                         buttonRadius: Appearance.rounding.small
                                         onClicked: Phone.useAttachment(attachmentItem.modelData, "open")
                                         contentItem: StyledText {
+                                            horizontalAlignment: Text.AlignHCenter
                                             id: openLabel
-                                            anchors.centerIn: parent
                                             text: Translation.tr("Open")
                                             font.pixelSize: Appearance.font.pixelSize.small
                                             color: bubbleRow.textColor

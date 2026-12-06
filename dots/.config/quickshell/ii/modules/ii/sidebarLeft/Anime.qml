@@ -267,8 +267,7 @@ Item {
                     id: tagButton
                     colBackground: tagSuggestions.selectedIndex === index ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colSecondaryContainer
                     bounce: false
-                    contentItem: RowLayout {
-                        anchors.centerIn: parent
+                    contentItem: ButtonContentRow {
                         spacing: 5
                         StyledText {
                             Layout.fillWidth: false

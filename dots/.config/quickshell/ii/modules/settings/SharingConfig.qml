@@ -601,7 +601,7 @@ ContentPage {
                         newPasswordField.text = "";
                     }
                     contentItem: StyledText {
-                        anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
                         text: Translation.tr("Cancel")
                         color: Appearance.colors.colOnLayer2
                         font.pixelSize: Appearance.font.pixelSize.small
@@ -615,9 +615,8 @@ ContentPage {
                     colBackgroundHover: Appearance.colors.colLayer3Hover
                     enabled: !FileSharing.busy
                     onClicked: FileSharing.suggestPassword()
-                    contentItem: RowLayout {
+                    contentItem: ButtonContentRow {
                         id: suggestContent
-                        anchors.centerIn: parent
                         spacing: 4
                         MaterialSymbol {
                             text: "casino"
@@ -639,9 +638,8 @@ ContentPage {
                     colBackground: Appearance.colors.colPrimary
                     colBackgroundHover: Appearance.colors.colPrimaryHover
                     onClicked: FileSharing.changePassword(newPasswordField.text)
-                    contentItem: RowLayout {
+                    contentItem: ButtonContentRow {
                         id: savePasswordContent
-                        anchors.centerIn: parent
                         spacing: 4
                         MaterialSymbol {
                             text: FileSharing.busyAction === "password" ? "hourglass_top" : "lock_reset"
@@ -958,7 +956,7 @@ ContentPage {
                     colBackgroundHover: Appearance.colors.colLayer3Hover
                     onClicked: root.renaming = false
                     contentItem: StyledText {
-                        anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
                         text: Translation.tr("Cancel")
                         color: Appearance.colors.colOnLayer2
                         font.pixelSize: Appearance.font.pixelSize.small
@@ -972,8 +970,7 @@ ContentPage {
                     colBackground: Appearance.colors.colPrimary
                     colBackgroundHover: Appearance.colors.colPrimaryHover
                     onClicked: FileSharing.rename(renameField.text)
-                    contentItem: RowLayout {
-                        anchors.centerIn: parent
+                    contentItem: ButtonContentRow {
                         spacing: 4
                         MaterialSymbol {
                             text: FileSharing.busyAction === "rename" ? "hourglass_top" : "check"

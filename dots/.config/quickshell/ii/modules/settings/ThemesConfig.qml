@@ -2037,7 +2037,7 @@ finally:
                             root.runExport(false)
                         }
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: Translation.tr("Skip")
                             color: Appearance.colors.colOnLayer1
                         }
@@ -2052,7 +2052,7 @@ finally:
                             root.runExport(true)
                         }
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: Translation.tr("Include")
                             color: Appearance.m3colors.m3onPrimary
                         }
@@ -2130,7 +2130,7 @@ finally:
                         padding: 10
                         onClicked: root.deleteCandidate = null
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: Translation.tr("Cancel")
                             color: Appearance.colors.colOnLayer1
                         }
@@ -2146,7 +2146,7 @@ finally:
                             root.deleteTheme(theme)
                         }
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: Translation.tr("Delete")
                             color: Appearance.m3colors.m3onPrimary
                         }
@@ -2267,7 +2267,7 @@ finally:
                         enabled: !root.countingDown
                         onClicked: root.saveDialogOpen = false
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: Translation.tr("Cancel")
                             color: Appearance.colors.colOnLayer1
                         }
@@ -2286,7 +2286,7 @@ finally:
                             : root.colUnavailable
                         onClicked: root.startCountdownAndCapture()
                         contentItem: StyledText {
-                            anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
                             text: root.countingDown
                                 ? Translation.tr("%1…").arg(root.countdownLeft)
                                 : Translation.tr("Save")

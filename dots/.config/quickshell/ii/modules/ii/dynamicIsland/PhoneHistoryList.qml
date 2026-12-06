@@ -61,8 +61,7 @@ ColumnLayout {
             Accessible.name: root.calls ? Translation.tr("Clear call history") : Translation.tr("Clear message history")
             enabled: root.entries.length > 0
             onClicked: root.clearRequested()
-            contentItem: RowLayout {
-                anchors.centerIn: parent
+            contentItem: ButtonContentRow {
                 spacing: 4 * Appearance.sizes.islandScale
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter

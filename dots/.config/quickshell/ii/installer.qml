@@ -455,9 +455,8 @@ ApplicationWindow {
                                     root.applyError = "";
                                     root.applyMonitorChanges();
                                 }
-                                contentItem: RowLayout {
+                                contentItem: ButtonContentRow {
                                     id: applyRow
-                                    anchors.centerIn: parent
                                     spacing: 6
                                     MaterialSymbol {
                                         text: "check"
@@ -755,8 +754,7 @@ ApplicationWindow {
                                 colBackgroundHover: Appearance.colors.colLayer2Hover
                                 onClicked: Network.rescanWifi()
 
-                                contentItem: RowLayout {
-                                    anchors.centerIn: parent
+                                contentItem: ButtonContentRow {
                                     spacing: 4
                                     MaterialSymbol {
                                         text: "refresh"
@@ -929,8 +927,7 @@ ApplicationWindow {
             }
         }
 
-        contentItem: RowLayout {
-            anchors.centerIn: parent
+        contentItem: ButtonContentRow {
             spacing: 8
             MaterialSymbol {
                 text: "install_desktop"

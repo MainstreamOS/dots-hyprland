@@ -31,8 +31,7 @@ ContentPage {
                     }
                 }
 
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 4
                     MaterialSymbol {
                         text: Bluetooth.defaultAdapter?.discovering ? "stop" : "bluetooth_searching"

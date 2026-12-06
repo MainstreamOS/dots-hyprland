@@ -485,9 +485,8 @@ Item {
             colRipple: Appearance.colors.colPrimaryContainerActive
             onClicked: Phone.mountFiles()
 
-            contentItem: RowLayout {
+            contentItem: ButtonContentRow {
                 id: browseBtnRow
-                anchors.centerIn: parent
                 spacing: 7
                 MaterialSymbol {
                     text: "smartphone"
@@ -747,9 +746,8 @@ Item {
                             colBackground: root.sortMenuOpen ? Appearance.colors.colPrimaryContainer : "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2Hover
                             onClicked: root.sortMenuOpen = !root.sortMenuOpen
-                            contentItem: RowLayout {
+                            contentItem: ButtonContentRow {
                                 id: sortBtnRow
-                                anchors.centerIn: parent
                                 spacing: 2
                                 MaterialSymbol {
                                     text: "sort"
@@ -795,9 +793,8 @@ Item {
                                 root.selectionMode = !root.selectionMode;
                                 if (!root.selectionMode) root.clearSelection();
                             }
-                            contentItem: RowLayout {
+                            contentItem: ButtonContentRow {
                                 id: selectBtnRow
-                                anchors.centerIn: parent
                                 spacing: 2
                                 MaterialSymbol {
                                     text: root.selectionMode ? "check_box" : "checklist"
@@ -995,9 +992,8 @@ Item {
                         colBackground: Appearance.surfaces.row
                         colBackgroundHover: Appearance.colors.colLayer2Hover
                         onClicked: root.sortReversed = !root.sortReversed
-                        contentItem: RowLayout {
+                        contentItem: ButtonContentRow {
                             id: orderRow
-                            anchors.centerIn: parent
                             spacing: 3
                             MaterialSymbol {
                                 text: root.sortReversed ? "arrow_downward" : "arrow_upward"
@@ -1039,7 +1035,7 @@ Item {
                                 root.sortMenuOpen = false;
                             }
                             contentItem: StyledText {
-                                anchors.centerIn: parent
+                                horizontalAlignment: Text.AlignHCenter
                                 text: modelData.label
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.weight: root.sortFieldKey === modelData.key ? Font.DemiBold : Font.Normal
@@ -1539,9 +1535,8 @@ Item {
                     opacity: enabled ? 1 : 0.5
                     onClicked: root.downloadSelected()
 
-                    contentItem: RowLayout {
+                    contentItem: ButtonContentRow {
                         id: dlLayout
-                        anchors.centerIn: parent
                         spacing: 6
 
                         MaterialSymbol {

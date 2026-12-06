@@ -421,8 +421,7 @@ ApplicationWindow {
                             colBackground: Qt.rgba(Appearance.m3colors.m3error.r, Appearance.m3colors.m3error.g, Appearance.m3colors.m3error.b, 0.12)
                             colBackgroundHover: Qt.rgba(Appearance.m3colors.m3error.r, Appearance.m3colors.m3error.g, Appearance.m3colors.m3error.b, 0.22)
                             onClicked: root.askRemove(modelData)
-                            contentItem: RowLayout {
-                                anchors.centerIn: parent
+                            contentItem: ButtonContentRow {
                                 spacing: 4
                                 MaterialSymbol {
                                     text: "delete"
@@ -506,8 +505,7 @@ ApplicationWindow {
                 colBackground: Appearance.colors.colSecondaryContainer
                 colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                 onClicked: root.refresh()
-                contentItem: RowLayout {
-                    anchors.centerIn: parent
+                contentItem: ButtonContentRow {
                     spacing: 4
                     MaterialSymbol { text: "refresh"; iconSize: 18; color: Appearance.colors.colOnSecondaryContainer }
                     StyledText {
@@ -639,8 +637,7 @@ ApplicationWindow {
                         colBackground: Appearance.m3colors.m3error
                         colBackgroundHover: Qt.darker(Appearance.m3colors.m3error, 1.15)
                         onClicked: root.confirmRemove()
-                        contentItem: RowLayout {
-                            anchors.centerIn: parent
+                        contentItem: ButtonContentRow {
                             spacing: 4
                             MaterialSymbol { text: "delete"; iconSize: 18; color: Appearance.m3colors.m3onError }
                             StyledText {

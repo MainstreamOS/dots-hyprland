@@ -106,7 +106,7 @@ Rectangle {
                 onClicked: if (root.request) Phone.declinePairing(root.request.id)
 
                 contentItem: StyledText {
-                    anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
                     text: Translation.tr("Decline")
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
@@ -121,9 +121,8 @@ Rectangle {
                 colBackgroundHover: Appearance.colors.colPrimaryHover
                 onClicked: if (root.request) Phone.acceptPairing(root.request.id)
 
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
                     MaterialSymbol {
                         text: "check"
                         iconSize: Appearance.font.pixelSize.normal

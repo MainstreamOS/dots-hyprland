@@ -259,9 +259,8 @@ ContentSection {
                 colBackground: Appearance.colors.colPrimary
                 colBackgroundHover: Appearance.colors.colPrimaryHover
                 colRipple: Appearance.colors.colPrimaryActive
-                contentItem: RowLayout {
+                contentItem: ButtonContentRow {
                     spacing: 6
-                    anchors.centerIn: parent
                     MaterialSymbol {
                         text: "add"
                         iconSize: 18
@@ -303,9 +302,8 @@ ContentSection {
                         // layout rows; keep the fill and let the reduced
                         // opacity convey the state.
                         buttonColor: hovered ? colBackgroundHover : colBackground
-                        contentItem: RowLayout {
+                        contentItem: ButtonContentRow {
                             spacing: 6
-                            anchors.centerIn: parent
                             MaterialSymbol {
                                 text: "close"
                                 iconSize: 18
