@@ -1097,9 +1097,13 @@ ContentPage {
         icon: "blur_on"
         title: Translation.tr("Widget appearance")
 
+        TransparencyOffNotice {}
+
         ConfigRow {
             Layout.leftMargin: 8
             Layout.rightMargin: 8
+            enabled: Appearance.transparencyOn
+            opacity: enabled ? 1 : 0.5
             OptionalMaterialSymbol {
                 icon: "auto_awesome"
                 Layout.alignment: Qt.AlignVCenter
@@ -1137,6 +1141,7 @@ ContentPage {
 
         ConfigSlider {
             visible: Config.options.background.widgets.blur.style === "blur"
+            enabled: Appearance.transparencyOn
             text: Translation.tr("Blur amount")
             value: Config.options.background.widgets.blur.radius
             usePercentTooltip: false
