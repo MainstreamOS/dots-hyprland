@@ -833,11 +833,25 @@ if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper";
 fi
 
 # ── The anti-cheat kernel's headers ────────────────────────────────────────
+# Removed with pacman's own dependency check, so a package that needs them keeps them.
+_drop_header_pkgs() {  # $1..$4 = busy, removing, removed and kept lines; the rest are packages
+    local busy=$1 removing=$2 removed=$3 kept=$4 rc
+    shift 4
+    if [[ -e "${PACMAN_DB_LOCK:-/var/lib/pacman/db.lck}" ]]; then
+        warn "$busy"
+        return 0
+    fi
+    say "$removing"
+    pacman -R --noconfirm "$@" </dev/null 2>&1 | sed 's/^/    /'
+    rc=${PIPESTATUS[0]}
+    if (( rc == 0 )); then ok "$removed"; else warn "$kept"; fi
+    return 0
+}
+
 # Headers an older install gave the anti-cheat kernel have DKMS build unsigned
-# modules for it, which load before its signed ones and are refused. Removed
-# with pacman's own dependency check, so a package that needs them keeps them.
+# modules for it, which load before its signed ones and are refused.
 _eac_drop_headers() {
-    local name eac=false rc
+    local name eac=false
     local -a found=()
     for name in mainstream-performance-eac linux-mainstream-performance-eac; do
         [[ "$(pacman -Qq -- "$name" 2>/dev/null)" == "$name" ]] && eac=true
@@ -847,21 +861,42 @@ _eac_drop_headers() {
         [[ "$(pacman -Qq -- "$name" 2>/dev/null)" == "$name" ]] && found+=("$name")
     done
     (( ${#found[@]} )) || return 0
-    if [[ -e "${PACMAN_DB_LOCK:-/var/lib/pacman/db.lck}" ]]; then
-        warn "$(t "Another package operation is in progress; Anti-Cheat kernel headers will be removed on the next update.")"
-        return 0
-    fi
-    say "$(t "Removing Anti-Cheat kernel headers (DKMS modules can't load on this kernel)...")"
-    pacman -R --noconfirm "${found[@]}" </dev/null 2>&1 | sed 's/^/    /'
-    rc=${PIPESTATUS[0]}
-    if (( rc == 0 )); then
-        ok "$(t "Removed Anti-Cheat kernel headers.")"
-    else
-        warn "$(t "Keeping Anti-Cheat kernel headers because another package depends on them.")"
-    fi
-    return 0
+    _drop_header_pkgs \
+        "$(t "Another package operation is in progress; Anti-Cheat kernel headers will be removed on the next update.")" \
+        "$(t "Removing Anti-Cheat kernel headers (DKMS modules can't load on this kernel)...")" \
+        "$(t "Removed Anti-Cheat kernel headers.")" \
+        "$(t "Keeping Anti-Cheat kernel headers because another package depends on them.")" \
+        "${found[@]}"
 }
 _eac_drop_headers
+
+# ── The standard kernel's leftovers ────────────────────────────────────────
+# Installs from before 2026-11-22 keep the installer's entry for the standard kernel
+# after it's removed, and picking that entry stops at a missing kernel.
+if [[ -r "$_kr_helper" ]] && grep -qF 'drop_stock_kernel_leftovers()' "$_kr_helper"; then
+    # shellcheck source=/dev/null
+    _sk_out="$( ( source "$_kr_helper" && drop_stock_kernel_leftovers ) )"
+    _sk_rc=$?
+    if [[ -n "$_sk_out" ]]; then
+        say "$(t "Removing the boot menu entry for the Standard kernel, which isn't installed anymore...")"
+        sed 's/^/    /' <<<"$_sk_out"
+    fi
+    (( _sk_rc == 0 )) || warn "$(t "Couldn't remove the boot menu entry for the Standard kernel, which isn't installed anymore. Don't pick it in the boot menu. The next update will try again.")"
+fi
+
+# DKMS fails at every update trying to build for the standard kernel when only its
+# headers are left. By exact name: Mainstream's kernel headers provide linux-headers.
+_stock_drop_headers() {
+    [[ "$(pacman -Qq -- linux-headers 2>/dev/null)" == linux-headers ]] || return 0
+    [[ "$(pacman -Qq -- linux 2>/dev/null)" == linux ]] && return 0
+    _drop_header_pkgs \
+        "$(t "Another package change is running, so Mainstream will remove the Standard kernel's unused headers on the next update.")" \
+        "$(t "Removing the Standard kernel's headers, since that kernel isn't installed anymore...")" \
+        "$(t "Removed the Standard kernel's headers.")" \
+        "$(t "Keeping the Standard kernel's headers because another package needs them.")" \
+        linux-headers
+}
+_stock_drop_headers
 
 # ── An older NVIDIA card's driver ──────────────────────────────────────────
 # An install that could not download the frozen NVIDIA branch an older card

@@ -929,7 +929,7 @@ for name in "\$@"; do
         /^[ \t]*\/\// { skip = mine && (\$0 ~ "^[ \t]*//" n "[ \t]*\$") }
         /^[ \t]*\/[^\/]/ { skip = 0 }
         !skip { print }' "\$conf" >"\$conf.tool" && mv "\$conf.tool" "\$conf"
-    rm -f "$ESP_T/EFI/Linux/mainstream_\$name.efi"
+    [[ " \$* " == *" --keep-files "* ]] || rm -f "$ESP_T/EFI/Linux/mainstream_\$name.efi"
 done
 exit 0
 STUB_END
@@ -2474,5 +2474,233 @@ assert_eq "$rc" "0" "a failed step never fails the transaction"
 check "and is reported" grep -q 'some boot settings still name an old kernel package' <<<"$out"
 rm -f "$T_ROOT/var/lib/pacman/db.lck" "$T_CONF"
 expect_rc 2 "migrate takes no kernel" run_helper migrate "$PLAIN"
+
+printf '\n=== 5. Standard kernel leftovers ===\n'
+
+in_helper() {  # runs one of the helper's functions against the test root
+    (
+        export MAINSTREAM_KERNELS_TEST_ROOT="$T_ROOT" MAINSTREAM_KERNELS_TEST_BIN="$T_BIN"
+        # shellcheck source=/dev/null
+        source "$HELPER_SCRIPT"
+        "$@"
+    )
+}
+stock() { in_helper drop_stock_kernel_leftovers; }
+# A Default install from before 2026-11-22 whose standard kernel left: the installer's
+# placeholder entry stays above Mainstream's own. Another Mainstream install and Windows
+# share the partition, each with an entry named linux. $1 = id gives this system's
+# block a machine ID, $2 = the default_entry line.
+s_system() {
+    t_mainstream_only
+    printf '%s\n' 'TARGET_OS_NAME="Mainstream OS\\"' 'ESP_PATH="/boot/efi"' ENABLE_UKI=yes \
+        'CUSTOM_UKI_NAME="mainstream"' 'BOOT_ORDER="mainstream, *, *fallback, Snapshots"' \
+        'ENABLE_ENROLL_LIMINE_CONFIG=yes' >"$T_ROOT/etc/default/limine"
+    printf 'timeout: 5\nremember_last_entry: yes\n%s\n\n/+Mainstream OS\\\\\n' "${2:-default_entry: 2}" >"$T_CONF"
+    [[ ${1:-} == id ]] && printf '    comment: Mainstream OS machine-id=%s\n' "$ESP_UUID" >>"$T_CONF"
+    cat >>"$T_CONF" <<CONF_END
+    //linux
+        protocol: linux
+        kernel_path: boot():///vmlinuz-linux
+        cmdline: root=PARTUUID=x rw
+        module_path: boot():///initramfs-linux.img
+    //mainstream
+        comment: kernel-id=mainstream
+        protocol: efi
+        path: boot():/EFI/Linux/mainstream_mainstream.efi
+    //Snapshots
+        ///1 │ 2026-11-01
+            ////linux
+                protocol: efi
+                path: boot():/$ESP_UUID/limine_history/mainstream_linux.efi
+/+Mainstream OS\\\\
+    comment: machine-id=$OTHER_ID
+    //linux
+        path: boot():/EFI/Linux/other_linux.efi
+/Windows
+    //linux
+        path: boot():/EFI/windows_linux.efi
+CONF_END
+    mkdir -p "$T_ROOT/boot" "${T_SBCTL_DB%/*}"
+    rm -f "$T_ROOT"/boot/vmlinuz-* "$T_ROOT"/boot/initramfs-*
+    printf 'old-image\n' >"$T_ROOT/boot/vmlinuz-linux"
+    : >"$T_ROOT/boot/initramfs-linux.img"
+    : >"$T_ROOT/boot/initramfs-linux-fallback.img"
+    : >"$ESP_T/EFI/Linux/other_linux.efi"
+    jq -n '["/boot/vmlinuz-linux", "/boot/efi/EFI/Linux/mainstream_mainstream.efi", "/boot/efi/EFI/limine/limine_x64.efi"]
+        | map({(.): {file: ., output_file: .}}) | add' >"$T_SBCTL_DB"
+    : >"$T_STATE/owned"
+    : >"$T_STATE/calls.log"
+    echo 0 >"$T_STATE/entry_tool_rc"
+}
+own_linux_entries() { sed '/machine-id='"$OTHER_ID"'/,$d' "$T_CONF" | grep -c '^    //linux\(-fallback\)\?$'; }
+
+s_system
+out=$(stock) && rc=0 || rc=$?
+assert_eq "$rc" "0" "the standard kernel's leftovers are removed"
+assert_eq "$(own_linux_entries)" "0" "this system's placeholder entry is gone"
+check "Mainstream's entry stays" grep -qxF '    //mainstream' "$T_CONF"
+check "the snapshot's entry for the old kernel stays" grep -qxF '            ////linux' "$T_CONF"
+check "the other system's entry stays" test "$(grep -c '^    //linux$' "$T_CONF")" = 2
+check "its image stays" test -e "$ESP_T/EFI/Linux/other_linux.efi"
+check "the numbered default entry is left alone" grep -qxF 'default_entry: 2' "$T_CONF"
+check "the entries are removed by the boot tools, which keep the files" test "$(calls '^limine-entry-tool --remove-all linux linux-fallback --keep-files --quiet$')" = 1
+refute "the kernel copy in /boot is gone" test -e "$T_ROOT/boot/vmlinuz-linux"
+refute "and its images" test -e "$T_ROOT/boot/initramfs-linux.img" -o -e "$T_ROOT/boot/initramfs-linux-fallback.img"
+refute "sbctl no longer lists the kernel copy" sbctl_lists /boot/vmlinuz-linux
+check "but keeps the rest" sbctl_lists /boot/efi/EFI/Linux/mainstream_mainstream.efi
+check "it says what it removed" grep -qx 'Removed the boot menu entries of linux' <<<"$out"
+: >"$T_STATE/calls.log"
+cp "$T_CONF" "$TMP_BASE/conf.after"
+out=$(stock) && rc=0 || rc=$?
+assert_eq "$rc|$out" "0|" "a second run finds nothing to remove"
+check "and runs no tool" test "$(calls '^limine-entry-tool\|^sbctl remove\|^limine-enroll-config')" = 0
+check "and changes nothing" cmp -s "$T_CONF" "$TMP_BASE/conf.after"
+
+s_system id
+stock >/dev/null
+assert_eq "$(own_linux_entries)" "0" "a block with this machine's ID loses the entry too"
+check "the other system's entry stays there as well" test "$(grep -c '^    //linux$' "$T_CONF")" = 2
+
+s_system "" 'default_entry: Mainstream OS\\/linux'
+out=$(stock) && rc=0 || rc=$?
+assert_eq "$rc" "0" "a menu whose default names the old entry is cleaned"
+check "its default names the kernel the menu falls back to" grep -qxF 'default_entry: Mainstream OS\\/mainstream' "$T_CONF"
+check "which is said first" test "$(head -n1 <<<"$out")" = "The boot menu's default entry names mainstream instead of linux"
+check "and its checksum is enrolled again" test "$(calls '^limine-enroll-config')" -ge 1
+
+s_system
+sed -i 's|^    //linux$|    //linux-fallback|' "$T_CONF"
+stock >/dev/null
+assert_eq "$(own_linux_entries)" "0" "a fallback entry alone is removed too"
+
+s_system
+t_install linux linux-headers
+cp "$T_CONF" "$TMP_BASE/conf.before"
+assert_eq "$(stock)" "" "with the standard kernel installed nothing is removed"
+check "the menu is unchanged" cmp -s "$T_CONF" "$TMP_BASE/conf.before"
+check "and no tool runs" test "$(calls '^limine-entry-tool')" = 0
+
+s_system
+t_tree linux
+assert_eq "$(stock)" "" "a standard kernel module tree left behind counts as installed"
+check "and keeps its entry" test "$(own_linux_entries)" = 1
+
+s_system
+printf '7.3.5-arch1-1\n' >"$T_STATE/release"
+assert_eq "$(stock)" "" "while the standard kernel runs nothing is removed"
+check "its entry stays" test "$(own_linux_entries)" = 1
+
+s_system
+sed -i 's|^    //mainstream$|    //mainstream-old|' "$T_CONF"
+out=$(stock) && rc=0 || rc=$?
+assert_eq "$rc|$out" "0|" "without an entry for the kernel the menu falls back to nothing is removed"
+check "the old entry stays" test "$(own_linux_entries)" = 1
+check "and no tool runs" test "$(calls '^limine-entry-tool')" = 0
+
+s_system
+printf '/boot/vmlinuz-linux\n' >"$T_STATE/owned"
+stock >/dev/null
+check "a kernel copy a package owns stays" test -e "$T_ROOT/boot/vmlinuz-linux"
+
+s_system
+echo 1 >"$T_STATE/entry_tool_rc"
+out=$(stock) && rc=0 || rc=$?
+assert_eq "$rc" "1" "a failed entry tool is reported"
+check "the entry stays" test "$(own_linux_entries)" = 1
+check "and the boot files stay with it" test -e "$T_ROOT/boot/vmlinuz-linux"
+
+# The boot tools' wrapper exits with a failed post hook's status after the entries go.
+s_system
+mv "$T_BIN/limine-entry-tool" "$TMP_BASE/entry-tool.real"
+printf '#!/usr/bin/env bash\n"%s" "$@"\nexit 1\n' "$TMP_BASE/entry-tool.real" >"$T_BIN/limine-entry-tool"
+chmod +x "$T_BIN/limine-entry-tool"
+: >"$T_LOG"
+out=$(stock) && rc=0 || rc=$?
+mv -f "$TMP_BASE/entry-tool.real" "$T_BIN/limine-entry-tool"
+assert_eq "$rc" "0" "an entry tool that fails after removing the entries counts as done"
+check "the entry is gone" test "$(own_linux_entries)" = 0
+check "and the failure is logged" grep -q 'stock: limine-entry-tool reported a failure' "$T_LOG"
+refute "without saying the entry stays" grep -q 'stock: the boot menu still has an entry' "$T_LOG"
+refute "and the boot files go as well" test -e "$T_ROOT/boot/vmlinuz-linux"
+
+s_system "" 'default_entry: Mainstream OS\\/linux'
+mv "$T_BIN/limine-entry-tool" "$TMP_BASE/entry-tool.real"
+cp "$T_CONF" "$TMP_BASE/conf.before"
+out=$(stock) && rc=0 || rc=$?
+mv -f "$TMP_BASE/entry-tool.real" "$T_BIN/limine-entry-tool"
+assert_eq "$rc|$out" "0|" "without the boot tools' entry tool nothing is removed"
+check "not even the default entry is moved" cmp -s "$T_CONF" "$TMP_BASE/conf.before"
+
+# The default moved, but enrolling the menu's checksum failed: the entry tool's hooks
+# enroll it again.
+s_system "" 'default_entry: Mainstream OS\\/linux'
+mv "$T_BIN/limine-enroll-config" "$TMP_BASE/enroll.real"
+printf '#!/usr/bin/env bash\necho "limine-enroll-config $*" >>"%s"\nexit 1\n' "$T_STATE/calls.log" >"$T_BIN/limine-enroll-config"
+chmod +x "$T_BIN/limine-enroll-config"
+out=$(stock) && rc=0 || rc=$?
+mv -f "$TMP_BASE/enroll.real" "$T_BIN/limine-enroll-config"
+check "a failed enrollment after the default moved still says so" \
+    test "$(head -n1 <<<"$out")" = "The boot menu's default entry names mainstream instead of linux"
+check "and the entry tool still runs" test "$(calls '^limine-entry-tool --remove-all linux ')" = 1
+assert_eq "$(own_linux_entries)" "0" "so the entry is gone"
+
+# The boot tools may not match the placeholder, which carries no kernel-id.
+s_system
+mv "$T_BIN/limine-entry-tool" "$TMP_BASE/entry-tool.real"
+printf '#!/usr/bin/env bash\necho "limine-entry-tool $*" >>"%s"\nexit 0\n' "$T_STATE/calls.log" >"$T_BIN/limine-entry-tool"
+chmod +x "$T_BIN/limine-entry-tool"
+out=$(stock) && rc=0 || rc=$?
+mv -f "$TMP_BASE/entry-tool.real" "$T_BIN/limine-entry-tool"
+assert_eq "$rc|$out" "1|" "an entry the boot tools leave is reported"
+check "and the boot files stay" test -e "$T_ROOT/boot/vmlinuz-linux"
+
+s_system
+printf 'linux\n' >>"$T_STATE/installed"
+assert_eq "$(stock)" "" "a standard kernel pacman lists counts as installed without its module tree"
+check "and keeps its entry" test "$(own_linux_entries)" = 1
+
+s_system
+awk '/^    \/\/linux$/ { skip = 1; next } skip && /^    \/\// { skip = 0 } !skip' "$T_CONF" >"$T_CONF.new" && mv "$T_CONF.new" "$T_CONF"
+assert_eq "$(stock)" "" "without an entry of its own nothing is removed"
+check "not even the kernel copy in /boot" test -e "$T_ROOT/boot/vmlinuz-linux"
+
+s_system
+truncate -s 1M "$ESP_T/EFI/Linux/mainstream_linux.efi"
+stock >/dev/null
+refute "this install's image of the old kernel is removed" test -e "$ESP_T/EFI/Linux/mainstream_linux.efi"
+s_system
+truncate -s 1M "$ESP_T/EFI/Linux/mainstream_linux.efi"
+sed -i 's|other_linux.efi|mainstream_linux.efi|' "$T_CONF"
+mv "$T_BIN/limine-entry-tool" "$TMP_BASE/entry-tool.real"
+printf '#!/usr/bin/env bash\necho "limine-entry-tool $*" >>"%s"\nawk '"'"'/^\\/\\+Mainstream OS/ { n++ } n == 1 && /^    \\/\\/linux$/ { skip = 1; next } skip && /^ *\\/\\/|^\\// { skip = 0 } !skip'"'"' "%s" >"%s.new" && mv "%s.new" "%s"\n' \
+    "$T_STATE/calls.log" "$T_CONF" "$T_CONF" "$T_CONF" "$T_CONF" >"$T_BIN/limine-entry-tool"
+chmod +x "$T_BIN/limine-entry-tool"
+stock >/dev/null
+mv -f "$TMP_BASE/entry-tool.real" "$T_BIN/limine-entry-tool"
+assert_eq "$(own_linux_entries)" "0" "with another system naming the same image, the entry still goes"
+check "but the image another system's entry names stays" test -e "$ESP_T/EFI/Linux/mainstream_linux.efi"
+
+# An EFI partition mounted at /boot may hold another system's vmlinuz-linux.
+s_system
+sed -i 's|^ESP_PATH=.*|ESP_PATH="/boot"|' "$T_ROOT/etc/default/limine"
+mkdir -p "$T_ROOT/boot"
+printf 'timeout: 5\n' >"$T_ROOT/boot/limine.conf"
+in_helper remove_old_boot_files linux own-only >/dev/null
+check "a /boot copy on an EFI partition at /boot stays" test -e "$T_ROOT/boot/vmlinuz-linux"
+sed -i 's|^ESP_PATH=.*|ESP_PATH="/boot/"|' "$T_ROOT/etc/default/limine"
+in_helper remove_old_boot_files linux own-only >/dev/null
+check "also when the setting ends in a slash" test -e "$T_ROOT/boot/vmlinuz-linux"
+in_helper remove_old_boot_files linux >/dev/null
+refute "while the rename step still removes it there" test -e "$T_ROOT/boot/vmlinuz-linux"
+rm -f "$T_ROOT/boot/limine.conf"
+
+s_system
+printf '/@/.snapshots/5/snapshot\n' >"$T_STATE/subvol"
+assert_eq "$(stock)" "" "started from a snapshot nothing is removed"
+check "the entry stays" test "$(own_linux_entries)" = 1
+printf '/@\n' >"$T_STATE/subvol"
+printf 'overlay\n' >"$T_STATE/fstype"
+assert_eq "$(stock)" "" "nor on a snapshot's overlay"
+printf 'btrfs\n' >"$T_STATE/fstype"
 
 printf '\nAll %d tests passed.\n' "$PASS_COUNT"

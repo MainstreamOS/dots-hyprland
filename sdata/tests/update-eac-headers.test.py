@@ -8,14 +8,22 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 system_source = (ROOT / 'sdata/update/updatems-system').read_text()
+
+
+def function(name):
+    start = system_source.index(f'{name}() {{')
+    return system_source[start:system_source.index('\n}\n', start) + 3]
+
+
 drop_start = system_source.index('_eac_drop_headers() {')
-DROP = system_source[drop_start:system_source.index('\n}\n', drop_start) + 3]
+DROP = function('_drop_header_pkgs') + function('_eac_drop_headers')
 
 KERNEL = 'mainstream-performance-eac'
 
 
-def drop_headers(installed, needed=(), locked=False):
-    """Runs updatems-system's step on a set of installed names; returns the pacman
+# update-stock-kernel-leftovers.test.py runs the standard kernel's step through this too.
+def drop_headers(installed, needed=(), locked=False, step='_eac_drop_headers'):
+    """Runs a header step of updatems-system on a set of installed names; returns the pacman
     removals it ran, what is installed after, and what it said."""
     with tempfile.TemporaryDirectory() as tmp:
         state = Path(tmp)
@@ -28,7 +36,8 @@ def drop_headers(installed, needed=(), locked=False):
     shift
     [[ ${1:-} == -- ]] && shift
     case $op in
-        -Qq) grep -qxF -- "$1" "$S/installed" && printf '%s\\n' "$1" ;;
+        -Qq) grep -qxF -- "$1" "$S/installed" && printf '%s\\n' "$1" && return 0
+             [[ $1 == linux-headers ]] && grep -qxF mainstream-headers "$S/installed" && printf 'mainstream-headers\\n' ;;
         -R)
             echo "pacman -R $*" >>"$S/calls"
             for n in "$@"; do [[ $n == -* ]] || ! grep -qxF -- "$n" "$S/needed" || { echo "error: $n is needed" >&2; return 1; }; done
@@ -38,7 +47,8 @@ def drop_headers(installed, needed=(), locked=False):
 }
 '''
         script = ('t() { printf "%s" "$1"; }; say() { echo "SAY $*"; }; ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }\n'
-                  + stub + DROP + '\n_eac_drop_headers; echo "RC=$?"; _eac_drop_headers >/dev/null')
+                  + stub + function('_drop_header_pkgs') + function(step)
+                  + f'\n{step}; echo "RC=$?"; {step} >/dev/null')
         out = subprocess.run(['bash', '-uc', script], capture_output=True, text=True,
                              env={'S': tmp, 'PACMAN_DB_LOCK': str(state / 'db.lck'), 'PATH': '/usr/bin:/bin'})
         calls = (state / 'calls').read_text().splitlines() if (state / 'calls').exists() else []

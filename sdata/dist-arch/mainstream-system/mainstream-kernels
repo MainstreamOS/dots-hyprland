@@ -719,7 +719,7 @@ menu_has_entry() {  # $1 = limine.conf, $2 = entry name, $3 = with-fallback|""
 
 # The old package's entries the removal hooks left, removed by the tool those hooks
 # run, which keeps to this system's part of the menu and takes the entries' files.
-remove_old_entries() {  # $1 = old name
+remove_old_entries() {  # $1 = old name, $2 = --keep-files or nothing
     local conf before after
     find_esp || return 0
     conf="$ESP/limine.conf"
@@ -727,7 +727,7 @@ remove_old_entries() {  # $1 = old name
     menu_has_entry "$conf" "$1" with-fallback || return 0
     command -v limine-entry-tool >/dev/null 2>&1 || return 0
     before=$(cksum <"$conf")
-    if ! limine-entry-tool --remove-all "$1" "$1-fallback" --quiet </dev/null >>"$LOG" 2>&1; then
+    if ! limine-entry-tool --remove-all "$1" "$1-fallback" ${2:+"$2"} --quiet </dev/null >>"$LOG" 2>&1; then
         log "migrate: limine-entry-tool could not remove the entries of $1"
         return 1
     fi
@@ -749,7 +749,7 @@ conf_names_file() {  # $1 = limine.conf, $2 = the path as the menu writes it
 # Boot files of the old package that no entry names any more: its boot image, the
 # kernel and initramfs its entries carried, and the copies a preset made in /boot.
 # Only where Limine starts the system: another boot loader's menu may still name them.
-remove_old_boot_files() {  # $1 = old name
+remove_old_boot_files() {  # $1 = old name, $2 = own-only: no /boot copy on an EFI partition at /boot
     local conf prefix machine f gone=0
     local -a files=()
     find_esp || return 0
@@ -762,7 +762,9 @@ remove_old_boot_files() {  # $1 = old name
     [[ -n $prefix ]] && files+=("$ESP/EFI/Linux/$(uki_file_name "$prefix" "$1")" \
                                 "$ESP/EFI/Linux/$(uki_file_name "$prefix" "$1-fallback")")
     [[ -n $machine ]] && files+=("$ESP/$machine/$1/")
-    files+=("$ROOT/boot/vmlinuz-$1" "$ROOT/boot/initramfs-$1.img" "$ROOT/boot/initramfs-$1-fallback.img")
+    # Another system sharing an EFI partition mounted at /boot names its kernel the same way.
+    [[ ${2:-} == own-only && ${ESP%/} == "$ROOT/boot" ]] || \
+        files+=("$ROOT/boot/vmlinuz-$1" "$ROOT/boot/initramfs-$1.img" "$ROOT/boot/initramfs-$1-fallback.img")
     for f in "${files[@]}"; do
         [[ -e $f && ! -L ${f%/} ]] || continue
         # Named by an entry, it belongs to another system on this partition.
@@ -853,6 +855,50 @@ migrate_other_loaders() {  # $1 = old name, $2 = new name
     printf "If this computer's boot loader starts /boot/vmlinuz-%s, point it at /boot/vmlinuz-%s and /boot/initramfs-%s.img\n" \
         "$1" "$2" "$2"
     mkdir -p -- "${note%/*}" 2>/dev/null && : >"$note"
+    return 0
+}
+
+# The standard kernel's entries and boot files once it's gone, like the installer's
+# placeholder entry on installs from before 2026-11-22. Returns 1 if the entry stays.
+drop_stock_kernel_leftovers() {
+    local conf fallback
+    # A snapshot's packages are not the installed system's, while the menu is shared.
+    detect_root_info
+    [[ $ROOT_FSTYPE == overlay ]] || on_snapshot && return 0
+    pkg_installed "$STANDARD_KERNEL" && return 0
+    # shellcheck disable=SC2046
+    is_one_of "$STANDARD_KERNEL" $(installed_kernels) && return 0
+    [[ $(running_kernel) == "$STANDARD_KERNEL" ]] && return 0
+    find_esp || return 0
+    conf="$ESP/limine.conf"
+    [[ -f $conf && ! -L $conf ]] || return 0
+    menu_has_entry "$conf" "$STANDARD_KERNEL" with-fallback || return 0
+    fallback=$(fallback_kernel "$STANDARD_KERNEL") || return 0
+    if ! menu_has_entry "$conf" "$fallback" ""; then
+        log "stock: $fallback has no boot menu entry, so the entries of $STANDARD_KERNEL stay"
+        return 0
+    fi
+    if ! command -v limine-entry-tool >/dev/null 2>&1; then
+        log "stock: limine-entry-tool is missing, so the entries of $STANDARD_KERNEL stay"
+        return 0
+    fi
+    # A default_entry naming the entry that goes would name nothing.
+    DEFAULT_ENTRY_MOVED=0
+    if ! repoint_default_entry "$STANDARD_KERNEL" "$fallback"; then
+        (( DEFAULT_ENTRY_MOVED )) || return 1
+        # The entry tool's own hooks enroll the menu's checksum again.
+        log "stock: the default entry names $fallback, but its checksum could not be enrolled"
+    fi
+    (( DEFAULT_ENTRY_MOVED )) && printf "The boot menu's default entry names %s instead of %s\n" "$fallback" "$STANDARD_KERNEL"
+    # The tool would take the files the entry names, which can be another system's. It
+    # exits with a failed hook's status even once the entries are gone, so the menu decides.
+    remove_old_entries "$STANDARD_KERNEL" --keep-files || log "stock: limine-entry-tool reported a failure"
+    if menu_has_entry "$conf" "$STANDARD_KERNEL" with-fallback; then
+        log "stock: the boot menu still has an entry for $STANDARD_KERNEL"
+        return 1
+    fi
+    remove_old_boot_files "$STANDARD_KERNEL" own-only || log "stock: some boot files of $STANDARD_KERNEL stay"
+    forget_old_signed_files "$STANDARD_KERNEL" || log "stock: sbctl still lists some files of $STANDARD_KERNEL"
     return 0
 }
 
