@@ -2,16 +2,19 @@
 # Joins a Wi-Fi network that signs in with a user name (WPA-Enterprise, 802.1X).
 #   wifi-sign-in.sh details SSID
 #     The saved profile's 802.1X settings as nmcli prints them, secrets left out.
-#   wifi-sign-in.sh connect SSID HIDDEN MODE EAP PHASE2 IDENTITY ANON DOMAIN CA CA_FILE IFNAME
+#   wifi-sign-in.sh connect SSID HIDDEN MODE EAP PHASE2 IDENTITY ANON DOMAIN CA CA_FILE IFNAME CLIENT_CERT KEY_MGMT
 #     HIDDEN is yes or no, MODE full or credentials (user name and password only,
-#     for a network with a sign-in saved), CA system, file or none. The secrets come
-#     on stdin as nmcli passwd-file lines and reach nmcli through fd 3, so they're
-#     never on a command line or in a file.
+#     for a network with a sign-in saved), EAP peap, ttls or tls (CLIENT_CERT is
+#     then a .p12 or .pfx file), CA system, file or none, KEY_MGMT wpa-eap or
+#     wpa-eap-suite-b-192. The secrets come on stdin as nmcli passwd-file lines
+#     and reach nmcli through fd 3, so they're never on a command line or in a file.
 #     Exits 0 signed in, 3 profile refused (nmcli's reason on stderr), 4 sign-in
-#     failed (eap=cert or eap=credentials on stdout when the journal says why), 5 no
-#     sign-in saved for credentials alone, 143 canceled. The password that signs
-#     in is saved. A saved sign-in that fails is put back as it was, with no
-#     password saved.
+#     failed (eap=cert, eap=key or eap=credentials on stdout when the journal says
+#     why), 5 no sign-in saved for credentials alone, 143 canceled. The password
+#     that signs in is saved, also on a profile set to ask for it each time, and
+#     the other method's secret is dropped. A saved sign-in that fails is put back
+#     as it was, with no password saved; a home (WPA2) profile it turned into a
+#     sign-in one isn't.
 set -u
 
 action=${1:-}
@@ -40,7 +43,7 @@ if [ "$action" = details ]; then
 fi
 [ "$action" = connect ] || exit 2
 
-hidden=$3 mode=$4 eap=$5 phase2=$6 identity=$7 anon=$8 domain=$9 ca=${10} ca_file=${11} ifname=${12:-}
+hidden=$3 mode=$4 eap=$5 phase2=$6 identity=$7 anon=$8 domain=$9 ca=${10} ca_file=${11} ifname=${12:-} client_cert=${13:-} key_mgmt=${14:-wpa-eap}
 exec 3<&0 0</dev/null
 
 uuid=$(find_profile)
@@ -55,18 +58,27 @@ escape_key() {
     printf '%s' "${s// /\\ }"
 }
 
-# A saved sign-in keeps its method. Without one, credentials alone can't sign in
-# safely: the server domain or a certificate has to come from the full form.
+# A saved sign-in keeps its method, which says which secret to clear. Without
+# one, credentials alone can't sign in safely: the server domain or a
+# certificate has to come from the full form.
 if [ "$mode" = credentials ]; then
     saved_eap=""
     [ -n "$uuid" ] && saved_eap=$(nmcli -g 802-1x.eap connection show uuid "$uuid" 2>/dev/null)
     [ -n "$saved_eap" ] || exit 5
+    eap=${saved_eap%%,*}
 fi
 
 settings=(802-1x.identity "$identity")
 if [ "$mode" = full ]; then
-    settings+=(wifi-sec.key-mgmt wpa-eap 802-1x.eap "$eap" 802-1x.phase2-auth "$phase2" 802-1x.anonymous-identity "$anon"
-        802-1x.domain-suffix-match "$domain" 802-1x.phase2-autheap "" 802-1x.private-key "" 802-1x.client-cert "")
+    settings+=(wifi-sec.key-mgmt "$key_mgmt" 802-1x.eap "$eap" 802-1x.anonymous-identity "$anon"
+        802-1x.domain-suffix-match "$domain" 802-1x.phase2-autheap "")
+    # nmcli takes the certificate out of the same .p12 or .pfx file.
+    if [ "$eap" = tls ]; then
+        # Named too, though nmcli fills it in, so a failed try puts the old one back.
+        settings+=(802-1x.phase2-auth "" 802-1x.client-cert "$client_cert" 802-1x.private-key "$(escape_key "$client_cert")")
+    else
+        settings+=(802-1x.phase2-auth "$phase2" 802-1x.private-key "" 802-1x.client-cert "")
+    fi
     case $ca in
         system) settings+=(802-1x.system-ca-certs yes 802-1x.ca-cert "") ;;
         file) settings+=(802-1x.system-ca-certs no 802-1x.ca-cert "$ca_file") ;;
@@ -78,7 +90,9 @@ fi
 [ -n "$uuid" ] && [ "$hidden" = yes ] && settings+=(802-11-wireless.hidden yes)
 # With no saved password NetworkManager asks nmcli for the new one and saves
 # it, and one try fails a wrong password in about 30 s instead of 90.
-settings+=(802-1x.password-flags 0 connection.auth-retries 1)
+secret=802-1x.password
+[ "$eap" = tls ] && secret=802-1x.private-key-password
+settings+=("$secret-flags" 0 connection.auth-retries 1)
 
 # What this try changes on a saved sign-in, to put back if it fails. The
 # password isn't: NetworkManager saves the one just tried as soon as it has it.
@@ -108,7 +122,7 @@ fi
 # An empty password in a modify keeps the saved one, which would be sent instead
 # of the one on fd 3. Marking it not saved (2) drops it.
 forget_secret() {
-    nmcli connection modify uuid "$uuid" 802-1x.password-flags 2 >/dev/null 2>&1
+    nmcli connection modify uuid "$uuid" "${1:-$secret}-flags" 2 >/dev/null 2>&1
 }
 
 finish() {
@@ -116,7 +130,7 @@ finish() {
         nmcli connection delete uuid "$uuid" >/dev/null 2>&1
     elif [ "$modified" = 1 ]; then
         forget_secret
-        nmcli connection modify uuid "$uuid" 802-1x.password-flags 0 "${restore[@]}" connection.auth-retries "$retries" >/dev/null 2>&1
+        nmcli connection modify uuid "$uuid" "$secret-flags" 0 "${restore[@]}" connection.auth-retries "$retries" >/dev/null 2>&1
     fi
 }
 # The form copies each picked certificate to its own file, named after the
@@ -124,7 +138,7 @@ finish() {
 remove_old_copies() {
     local f used
     used=$(nmcli -t -f UUID connection show 2>/dev/null | while IFS= read -r u; do
-        nmcli -e no -g 802-1x.ca-cert connection show uuid "$u" 2>/dev/null
+        nmcli -e no -g 802-1x.ca-cert,802-1x.client-cert,802-1x.private-key connection show uuid "$u" 2>/dev/null
     done)
     for f in "${XDG_DATA_HOME:-$HOME/.local/share}/mainstream/wifi-certificates/${ssid//[^A-Za-z0-9._-]/_}"-*; do
         [ -f "$f" ] || continue
@@ -132,7 +146,9 @@ remove_old_copies() {
         rm -f -- "$f"
     done
 }
-trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; finish; exit 143' TERM
+
+# NetworkManager keeps trying after nmcli is stopped, and could still connect.
+trap '[ -n "$pid" ] && { kill "$pid" 2>/dev/null; nmcli connection down uuid "$uuid" >/dev/null 2>&1; }; finish; exit 143' TERM
 
 if [ -z "$uuid" ]; then
     uuid=$(cat /proc/sys/kernel/random/uuid)
@@ -146,7 +162,7 @@ else
     # Set first, as with created: a cancel during the modify still puts it back.
     modified=1
     nmcli connection modify uuid "$uuid" "${settings[@]}" >/dev/null || { modified=0; exit 3; }
-    forget_secret && nmcli connection modify uuid "$uuid" 802-1x.password-flags 0 >/dev/null 2>&1 || { finish; exit 3; }
+    forget_secret && nmcli connection modify uuid "$uuid" "$secret-flags" 0 >/dev/null 2>&1 || { finish; exit 3; }
 fi
 
 up=(-w 60 connection up uuid "$uuid")
@@ -164,6 +180,11 @@ if [ "$code" -eq 0 ]; then
     after=(connection.auth-retries "$retries")
     [ "$created" = 1 ] && after+=(connection.autoconnect yes)
     nmcli connection modify uuid "$uuid" "${after[@]}" >/dev/null 2>&1
+    if [ "$mode" = full ] && [ "$created" = 0 ]; then
+        other=802-1x.private-key-password
+        [ "$eap" = tls ] && other=802-1x.password
+        forget_secret "$other" && nmcli connection modify uuid "$uuid" "$other-flags" 0 >/dev/null 2>&1
+    fi
     [ "$mode" = full ] && remove_old_copies
     exit 0
 fi
@@ -172,6 +193,7 @@ fi
 # certificate alike; wpa_supplicant's own lines tell them apart.
 case $(journalctl -b -q -o cat --no-pager --since "@$start" _COMM=wpa_supplicant 2>/dev/null) in
     *CTRL-EVENT-EAP-TLS-CERT-ERROR*) echo eap=cert ;;
+    *"Failed to load private key"* | *PKCS12* | *PKCS#12*) [ "$eap" = tls ] && echo eap=key ;;
     *CTRL-EVENT-EAP-FAILURE*) echo eap=credentials ;;
 esac
 finish

@@ -16,6 +16,8 @@ QtObject {
     readonly property bool onFrameAdapter: lastIpcObject.onFrameAdapter ?? false
     // Signs each person in with a user name (WPA-Enterprise, 802.1X), as eduroam does.
     readonly property bool isEnterprise: /802\.1X|WPA-EAP/.test(security)
+    // WPA3-Enterprise 192-bit, which signs in with a certificate only.
+    readonly property bool isSuiteB: /WPA-EAP-SUITE-B-192/.test(security) && !/802\.1X/.test(security)
     readonly property string device: lastIpcObject.device ?? ""
 
     property bool askingPassword: false

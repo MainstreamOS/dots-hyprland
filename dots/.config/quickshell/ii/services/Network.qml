@@ -247,6 +247,7 @@ Singleton {
         if (!ap.signInSaved)
             return;
         const caFile = (v["802-1x.ca-cert"] ?? "").replace(/^file:\/\//, "");
+        const clientCert = (v["802-1x.private-key"] ?? "").replace(/^file:\/\//, "");
         ap.signInDetails = {
             eap: (v["802-1x.eap"] ?? "").split(",")[0] || "peap",
             phase2: v["802-1x.phase2-auth"] || "mschapv2",
@@ -254,13 +255,15 @@ Singleton {
             anonymousIdentity: v["802-1x.anonymous-identity"] ?? "",
             domain: v["802-1x.domain-suffix-match"] ?? "",
             ca: caFile.length > 0 ? "file" : v["802-1x.system-ca-certs"] === "yes" ? "system" : "none",
-            caFile: caFile
+            caFile: caFile,
+            clientCert: clientCert
         };
     }
 
     // details: identity, password, eap, phase2, anonymousIdentity, domain, ca
-    // (system, file or none), caFile, mode (full, or credentials to keep the
-    // saved settings), and ssid and hidden when there is no network row.
+    // (system, file or none), caFile, clientCert (TLS), mode (full, or
+    // credentials to keep the saved settings), and ssid and hidden when there
+    // is no network row.
     function signIn(ap, details): void {
         if (signInProc.running)
             return;
@@ -273,24 +276,29 @@ Singleton {
             connectionTimeoutTimer.stop();
             changePasswordProc.signal(15);
         }
-        const d = Object.assign({ eap: "peap", phase2: "mschapv2", anonymousIdentity: "", domain: "", ca: "system", caFile: "", mode: "full" }, details);
+        const d = Object.assign({ eap: "peap", phase2: "mschapv2", anonymousIdentity: "", domain: "", ca: "system", caFile: "", clientCert: "", mode: "full" }, details);
         const ssid = ap ? ap.ssid : d.ssid;
         if (ap) {
             ap.askingPassword = false;
             ap.connectionError = "";
             ap.signInDetails = d.mode === "credentials"
                 ? Object.assign({}, ap.signInDetails, { identity: d.identity })
-                : { eap: d.eap, phase2: d.phase2, identity: d.identity, anonymousIdentity: d.anonymousIdentity, domain: d.domain, ca: d.ca, caFile: d.caFile };
+                : { eap: d.eap, phase2: d.phase2, identity: d.identity, anonymousIdentity: d.anonymousIdentity, domain: d.domain, ca: d.ca, caFile: d.caFile, clientCert: d.clientCert };
             root.wifiConnectTarget = ap;
         }
         signInProc.target = ap;
         signInProc.ssid = ssid;
+        signInProc.method = ap ? ap.signInDetails.eap ?? "" : d.eap;
         signInProc.canceled = false;
-        signInProc.input = root.passwdLine("802-1x.identity", d.identity) + root.passwdLine("802-1x.password", d.password);
+        // TLS asks for the certificate's password under its own name. Both are sent,
+        // so a saved network's method needn't be known here.
+        signInProc.input = root.passwdLine("802-1x.identity", d.identity) + root.passwdLine("802-1x.password", d.password)
+            + root.passwdLine("802-1x.private-key-password", d.password);
         signInProc.stdinEnabled = true;
         signInProc.exec(["bash", root.signInScript, "connect", ap ? root.rawSsid(ap.ssid) : ssid, (ap ? false : d.hidden) ? "yes" : "no", d.mode,
             d.eap, d.phase2, d.identity, d.anonymousIdentity, d.domain, d.ca, d.caFile,
-            ap && ap.device.length > 0 && !ap.onFrameAdapter ? ap.device : ""]);
+            ap && ap.device.length > 0 && !ap.onFrameAdapter ? ap.device : "", d.clientCert,
+            ap?.isSuiteB ? "wpa-eap-suite-b-192" : "wpa-eap"]);
     }
 
     function stopSignIn(): void {
@@ -300,12 +308,14 @@ Singleton {
         signInProc.signal(15);
     }
 
-    function signInError(code, out, err, ssid) {
+    function signInError(code, out, err, ssid, method) {
         // 5: nothing saved to sign in to, which the prompt offers to set up.
         if (code === 0 || code === 5)
             return "";
-        if (/Failed to recognize certificate|Failed to open file/.test(err))
-            return Translation.tr("That file doesn't contain a CA certificate. Choose the file your school or workplace gave you.");
+        if (/Failed to recognize certificate|Failed to open file|not a valid private key/.test(err))
+            return /private-key|client-cert/.test(err)
+                ? Translation.tr("This file doesn't contain a certificate and private key. Choose the .p12 or .pfx file you were given.")
+                : Translation.tr("That file doesn't contain a CA certificate. Choose the file your school or workplace gave you.");
         if (/Insufficient privileges|not authorized/i.test(err))
             return Translation.tr("Not authorized");
         const eap = (out.match(/^eap=(\w+)$/m) ?? [])[1];
@@ -313,6 +323,9 @@ Singleton {
             return Translation.tr("Couldn't verify the network's certificate. Check the server domain and CA certificate under More options.");
         if (eap === "credentials")
             return Translation.tr("Wrong user name or password. Check both and try again.");
+        // NetworkManager refuses a wrong certificate password itself, before wpa_supplicant logs anything.
+        if (eap === "key" || method === "tls" && /Secrets were required/.test(err))
+            return Translation.tr("Wrong certificate password. Check it and try again.");
         if (/could not be found|No suitable device|no access point/i.test(err))
             return Translation.tr("Network not found");
         if (/Timeout expired|took too long/i.test(err))
@@ -331,6 +344,7 @@ Singleton {
         id: signInProc
         property WifiAccessPoint target: null
         property string ssid: ""
+        property string method: ""
         property bool canceled: false
         property string input: ""
         environment: ({
@@ -352,7 +366,7 @@ Singleton {
         }
         onExited: (exitCode, exitStatus) => {
             const target = signInProc.target;
-            const error = signInProc.canceled ? "" : root.signInError(exitCode, signInOut.text, signInErr.text, signInProc.ssid);
+            const error = signInProc.canceled ? "" : root.signInError(exitCode, signInOut.text, signInErr.text, signInProc.ssid, signInProc.method);
             signInProc.target = null;
             if (target && (exitCode === 0 || exitCode === 5))
                 target.signInSaved = exitCode === 0;

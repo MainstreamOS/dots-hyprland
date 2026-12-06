@@ -3791,5 +3791,10 @@
   "Without a server domain, a fake network nearby could steal your password. You can find it in the Wi-Fi instructions from your school or workplace.": "Without a server domain, a fake network nearby could steal your password. You can find it in the Wi-Fi instructions from your school or workplace.",
   "Edit sign-in details": "Edit sign-in details",
   "This network asks for a user name": "This network asks for a user name",
-  "This network needs a few more details, like the server domain, before you sign in for the first time.": "This network needs a few more details, like the server domain, before you sign in for the first time."
+  "This network needs a few more details, like the server domain, before you sign in for the first time.": "This network needs a few more details, like the server domain, before you sign in for the first time.",
+  "Certificate password": "Certificate password",
+  "Your certificate": "Your certificate",
+  "Choose your certificate": "Choose your certificate",
+  "Wrong certificate password. Check it and try again.": "Wrong certificate password. Check it and try again.",
+  "This file doesn't contain a certificate and private key. Choose the .p12 or .pfx file you were given.": "This file doesn't contain a certificate and private key. Choose the .p12 or .pfx file you were given."
 }

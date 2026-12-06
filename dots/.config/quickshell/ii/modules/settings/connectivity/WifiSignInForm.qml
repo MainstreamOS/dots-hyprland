@@ -17,18 +17,24 @@ ColumnLayout {
     property string ssid: root.network?.ssid ?? ""
     property bool hidden: false
     property bool showCancel: true
-    property bool showMore: root.network?.signInMoreOptions ?? false
+    // WPA3-Enterprise 192-bit signs in with a certificate only, which is under More options.
+    readonly property bool suiteB: root.network?.isSuiteB ?? false
+    property bool showMore: (root.network?.signInMoreOptions ?? false) || root.suiteB
 
-    property string eap: "peap"
+    property string eap: root.suiteB ? "tls" : "peap"
     property string phase2: "mschapv2"
     property string ca: "system"
     property string caFile: ""
+    property string clientCert: ""
+    // The picked files' own names, shown instead of their copies' names.
+    property string caFileName: ""
+    property string clientCertName: ""
 
     readonly property bool busy: Network.signInBusy && Network.signInSsid === root.ssid
     // Any public CA's certificate passes the system check, so the domain says which server it must be.
     readonly property bool needsDomain: root.ca === "system" && domainField.text.trim().length === 0
     readonly property bool canSignIn: root.ssid.length > 0 && userField.text.trim().length > 0 && passwordField.text.length > 0
-        && !root.needsDomain && (root.ca !== "file" || root.caFile.length > 0) && !Network.signInBusy
+        && !root.needsDomain && (root.ca !== "file" || root.caFile.length > 0) && (root.eap !== "tls" || root.clientCert.length > 0) && !Network.signInBusy
 
     signal submitted(string ssid)
 
@@ -40,10 +46,15 @@ ColumnLayout {
         const d = root.network?.signInDetails;
         if (!d)
             return;
-        root.eap = d.eap === "ttls" ? "ttls" : "peap";
+        root.eap = root.suiteB ? "tls" : ["ttls", "tls"].includes(d.eap) ? d.eap : "peap";
         root.phase2 = root.eap === "ttls" && d.phase2 === "pap" ? "pap" : "mschapv2";
         root.ca = ["system", "file", "none"].includes(d.ca) ? d.ca : "system";
+        if ((d.caFile ?? "") !== root.caFile)
+            root.caFileName = "";
+        if ((d.clientCert ?? "") !== root.clientCert)
+            root.clientCertName = "";
         root.caFile = d.caFile ?? "";
+        root.clientCert = d.clientCert ?? "";
         if (userField.text.length === 0)
             userField.text = d.identity ?? "";
         if (anonField.text.length === 0)
@@ -67,7 +78,8 @@ ColumnLayout {
             anonymousIdentity: anonField.text.trim(),
             domain: domainField.text.trim(),
             ca: root.ca,
-            caFile: root.caFile
+            caFile: root.caFile,
+            clientCert: root.clientCert
         });
         root.submitted(root.ssid);
         passwordField.text = "";
@@ -90,24 +102,36 @@ ColumnLayout {
     // can't see /tmp, and it reads the home folder. Each pick gets its own copy,
     // so the file a saved sign-in uses stays until a new one signs in.
     Process {
-        id: caPicker
+        id: certPicker
+        // "ca" for the network's CA certificate, "client" for your own (.p12 or .pfx).
+        property string kind: "ca"
         command: ["bash", "-c",
-            'f=$(zenity --file-selection --filename="$HOME/" --file-filter="$2 | *.pem *.crt *.cer *.der" --title="$3") || exit 0\n'
-            + 'ext=${f##*.}; case ${ext,,} in pem|crt|cer|der) ext=${ext,,} ;; *) ext=pem ;; esac\n'
+            'f=$(zenity --file-selection --filename="$HOME/" --file-filter="$3 | $4" --title="$5") || exit 0\n'
+            + 'ext=${f##*.}; ext=${ext,,}; case " $4 " in *" *.$ext "*) ;; *) ext=${4%% *}; ext=${ext#*.} ;; esac\n'
             + 'd="${XDG_DATA_HOME:-$HOME/.local/share}/mainstream/wifi-certificates"\n'
-            + 'umask 077; mkdir -p -- "$d" && t=$(mktemp --suffix=".$ext" -- "$d/$1-ca.XXXXXX") || exit\n'
+            + 'umask 077; mkdir -p -- "$d" && t=$(mktemp --suffix=".$ext" -- "$d/$1-$2.XXXXXX") || exit\n'
             + 'cp -- "$f" "$t" || { rm -f -- "$t"; exit 1; }\n'
-            + 'printf \'%s\\n\' "$t"',
-            "--", Network.rawSsid(root.ssid).replace(/[^A-Za-z0-9._-]/g, "_"), Translation.tr("Certificate files"), Translation.tr("Choose the CA certificate")]
+            + 'printf \'%s\\n%s\' "$t" "${f##*/}"',
+            "--", Network.rawSsid(root.ssid).replace(/[^A-Za-z0-9._-]/g, "_"), certPicker.kind, Translation.tr("Certificate files"),
+            certPicker.kind === "client" ? "*.p12 *.pfx" : "*.pem *.crt *.cer *.der",
+            certPicker.kind === "client" ? Translation.tr("Choose your certificate") : Translation.tr("Choose the CA certificate")]
         stdout: StdioCollector {
-            id: caPickerOut
+            id: certPickerOut
         }
         onExited: code => {
-            const path = caPickerOut.text.replace(/\n$/, "");
+            const out = certPickerOut.text;
+            const path = out.split("\n")[0];
+            const name = out.slice(path.length + 1);
             if (code !== 0 || path.length === 0)
                 return;
             root.picks = root.picks.concat([path]);
-            root.caFile = path;
+            if (certPicker.kind === "client") {
+                root.clientCert = path;
+                root.clientCertName = name;
+            } else {
+                root.caFile = path;
+                root.caFileName = name;
+            }
             root.removeUnusedPicks();
         }
     }
@@ -119,11 +143,16 @@ ColumnLayout {
         if (Network.signInBusy)
             return;
         const d = root.network?.signInDetails ?? {};
-        const keep = all ? [d.caFile] : [d.caFile, root.caFile];
+        const keep = all ? [d.caFile, d.clientCert] : [d.caFile, d.clientCert, root.caFile, root.clientCert];
         const unused = root.picks.filter(p => !keep.includes(p));
         root.picks = root.picks.filter(p => keep.includes(p));
         if (unused.length > 0)
             Quickshell.execDetached(["rm", "-f", "--"].concat(unused));
+    }
+
+    function pickCertificate(kind) {
+        certPicker.kind = kind;
+        certPicker.running = true;
     }
 
     StyledText {
@@ -146,7 +175,7 @@ ColumnLayout {
     MaterialTextField {
         id: passwordField
         Layout.fillWidth: true
-        placeholderText: Translation.tr("Password")
+        placeholderText: root.eap === "tls" ? Translation.tr("Certificate password") : Translation.tr("Password")
         echoMode: TextInput.Password
         inputMethodHints: Qt.ImhSensitiveData
         onAccepted: root.submit()
@@ -182,19 +211,47 @@ ColumnLayout {
                         root.phase2 = "mschapv2";
                 }
                 options: [
-                    { displayName: "PEAP", icon: "", value: "peap" },
-                    { displayName: "TTLS", icon: "", value: "ttls" }
+                    { displayName: "PEAP", icon: "", value: "peap", enabled: !root.suiteB },
+                    { displayName: "TTLS", icon: "", value: "ttls", enabled: !root.suiteB },
+                    { displayName: "TLS", icon: "", value: "tls" }
                 ]
+            }
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Your certificate")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                RippleButtonWithIcon {
+                    enabled: root.eap === "tls" && !certPicker.running
+                    colBackground: Appearance.colors.colLayer3
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    materialIcon: "upload_file"
+                    mainText: Translation.tr("Choose file")
+                    onClicked: root.pickCertificate("client")
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.clientCertName || root.clientCert.split("/").pop()
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: root.eap === "tls" ? Appearance.colors.colOnLayer2 : Appearance.colors.colSubtext
+                }
             }
         }
 
         ContentSubsection {
             title: Translation.tr("Inner authentication")
             ConfigSelectionArray {
-                currentValue: root.phase2
+                // Nothing selected under TLS, which has no inner method.
+                currentValue: root.eap === "tls" ? "" : root.phase2
                 onSelected: value => root.phase2 = value
                 options: [
-                    { displayName: "MSCHAPv2", icon: "", value: "mschapv2" },
+                    { displayName: "MSCHAPv2", icon: "", value: "mschapv2", enabled: root.eap !== "tls" },
                     { displayName: "PAP", icon: "", value: "pap", enabled: root.eap === "ttls" }
                 ]
             }
@@ -225,17 +282,18 @@ ColumnLayout {
                 spacing: 10
 
                 RippleButtonWithIcon {
-                    enabled: root.ca === "file" && !caPicker.running
+                    enabled: root.ca === "file" && !certPicker.running
                     colBackground: Appearance.colors.colLayer3
                     colBackgroundHover: Appearance.colors.colLayer3Hover
                     materialIcon: "upload_file"
                     mainText: Translation.tr("Choose file")
-                    onClicked: caPicker.running = true
+                    onClicked: root.pickCertificate("ca")
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.caFile.split("/").pop()
+                    text: root.caFileName || root.caFile.split("/").pop()
+                    textFormat: Text.PlainText
                     elide: Text.ElideMiddle
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: root.ca === "file" ? Appearance.colors.colOnLayer2 : Appearance.colors.colSubtext
