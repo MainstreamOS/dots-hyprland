@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.11.19",
+  "catalogVersion": "2026.12.06",
   "defaults": {
     "geminiDefaultModel": "gemini-flash-latest",
     "ollamaSuggestedModel": "llama3.2:3b",
@@ -72,6 +72,20 @@
       "effortMap": {
         "none": "low",
         "minimal": "low",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "extra": "xhigh",
+        "max": "max",
+        "ultracode": "max"
+      }
+    },
+    "meta-muse": {
+      "levels": ["auto", "minimal", "low", "medium", "high", "extra", "max"],
+      "descProfile": "openai",
+      "effortMap": {
+        "none": "minimal",
+        "minimal": "minimal",
         "low": "low",
         "medium": "medium",
         "high": "high",
@@ -283,6 +297,50 @@
       "api_format": "openai",
       "sendTemperature": false,
       "thinkingProfile": "openai-gpt6"
+    },
+    "muse-spark": {
+      "name": "Muse Spark",
+      "icon": "meta-symbolic",
+      "description": "Online | Meta's %1 over the Model API",
+      "descriptionModelName": "Muse Spark 1.3",
+      "homepage": "https://dev.meta.ai/docs/muse-spark",
+      "endpoint": "https://api.meta.ai/v1/chat/completions",
+      "model": "muse-spark-1.3",
+      "requires_key": true,
+      "key_id": "meta",
+      "key_get_link": "https://dev.meta.ai/",
+      "key_get_description": "**Pricing**: pay-as-you-go. The Meta Model API isn't available in every country.\n\n**Instructions**: Sign in to the Meta Model API dashboard, add a payment method, open the API keys tab, click Create API key",
+      "api_format": "openai",
+      "sendTemperature": false,
+      "thinkingLevel": "",
+      "thinkingProfile": "meta-muse",
+      "extraParams": {
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    },
+    "muse-wonder": {
+      "name": "Muse Wonder",
+      "icon": "meta-symbolic",
+      "description": "Online | Meta's %1 over the Model API\nThe most capable Muse model, still in preview. Replies cost more and take longer than Muse Spark's.",
+      "descriptionModelName": "Muse Wonder 1.0",
+      "homepage": "https://dev.meta.ai/docs/muse-wonder",
+      "endpoint": "https://api.meta.ai/v1/chat/completions",
+      "model": "muse-wonder-1.0",
+      "requires_key": true,
+      "key_id": "meta",
+      "key_get_link": "https://dev.meta.ai/",
+      "key_get_description": "**Pricing**: pay-as-you-go. The Meta Model API isn't available in every country.\n\n**Instructions**: Sign in to the Meta Model API dashboard, add a payment method, open the API keys tab, click Create API key",
+      "api_format": "openai",
+      "sendTemperature": false,
+      "thinkingLevel": "high",
+      "thinkingProfile": "meta-muse",
+      "extraParams": {
+        "stream_options": {
+          "include_usage": true
+        }
+      }
     }
   },
   "cliPlans": {

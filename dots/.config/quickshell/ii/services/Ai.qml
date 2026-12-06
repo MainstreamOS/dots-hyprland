@@ -1590,6 +1590,7 @@ Singleton {
         if (model.includes("llama")) return "ollama-symbolic";
         if (model.includes("gemma")) return "google-gemini-symbolic";
         if (model.includes("deepseek")) return "deepseek-symbolic";
+        if (model.includes("muse-glimmer")) return "meta-symbolic";
         if (/^phi\d*:/i.test(model)) return "microsoft-symbolic";
         return "ollama-symbolic";
     }

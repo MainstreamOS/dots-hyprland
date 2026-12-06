@@ -68,6 +68,13 @@ test('the shipped catalog is read whole and every name in it leads somewhere', (
     }
 });
 
+test('every logo the shipped catalog names is one the shell has', () => {
+    const entries = [shipped.geminiGroup, ...Object.values(shipped.geminiApiCatalog), ...Object.values(shipped.apiModels)];
+    for (const {name, icon} of entries) {
+        if (icon) assert.ok(fs.existsSync(path.join(ii, 'assets/icons', `${icon}.svg`)), `${name} names the missing logo ${icon}`);
+    }
+});
+
 test('a catalog this shell cannot read is refused by name', () => {
     for (const [input, error] of [
         ['', 'empty-input'],
