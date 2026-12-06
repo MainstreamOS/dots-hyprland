@@ -74,6 +74,9 @@ def add_labels(obj, line, file):
             continue
         if not text or "\n" in text or "%1" in text or len(text) > 160:
             continue
+        # A conditional label's ellipsis branch is progress shown while something runs.
+        if "?" in value and text.endswith(("...", "…")):
+            continue
         # Choice labels, tooltip text and notices can help find their setting,
         # but cannot be revealed as independent controls.
         standalone_text = (obj["type"] not in TEXT_TYPES
