@@ -535,9 +535,7 @@ Singleton {
             property JsonObject apps: JsonObject {
                 property string bluetooth: "blueman-manager"
                 property string changePassword: "kitty -1 --hold=yes fish -i -c 'passwd'"
-                property string network: "nm-connection-editor"
                 property string manageUser: "gnome-control-center"
-                property string networkEthernet: "nm-connection-editor"
                 property string taskManager: "resources"
                 property string terminal: "kitty -1" // This is only for shell actions
                 property string update: "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'"
