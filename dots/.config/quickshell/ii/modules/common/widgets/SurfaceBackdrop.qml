@@ -15,7 +15,7 @@ Loader {
     property var settings: Config.options.bar.backdrop
     // Solid has plain blur when its color is see-through. Keep it neutral
     // even if a previously selected Glass preset left lens settings behind.
-    readonly property var look: root.settings.enable ? root.settings : BackdropPresets.shipped[0]
+    readonly property var look: BackdropPresets.backdropOn(root.settings) ? root.settings : BackdropPresets.shipped[0]
     property real topLeftRadius: 0
     property real topRightRadius: 0
     property real bottomLeftRadius: 0

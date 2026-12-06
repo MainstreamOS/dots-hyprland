@@ -76,8 +76,17 @@ Singleton {
         return Math.max(0, Math.min(0.22, y))
     }
     property real autoContentTransparency: 0.9
-    property real backgroundTransparency: Config?.options.appearance.transparency.enable ? Config?.options.appearance.transparency.automatic ? autoBackgroundTransparency : Config?.options.appearance.transparency.backgroundTransparency : 0
-    property real contentTransparency: Config?.options.appearance.transparency.automatic ? autoContentTransparency : Config?.options.appearance.transparency.contentTransparency
+    // The Transparency switch in Settings > Quick. Off, every surface is drawn solid, but the
+    // values chosen for them stay saved, so turning it back on brings each one back as it was.
+    readonly property bool transparencyOn: Config?.options.appearance.transparency.enable ?? true
+    readonly property real chosenBackgroundTransparency: Config?.options.appearance.transparency.automatic ? autoBackgroundTransparency : Config?.options.appearance.transparency.backgroundTransparency
+    readonly property real chosenContentTransparency: Config?.options.appearance.transparency.automatic ? autoContentTransparency : Config?.options.appearance.transparency.contentTransparency
+    property real backgroundTransparency: transparencyOn ? chosenBackgroundTransparency : 0
+    property real contentTransparency: transparencyOn ? chosenContentTransparency : 0
+    // A surface's own opacity setting as drawn: stock (-1) while the switch is off.
+    function ownOpacity(opacity) {
+        return transparencyOn ? (opacity ?? -1) : -1
+    }
 
     // What the bar and the dock are laid over, read along each screen edge
     // rather than across the whole picture: a bright sky over a dark
@@ -201,7 +210,7 @@ Singleton {
     }
     // Only a palette pill given an opacity of its own turns: the stock one is
     // a faint tint that turning would only lose against the strip.
-    readonly property bool barPillTurns: colors.barWidgetPick === "" && (Config.options?.bar.widgetOpacity ?? -1) >= 0
+    readonly property bool barPillTurns: colors.barWidgetPick === "" && ownOpacity(Config.options?.bar.widgetOpacity) >= 0
     readonly property var barPillAsIs: barPillPlaces(barBackdrop, colors.colBarWidget, false)
     // And only when its content does not read on it as it is and turning it
     // helps. A see-through pill turned for nothing sinks into the strip it
@@ -255,8 +264,8 @@ Singleton {
     // keeps its own side.
     readonly property bool dockOwnFlipped: contentFlipped([dockBackdrop], [dockBackdrop])
     readonly property bool barDockStock: colors.barBackgroundPick === "" && colors.barWidgetPick === ""
-        && colors.dockPick === "" && (Config.options?.bar.backgroundOpacity ?? -1) < 0
-        && (Config.options?.bar.widgetOpacity ?? -1) < 0 && (Config.options?.dock.backgroundOpacity ?? -1) < 0
+        && colors.dockPick === "" && ownOpacity(Config.options?.bar.backgroundOpacity) < 0
+        && ownOpacity(Config.options?.bar.widgetOpacity) < 0 && ownOpacity(Config.options?.dock.backgroundOpacity) < 0
         && (Config.options?.bar.showBackground ?? true) && (Config.options?.dock.showBackground ?? true)
     readonly property bool dockJoinsBar: {
         if (!dockLeads || !autoIconContrast || barDockStock)
@@ -452,7 +461,7 @@ Singleton {
         ? hazed(colors.colDockBackground, colors.dockStockAlpha * 0.6, Config.options.dock.backdrop.haze) : drawerSurface
     readonly property color launcherTileBackground: BackdropPresets.dockIsFrost
         ? ColorUtils.applyAlpha(launcherWorkspaceContent.colSurfaceContainerLow, 0.28) : launcherWorkspaceContent.colSurfaceContainerLow
-    readonly property real launcherDimOpacity: m3colors.darkmode ? 0.90 : 0.85
+    readonly property real launcherDimOpacity: !transparencyOn ? 1 : m3colors.darkmode ? 0.90 : 0.85
     readonly property color launcherDimColor: colors.launcherPick !== ""
         ? ColorUtils.mix(colors.launcherPick, colors.colLayer0Base, 0.2) : colors.colLayer0Base
     readonly property color launcherPanelBackground: BackdropPresets.dockIsFrost
@@ -1046,11 +1055,15 @@ Singleton {
         // The strip and the dock are both drawn on layer 0, so they start from
         // one number rather than two that merely happen to agree.
         readonly property real layer0StockAlpha: colLayer0.a
+        // Layers 0 and 1 as they'll be once the Transparency switch is on again, so a
+        // transparency slider dimmed while it's off still shows what comes back.
+        readonly property real layer0ChosenAlpha: 1 - root.chosenBackgroundTransparency
+        readonly property real layer1ChosenAlpha: 1 - root.chosenContentTransparency
         readonly property string barBackgroundPick: modePick(Config.options?.bar.backgroundColorDark, Config.options?.bar.backgroundColorLight)
         // Every style starts from the same see-through, so picking a shape on
         // the style page never changes how solid the bar looks with it.
         readonly property real barStockAlpha: layer0StockAlpha
-        property color colBarBackground: surfaceColor(barBackgroundPick, colLayer0, Config.options?.bar.backgroundOpacity, barStockAlpha)
+        property color colBarBackground: surfaceColor(barBackgroundPick, colLayer0, root.ownOpacity(Config.options?.bar.backgroundOpacity), barStockAlpha)
         // The float style's outline wears the strip's own alpha: a hairline
         // that kept full strength while the strip went see-through read as a
         // wire rectangle floating around nothing.
@@ -1085,7 +1098,7 @@ Singleton {
         // Overview keeps the pill light enough for the compositor's blur to
         // show through. An explicit opacity applies to every style.
         readonly property real dockStockAlpha: layer0StockAlpha
-        property color colDockBackground: surfaceColor(dockPick, colLayer0, Config.options?.dock.backgroundOpacity, dockStockAlpha)
+        property color colDockBackground: surfaceColor(dockPick, colLayer0, root.ownOpacity(Config.options?.dock.backgroundOpacity), dockStockAlpha)
         // The dock's surface is also drawn over the launcher's dim, as the
         // dock raised above it and as the app list, and each takes its
         // outline from the content drawn there.
@@ -1119,7 +1132,7 @@ Singleton {
         // and a pick made for the dock can bury them where names are read.
         readonly property string launcherPick: root.autoIconContrast ? dockPick : ""
         readonly property real launcherOpacity: root.autoIconContrast && !BackdropPresets.dockIsGlass
-            ? (Config.options?.dock.backgroundOpacity ?? -1) : -1
+            ? root.ownOpacity(Config.options?.dock.backgroundOpacity) : -1
         property color colLauncherPanel: surfaceColor(launcherPick, m3colors.m3surfaceContainer, launcherOpacity, layer0StockAlpha)
         // Drawn under the whole panel, so a see-through one shows it as a
         // gray slab. It keeps its full strength under the stock panel and
@@ -1136,7 +1149,7 @@ Singleton {
         readonly property real barWidgetStockAlpha: colLayer1.a
         // The slot for the mode on screen; the other waits for its mode.
         readonly property string barWidgetPick: modePick(Config.options?.bar.widgetColorDark, Config.options?.bar.widgetColorLight)
-        property color colBarWidget: surfaceColor(barWidgetPick, colLayer1, Config.options?.bar.widgetOpacity, barWidgetStockAlpha)
+        property color colBarWidget: surfaceColor(barWidgetPick, colLayer1, root.ownOpacity(Config.options?.bar.widgetOpacity), barWidgetStockAlpha)
         property color colOnLayer1: m3colors.m3onSurfaceVariant;
         property color colOnLayer1Inactive: ColorUtils.mix(colOnLayer1, colLayer1, 0.45);
         property color colLayer1Hover: ColorUtils.transparentize(ColorUtils.mix(colLayer1, colOnLayer1, 0.92), root.contentTransparency)

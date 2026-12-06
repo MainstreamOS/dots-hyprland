@@ -18,16 +18,23 @@ Singleton {
         { displayName: Translation.tr("Glass"), enable: true, opacity: 0.55, blur: 4, haze: 0.076, magnification: 1, offsetX: 0, offsetY: 0 },
     ]
     readonly property var all: root.shipped.concat(Array.from(Config.options.appearance.backdropPresets))
-    readonly property bool dockIsFrost: root.indexFor(Config.options.dock) === 1
+    // With the Transparency switch off no preset is drawn see-through, though indexFor still
+    // names the saved one for Settings. Read from Config, since Appearance reads these.
+    readonly property bool transparencyOn: Config.options.appearance.transparency.enable
+    function backdropOn(backdrop) {
+        return root.transparencyOn && backdrop.enable;
+    }
+    readonly property bool dockIsFrost: root.transparencyOn && root.indexFor(Config.options.dock) === 1
     // The preset look behind the desktop widgets: Frost, Glass, or whatever the dock has.
     // Null for Solid and the plain blur, and for a dock on Solid, which has none to follow.
     readonly property var widgetLook: {
+        if (!root.transparencyOn) return null;
         const style = Config.options.background.widgets.blur.style;
         if (style === "frost") return root.shipped[1];
         if (style === "glass") return root.shipped[2];
         return style === "follow" && Config.options.dock.backdrop.enable ? Config.options.dock.backdrop : null;
     }
-    readonly property bool widgetBlurred: root.widgetLook !== null || Config.options.background.widgets.blur.style === "blur"
+    readonly property bool widgetBlurred: root.widgetLook !== null || (root.transparencyOn && Config.options.background.widgets.blur.style === "blur")
     // One tint for every card. The plain blur keeps the card's own color. A preset's haze lifts
     // the card toward its text, so there the theme's background firms up only as far as the text needs.
     readonly property color widgetTint: {
@@ -44,7 +51,7 @@ Singleton {
         }
         return Appearance.hazed(base, 0.85, look.haze);
     }
-    readonly property bool dockIsGlass: root.indexFor(Config.options.dock) === 2
+    readonly property bool dockIsGlass: root.transparencyOn && root.indexFor(Config.options.dock) === 2
 
     // The same three for windows. The opacity comes with them, since blur only shows
     // through a see-through window. The focused window stays opaque in every one,

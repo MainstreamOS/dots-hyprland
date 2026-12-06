@@ -595,7 +595,7 @@ Item { // Bar content region
     // curve is blended once instead of twice.
     Loader {
         id: backdropSource
-        active: Config.options.bar.showBackground && (Config.options.bar.backdrop.enable || Appearance.colors.colBarBackground.a < 1)
+        active: Config.options.bar.showBackground && (BackdropPresets.backdropOn(Config.options.bar.backdrop) || Appearance.colors.colBarBackground.a < 1)
         sourceComponent: ScreenWallpaperSource {}
     }
     SurfaceBackdrop {

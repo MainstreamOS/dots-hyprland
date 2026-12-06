@@ -185,7 +185,7 @@ Scope { // Scope
 
             readonly property DockContent content: DockContent {
                 dimmed: dockRoot.launcherDimmed && (dockRoot.usesOverviewBackdrop
-                    || !Config.options.dock.backdrop.enable || !(backdropSource.item?.available ?? false))
+                    || !BackdropPresets.backdropOn(Config.options.dock.backdrop) || !(backdropSource.item?.available ?? false))
             }
             // The content colors as this dock draws them. A button's fill
             // already eases to a new color on the curve the dim fades on, so
@@ -576,7 +576,7 @@ Scope { // Scope
                         // where it always did.
                         Loader {
                             id: backdropSource
-                            active: dockRoot.showBackground && (Config.options.dock.backdrop.enable || Appearance.colors.colDockBackground.a < 1)
+                            active: dockRoot.showBackground && (BackdropPresets.backdropOn(Config.options.dock.backdrop) || Appearance.colors.colDockBackground.a < 1)
                             sourceComponent: ScreenWallpaperSource {}
                         }
                         // Keep the wallpaper sample ready to fade back in when the launcher closes.
@@ -584,7 +584,7 @@ Scope { // Scope
                             id: dockBackdrop
                             settings: Config.options.dock.backdrop
                             source: backdropSource.item
-                            opacity: dockRoot.usesOverviewBackdrop || ((!Config.options.dock.backdrop.enable || BackdropPresets.dockIsGlass)
+                            opacity: dockRoot.usesOverviewBackdrop || ((!BackdropPresets.backdropOn(Config.options.dock.backdrop) || BackdropPresets.dockIsGlass)
                                 && (dockRoot.overLauncher || dockRoot.overWindowOverview)) ? 0 : 1
                             Behavior on opacity {
                                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)

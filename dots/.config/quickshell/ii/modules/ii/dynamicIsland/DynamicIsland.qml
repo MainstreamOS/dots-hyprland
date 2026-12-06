@@ -295,7 +295,7 @@ Scope {
                     bottomRightRadius: bottomLeftRadius
                     Loader {
                         id: backdropSource
-                        active: Config.options.bar.backdrop.enable || Appearance.colors.colBarBackground.a < 1
+                        active: BackdropPresets.backdropOn(Config.options.bar.backdrop) || Appearance.colors.colBarBackground.a < 1
                         sourceComponent: ScreenWallpaperSource {}
                     }
                     SurfaceBackdrop {

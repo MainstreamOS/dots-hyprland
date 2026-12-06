@@ -250,7 +250,10 @@ Scope {
                 easing.type: Easing.OutQuad
             }
 
-            onVisibleChanged: if (visible) wallpaperSample.scheduleUpdate()
+            // A solid dim hides the blurred wallpaper completely, so it isn't sampled or blurred.
+            readonly property bool sampling: Appearance.launcherDimOpacity < 1
+            onVisibleChanged: if (visible && sampling) wallpaperSample.scheduleUpdate()
+            onSamplingChanged: if (visible && sampling) wallpaperSample.scheduleUpdate()
 
             readonly property var pic: wallpaperSource.picture
 
@@ -280,7 +283,7 @@ Scope {
 
             Connections {
                 target: overviewBackdrop.pic
-                enabled: overviewBackdrop.visible
+                enabled: overviewBackdrop.visible && overviewBackdrop.sampling
                 ignoreUnknownSignals: true
                 function onStatusChanged() { wallpaperSample.scheduleUpdate(); }
                 function onSourceChanged() { wallpaperSample.scheduleUpdate(); }
@@ -293,7 +296,7 @@ Scope {
             Connections {
                 target: GlobalStates
                 function onOverviewOpenChanged() {
-                    if (GlobalStates.overviewOpen && panelWindow.monitorIsFocused)
+                    if (GlobalStates.overviewOpen && panelWindow.monitorIsFocused && overviewBackdrop.sampling)
                         wallpaperSample.scheduleUpdate();
                 }
             }
@@ -301,6 +304,7 @@ Scope {
             FastBlur {
                 id: wallpaperBlur
                 anchors.fill: parent
+                visible: overviewBackdrop.sampling
                 source: wallpaperSample
                 radius: 56
             }

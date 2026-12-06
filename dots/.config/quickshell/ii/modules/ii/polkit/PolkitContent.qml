@@ -31,7 +31,7 @@ Item {
     Rectangle {
         id: bg
         anchors.fill: parent
-        color: Appearance.colors.colScrim
+        color: Appearance.transparencyOn ? Appearance.colors.colScrim : Appearance.m3colors.m3background
         opacity: 0
         Component.onCompleted: {
             opacity = 1
