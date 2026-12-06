@@ -23,6 +23,10 @@ Singleton {
     property bool wifiScanning: false
     property bool wifiConnecting: connectProc.running
     property WifiAccessPoint wifiConnectTarget
+    // nmcli saves a profile for a home network before its password is asked
+    // for, so views hold their rows from the click until the join ends, as for a prompt.
+    property WifiAccessPoint firstJoinTarget: null
+    readonly property WifiAccessPoint firstJoin: root.wifiConnectTarget && root.wifiConnectTarget === root.firstJoinTarget ? root.wifiConnectTarget : null
     readonly property list<WifiAccessPoint> wifiNetworks: []
     // A network joined on a Steam Frame adapter is only shown when the computer's own card has none.
     readonly property WifiAccessPoint active: wifiNetworks.find(n => n.active && !n.onFrameAdapter)
@@ -92,7 +96,7 @@ Singleton {
 
     function freeRetiredNetworks() {
         const all = [...root.wifiNetworks, ...root.retiredNetworks, ...(root.frameProfile ? [root.frameProfile] : [])];
-        if (all.some(n => n.askingPassword))
+        if (all.some(n => n.askingPassword) || root.firstJoin)
             return;
         for (const network of root.retiredNetworks)
             network.destroy();
@@ -145,6 +149,7 @@ Singleton {
         if (accessPoint.frameProfile)
             return;
         accessPoint.askingPassword = false;
+        root.firstJoinTarget = accessPoint.isSecure && !accessPoint.isSaved ? accessPoint : null;
         root.wifiConnectTarget = accessPoint;
         // exec() ends an attempt still running, and that one's exit arrives after this target is set.
         connectProc.superseded = connectProc.running;
@@ -168,6 +173,8 @@ Singleton {
 
     function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
         // TODO: enterprise wifi with username
+        if (root.firstJoinTarget !== network)
+            root.firstJoinTarget = null;
         network.askingPassword = false;
         network.connectionError = ""; // Clear previous errors
         root.wifiConnectTarget = network;

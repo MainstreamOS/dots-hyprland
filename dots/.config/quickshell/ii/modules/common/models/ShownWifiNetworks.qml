@@ -3,7 +3,8 @@ import qs.services
 import qs.services.network
 
 // The Wi-Fi networks as one view shows them. While one of them asks for a
-// password they stay as they are, so the row being typed in keeps its place.
+// password or joins for the first time they stay as they are, so the row
+// being typed in keeps its place.
 NestableObject {
     id: root
 
@@ -11,7 +12,7 @@ NestableObject {
     property var savedNetworks: []
     property var availableNetworks: []
     property WifiAccessPoint active: null
-    readonly property bool held: root.networks.concat(root.savedNetworks).some(n => n?.askingPassword ?? false)
+    readonly property bool held: root.networks.concat(root.savedNetworks).some(n => n?.askingPassword ?? false) || Network.firstJoin !== null
     readonly property var current: [Network.friendlyWifiNetworks, Network.savedNetworks, Network.availableNetworks, Network.active]
 
     function update() {
