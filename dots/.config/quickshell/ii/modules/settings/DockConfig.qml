@@ -401,7 +401,8 @@ ContentPage {
         ConfigSlider {
             text: Translation.tr("Background")
             visible: Appearance.sizes.dockShowBackground
-            stopIndicatorValues: [Appearance.colors.dockStockAlpha]
+            enabled: Appearance.transparencyOn
+            stopIndicatorValues: [Appearance.colors.layer0ChosenAlpha]
             buttonIcon: "wallpaper"
             // The track stops where the dock stops being frosted rather than at
             // nothing, so every point along it answers the same way. Running it
@@ -410,7 +411,7 @@ ContentPage {
             to: 1
             value: Math.max(Appearance.colors.surfaceOpacityFloor,
                 Config.options.dock.backgroundOpacity < 0
-                    ? Appearance.colors.dockStockAlpha : Config.options.dock.backgroundOpacity)
+                    ? Appearance.colors.layer0ChosenAlpha : Config.options.dock.backgroundOpacity)
             onMoved: {
                 if (Math.abs(value - Config.options.dock.backgroundOpacity) < 0.005)
                     return;
@@ -420,6 +421,7 @@ ContentPage {
 
         ConfigResetButton {
             visible: Config.options.dock.backgroundOpacity >= 0
+            enabled: Appearance.transparencyOn
             Layout.leftMargin: 8
             Layout.topMargin: 2
             buttonText: Translation.tr("Reset to default transparency")
