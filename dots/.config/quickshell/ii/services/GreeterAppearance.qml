@@ -16,6 +16,12 @@ Singleton {
     readonly property bool available: themeAvailable && helperAvailable
     readonly property bool busy: applyDelay.running || writer.running
     property int confirmedSize: 100
+    property bool themeInstalled: false
+    property bool formatsSupported: false
+    readonly property bool formatsAvailable: themeInstalled && formatsSupported
+    // Keys whose last write failed, so each page can say so by its own row.
+    property var failedFormats: ({})
+    property var pendingFormats: ({})
 
     function readClockSize(text, fallback) {
         let section = "General";
@@ -30,6 +36,7 @@ Singleton {
     }
 
     function readSettings() {
+        root.themeInstalled = defaults.text().length > 0;
         root.themeAvailable = root.readClockSize(defaults.text(), -1) !== -1;
         if (root.busy) return;
         root.confirmedSize = root.readClockSize(overrides.text(), root.readClockSize(defaults.text(), 100));
@@ -51,6 +58,22 @@ Singleton {
         writer.sentSize = root.clockSize;
         writer.command = ["pkexec", "/usr/local/bin/sddm-bg-helper", "--clock-size", String(writer.sentSize)];
         writer.running = true;
+    }
+
+    function setLoginFormat(key, value) {
+        if (!root.formatsAvailable) return;
+        root.pendingFormats[key] = String(value);
+        root.writeNextFormat();
+    }
+
+    function writeNextFormat() {
+        if (formatWriter.running) return;
+        const key = Object.keys(root.pendingFormats)[0];
+        if (key === undefined) return;
+        formatWriter.key = key;
+        formatWriter.command = ["pkexec", "/usr/local/bin/sddm-bg-helper", "--login-format", key, root.pendingFormats[key]];
+        delete root.pendingFormats[key];
+        formatWriter.running = true;
     }
 
     FileView {
@@ -78,6 +101,11 @@ Singleton {
         running: true
         onExited: code => root.helperAvailable = code === 0
     }
+    Process {
+        command: ["/usr/local/bin/sddm-bg-helper", "--supports-login-formats"]
+        running: true
+        onExited: code => root.formatsSupported = code === 0
+    }
     Timer {
         id: applyDelay
         interval: 250
@@ -98,6 +126,17 @@ Singleton {
             } else {
                 overrides.reload();
             }
+        }
+    }
+    Process {
+        id: formatWriter
+        property string key: ""
+        onExited: code => {
+            const failed = Object.assign({}, root.failedFormats);
+            if (code === 0) delete failed[key];
+            else failed[key] = true;
+            root.failedFormats = failed;
+            root.writeNextFormat();
         }
     }
 }

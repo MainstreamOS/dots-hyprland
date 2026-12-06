@@ -1,16 +1,55 @@
 #!/usr/bin/env bash
-# Helper for the login screen wallpaper and clock size.
+# Helper for the login screen wallpaper, clock size and formats.
 # Intended to be run via pkexec with a matching polkit rule that
 # allows passwordless execution.
 #
 # Usage: sddm-bg-helper.sh <source> <dest>
 #        sddm-bg-helper.sh --clear <dest>
 #        sddm-bg-helper.sh --clock-size <percent>
+#        sddm-bg-helper.sh --login-format KEY VALUE
 
 set -euo pipefail
 
 
 if [[ "${1:-}" == --supports-clock-size ]]; then
+    exit 0
+fi
+
+# Formats the login screen shares with the bar. They name no account, so they
+# come before the caller check and an update can seed them as root.
+if [[ "${1:-}" == --supports-login-formats ]]; then
+    exit 0
+fi
+if [[ "${1:-}" == --login-format ]]; then
+    [[ $# -eq 3 ]] || exit 2
+    case "$2=$3" in
+        "clockFormat=hh:mm"|"clockFormat=h:mm ap"|"clockFormat=h:mm AP") ;;
+        "dateFormat=ddd, dd/MM"|"dateFormat=ddd, dd.MM"|"dateFormat=ddd, MM/dd") ;;
+        videoFrameRate=0|videoFrameRate=15|videoFrameRate=30) ;;
+        *) exit 2 ;;
+    esac
+    theme_dir=/usr/share/sddm/themes/pixie
+    [[ -d "$theme_dir" && ! -L "$theme_dir" ]] || exit 1
+    # Root's alone, unlike Pixie's installer makes it, so one account can't lock the others out.
+    state_dir=/var/lib/pixie-sddm
+    [[ ! -L "$state_dir" ]] || exit 1
+    install -d -m 0755 -o root -g root "$state_dir"
+    exec 9<"$state_dir"
+    # Even so, any account can open the directory and hold its lock, so the wait is capped.
+    flock -w 10 9 || exit 1
+    state="$state_dir/state.conf"
+    if [[ -L "$state" ]]; then
+        rm -f -- "$state"
+    elif [[ -e "$state" && ! -f "$state" ]]; then
+        exit 1
+    fi
+    tmp="$(mktemp -p "$state_dir" .state.XXXXXX)"
+    {
+        if [[ -f "$state" ]]; then grep -v -- "^$2=" "$state" || true; fi
+        printf '%s=%s\n' "$2" "$3"
+    } > "$tmp"
+    chmod 644 "$tmp"
+    mv -f -- "$tmp" "$state"
     exit 0
 fi
 

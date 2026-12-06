@@ -303,7 +303,7 @@ ContentPage {
                     StyledToolTip {
                         extraVisibleCondition: false
                         alternativeVisibleCondition: videoFrameRateInfo.containsMouse
-                        text: Translation.tr("How often a video wallpaper is redrawn, on the desktop and on the lock and login screens. A lower rate costs less power.")
+                        text: GreeterAppearance.formatsAvailable ? Translation.tr("How often a video wallpaper is redrawn, on the desktop and on the lock and login screens. A lower rate costs less power.") : Translation.tr("How often a video wallpaper is redrawn, on the desktop and on the lock screen. A lower rate costs less power.")
                     }
                 }
             }
@@ -316,8 +316,7 @@ ContentPage {
                     // The desktop's player reads its options once, when it starts,
                     // so the wallpaper goes back up for a new rate to take hold.
                     // The lock and the login screen read the number itself.
-                    Quickshell.execDetached(["bash", "-c",
-                        `command -v pixie-sddm-set-state >/dev/null 2>&1 && pixie-sddm-set-state videoFrameRate ${JSON.stringify(String(newValue))}; :`]);
+                    GreeterAppearance.setLoginFormat("videoFrameRate", newValue);
                     if (Wallpapers.isVideoFile(Config.options.background.wallpaperPath))
                         Quickshell.execDetached(["env", `VIDEO_FPS_CAP_OVERRIDE=${newValue}`, Directories.wallpaperSwitchScriptPath,
                             "--noswitch", "--picture-only", "--keep-slideshow"]);
@@ -328,6 +327,13 @@ ContentPage {
                     { displayName: Translation.tr("Unlimited"), value: 0 },
                 ]
             }
+        }
+        StyledText {
+            Layout.fillWidth: true
+            visible: !!GreeterAppearance.failedFormats.videoFrameRate
+            wrapMode: Text.WordWrap
+            color: Appearance.m3colors.m3error
+            text: Translation.tr("Couldn't update the login screen. It will keep its old setting until you choose again.")
         }
     }
 

@@ -3737,5 +3737,9 @@
   "Bring window to top": "Bring window to top",
   "Raise or lower window": "Raise or lower window",
   "Focus specific window": "Focus specific window",
-  "Send custom event": "Send custom event"
+  "Send custom event": "Send custom event",
+  "The login screen uses these formats too, for all users. Takes effect the next time it opens.": "The login screen uses these formats too, for all users. Takes effect the next time it opens.",
+  "Couldn't update the login screen. It will keep its old setting until you choose again.": "Couldn't update the login screen. It will keep its old setting until you choose again.",
+  "How often a video wallpaper is redrawn, on the desktop and on the lock screen. A lower rate costs less power.": "How often a video wallpaper is redrawn, on the desktop and on the lock screen. A lower rate costs less power.",
+  "Login screen settings aren't available on your PC. They need Mainstream's login screen.": "Login screen settings aren't available on your PC. They need Mainstream's login screen."
 }

@@ -143,10 +143,7 @@ ContentPage {
                         } else {
                             Quickshell.execDetached(["bash", "-c", `sed -i 's/\\TIME\\b/TIME12/' '${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf'`]);
                         }
-                        // Sync to pixie-sddm if installed (helper upserts a single
-                        // key without clobbering other state). Silently no-ops on
-                        // boxes that don't have the helper on $PATH.
-                        Quickshell.execDetached(["bash", "-c", `command -v pixie-sddm-set-state >/dev/null 2>&1 && pixie-sddm-set-state clockFormat ${JSON.stringify(newValue)} || true`]);
+                        GreeterAppearance.setLoginFormat("clockFormat", newValue);
                         Config.options.time.format = newValue;
                     }
                     options: [
@@ -176,8 +173,7 @@ ContentPage {
                             Config.options.time.shortDateFormat = "MM/dd";
                             Config.options.time.dateWithYearFormat = "MM/dd/yyyy";
                         }
-                        // Sync to pixie-sddm if installed.
-                        Quickshell.execDetached(["bash", "-c", `command -v pixie-sddm-set-state >/dev/null 2>&1 && pixie-sddm-set-state dateFormat ${JSON.stringify(newValue)} || true`]);
+                        GreeterAppearance.setLoginFormat("dateFormat", newValue);
                     }
                     options: [
                         { displayName: Translation.tr("dd/MM"), value: "ddd, dd/MM" },
@@ -186,6 +182,21 @@ ContentPage {
                     ]
                 }
             }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            visible: GreeterAppearance.formatsAvailable
+            wrapMode: Text.WordWrap
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("The login screen uses these formats too, for all users. Takes effect the next time it opens.")
+        }
+        StyledText {
+            Layout.fillWidth: true
+            visible: !!(GreeterAppearance.failedFormats.clockFormat || GreeterAppearance.failedFormats.dateFormat)
+            wrapMode: Text.WordWrap
+            color: Appearance.m3colors.m3error
+            text: Translation.tr("Couldn't update the login screen. It will keep its old setting until you choose again.")
         }
     }
 

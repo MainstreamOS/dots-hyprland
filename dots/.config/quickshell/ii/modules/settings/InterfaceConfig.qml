@@ -285,6 +285,7 @@ ContentPage {
         }
         StyledText {
             Layout.fillWidth: true
+            visible: GreeterAppearance.themeInstalled
             wrapMode: Text.WordWrap
             color: Appearance.colors.colSubtext
             text: Translation.tr("Changes the login clock for all users. Takes effect the next time the login screen opens.")
@@ -294,7 +295,7 @@ ContentPage {
             visible: !GreeterAppearance.available || GreeterAppearance.error.length > 0
             wrapMode: Text.WordWrap
             color: GreeterAppearance.error.length ? Appearance.m3colors.m3error : Appearance.colors.colSubtext
-            text: GreeterAppearance.error || Translation.tr("Update Mainstream to enable this setting.")
+            text: GreeterAppearance.error || (GreeterAppearance.themeInstalled ? Translation.tr("Update Mainstream to enable this setting.") : Translation.tr("Login screen settings aren't available on your PC. They need Mainstream's login screen."))
         }
     }
 

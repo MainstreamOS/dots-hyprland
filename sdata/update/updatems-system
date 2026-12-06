@@ -158,6 +158,10 @@ say()  { printf '%s==>%s %s\n' "$c_blue"   "$c_rst" "$*"; }
 ok()   { printf '%s OK%s  %s\n' "$c_green"  "$c_rst" "$*"; }
 warn() { printf '%s ! %s  %s\n' "$c_yellow" "$c_rst" "$*" >&2; }
 
+# The clone belongs to the person this runs for, whether they came
+# through sudo or pkexec, so its owner names them.
+UMS_PERSON="${SUDO_USER:-$(stat -c %U "$REPO_DIR" 2>/dev/null || true)}"
+
 # Messages in the caller's language, through the same files the shell reads:
 # the installed library, or the clone's copy on the hop that first brings it.
 if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
@@ -168,9 +172,7 @@ elif [[ -r "$REPO_DIR/sdata/lib/tr.sh" ]]; then
     source "$REPO_DIR/sdata/lib/tr.sh"
 fi
 if declare -F tr_init >/dev/null; then
-    # The clone belongs to the person this runs for, whether they came
-    # through sudo or pkexec, so its owner names the language.
-    tr_init "${SUDO_USER:-$(stat -c %U "$REPO_DIR" 2>/dev/null || true)}"
+    tr_init "$UMS_PERSON"
 else
     t()  { printf '%s' "$1"; }
     tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
@@ -435,6 +437,20 @@ if getent passwd sddm >/dev/null 2>&1; then
             rm -rf "$PIXIE_TMP"
         fi
     fi
+
+    # The login screen follows the bar's formats from the next change in Settings.
+    # Any it doesn't have yet are seeded, so earlier choices show there too.
+    if [[ -d "$PIXIE_DIR" && -x /usr/local/bin/sddm-bg-helper ]] && command -v jq >/dev/null; then
+        if [[ -n "$UMS_PERSON" ]]; then
+            _seed_cfg="$(getent passwd "$UMS_PERSON" | cut -d: -f6)/.config/illogical-impulse/config.json"
+            _seed_state=/var/lib/pixie-sddm/state.conf
+            [[ -r "$_seed_cfg" ]] && while IFS='=' read -r _key _value; do
+                [[ -n "$_value" ]] || continue
+                [[ -f "$_seed_state" && ! -L "$_seed_state" ]] && grep -q "^${_key}=" "$_seed_state" && continue
+                timeout 30 /usr/local/bin/sddm-bg-helper --login-format "$_key" "$_value" </dev/null 2>/dev/null || true
+            done < <(jq -r '"clockFormat=\(.time.format // "")", "dateFormat=\(.time.dateFormat // "")", "videoFrameRate=\(.background.videoFrameRate // "" | tostring)"' "$_seed_cfg" 2>/dev/null)
+        fi
+    fi
 fi
 
 # ── Printing ──────────────────────────────────────────────────────────────
@@ -573,7 +589,6 @@ fi
 # leaves the group afterwards stays out. Local accounts with a login shell
 # only: a directory service's users are not /etc/group's to hold.
 GAMEMODE_LEDGER=/var/lib/mainstream/gamemode-group-offered
-UMS_PERSON="${SUDO_USER:-$(stat -c %U "$REPO_DIR" 2>/dev/null || true)}"
 if getent group gamemode >/dev/null 2>&1; then
     while IFS=: read -r _u _ _uid _ _ _ _shell; do
         [[ "$_uid" =~ ^[0-9]+$ ]] && (( _uid >= 1000 && _uid < 60000 )) || continue
