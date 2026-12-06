@@ -954,7 +954,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "rounded_corner"
             usePercentTooltip: false
             enabled: root.roundCornersEnabled
-            opacity: root.roundCornersEnabled ? 1 : 0.5
             from: 1
             to: 24
             value: root.roundingValue
@@ -972,7 +971,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "border_style"
             usePercentTooltip: false
             enabled: root.bordersEnabled
-            opacity: root.bordersEnabled ? 1 : 0.5
             from: 1
             to: 10
             value: root.borderSizeValue
@@ -1156,7 +1154,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "zoom_in"
             usePercentTooltip: false
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 0
             to: 48
             value: root.blurLensStrengthValue
@@ -1174,7 +1171,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "lens"
             usePercentTooltip: false
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 4
             to: 256
             value: root.blurLensWidthValue
@@ -1191,7 +1187,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             stopIndicatorValues: root.defaultMark("blurClarity")
             buttonIcon: "visibility"
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 0
             to: 1
             value: root.blurClarityValue
@@ -1209,7 +1204,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "lens_blur"
             usePercentTooltip: false
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 1
             to: root.blurLadder.length
             value: root.blurStrengthOf(root.blurSizeValue, root.blurPassesValue)
@@ -1230,7 +1224,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             stopIndicatorValues: root.defaultMark("blurNoise")
             buttonIcon: "grain"
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 0.0
             to: 0.1
             value: root.blurNoiseValue
@@ -1247,7 +1240,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             stopIndicatorValues: root.defaultMark("blurVibrancy")
             buttonIcon: "palette"
             enabled: root.blurEnabled
-            opacity: root.blurEnabled ? 1 : 0.5
             from: 0.0
             to: 1.0
             value: root.blurVibrancyValue
@@ -1302,7 +1294,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             stopIndicatorValues: root.defaultMark("dimStrength")
             buttonIcon: "gradient"
             enabled: root.dimInactiveEnabled
-            opacity: root.dimInactiveEnabled ? 1 : 0.5
             from: 0.0
             to: 0.8
             value: root.dimStrengthValue
@@ -1454,7 +1445,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "photo_size_select_large"
             usePercentTooltip: false
             enabled: root.shadowsEnabled
-            opacity: root.shadowsEnabled ? 1 : 0.5
             from: 1
             to: 60
             value: root.shadowRangeValue
@@ -1473,7 +1463,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "gradient"
             usePercentTooltip: false
             enabled: root.shadowsEnabled
-            opacity: root.shadowsEnabled ? 1 : 0.5
             from: 1
             to: 4
             value: root.shadowRenderPowerValue
@@ -1496,7 +1485,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 ? [root.shadowAlphaOf(root.decoDefaults.shadowColor)] : []
             buttonIcon: "contrast"
             enabled: root.shadowsEnabled
-            opacity: root.shadowsEnabled ? 1 : 0.5
             from: 0
             to: 100
             value: root.shadowAlphaOf(root.shadowColorValue)
@@ -1517,7 +1505,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "swap_horiz"
             usePercentTooltip: false
             enabled: root.shadowsEnabled
-            opacity: root.shadowsEnabled ? 1 : 0.5
             from: -30
             to: 30
             value: root.shadowOffsetXValue
@@ -1537,7 +1524,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             buttonIcon: "swap_vert"
             usePercentTooltip: false
             enabled: root.shadowsEnabled
-            opacity: root.shadowsEnabled ? 1 : 0.5
             from: -30
             to: 30
             value: root.shadowOffsetYValue

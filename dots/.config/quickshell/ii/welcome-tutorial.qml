@@ -4507,7 +4507,6 @@ ApplicationWindow {
                         buttonIcon: "rounded_corner"
                         usePercentTooltip: false
                         enabled: cardWindows.roundCornersEnabled
-                        opacity: cardWindows.roundCornersEnabled ? 1 : 0.5
                         from: 1
                         to: 24
                         value: cardWindows.roundingValue
