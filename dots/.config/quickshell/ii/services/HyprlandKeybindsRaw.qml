@@ -54,7 +54,6 @@ Singleton {
 
     Process {
         id: getDefault
-        running: true
         command: [root.parserPath, "--path", root.defaultPath]
         stdout: SplitParser {
             onRead: data => {
@@ -71,7 +70,6 @@ Singleton {
 
     Process {
         id: getUser
-        running: true
         command: [root.parserPath, "--path", root.userPath]
         stdout: SplitParser {
             onRead: data => {
