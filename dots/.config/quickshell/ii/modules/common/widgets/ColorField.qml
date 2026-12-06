@@ -45,6 +45,8 @@ RowLayout {
     property real sliderWidth: 0
     // A transparency slider in the picker, for the one color that wants it.
     property bool showsOpacity: false
+    // Dims the slider, and keeps Reset off the opacity, while the caller holds it.
+    property bool opacityEnabled: true
     property real opacityValue: 1
     property real opacityFrom: 0
     property real defaultOpacity: 1
@@ -320,6 +322,8 @@ RowLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         visible: root.showsOpacity
+                        enabled: root.opacityEnabled
+                        opacity: enabled ? 1 : 0.4
                         spacing: 8
                         MaterialSymbol {
                             text: "opacity"
@@ -352,7 +356,7 @@ RowLayout {
                                 picker.emitted[""] = true
                                 if (root.value !== "")
                                     root.edited("")
-                                if (root.showsOpacity && root.opacityValue !== root.defaultOpacity)
+                                if (root.showsOpacity && root.opacityEnabled && root.opacityValue !== root.defaultOpacity)
                                     root.opacityEdited(root.defaultOpacity)
                                 picker.close()
                             }

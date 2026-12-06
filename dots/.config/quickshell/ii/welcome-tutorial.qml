@@ -735,7 +735,7 @@ ApplicationWindow {
     // dock's values stand for the set when reading back.
     readonly property real styleOpacity: Math.max(Appearance.colors.surfaceOpacityFloor,
         Config.options.dock.backgroundOpacity < 0
-            ? Appearance.colors.layer0StockAlpha : Config.options.dock.backgroundOpacity)
+            ? Appearance.colors.layer0ChosenAlpha : Config.options.dock.backgroundOpacity)
     readonly property string styleColor: Appearance.colors.dockPick
 
     function applyStyleOpacity(v) {
@@ -761,7 +761,8 @@ ApplicationWindow {
         || Config.options.dock.backgroundOpacity >= 0
         || Config.options.bar.backdrop.enable
         || Config.options.dock.backdrop.enable
-        || Config.options.bar.backgroundColorDark !== ""
+        || root.styleHasColor
+    readonly property bool styleHasColor: Config.options.bar.backgroundColorDark !== ""
         || Config.options.bar.backgroundColorLight !== ""
         || Config.options.dock.backgroundColorDark !== ""
         || Config.options.dock.backgroundColorLight !== ""
@@ -770,7 +771,9 @@ ApplicationWindow {
     // a color chosen here, and leaving it filled would hand the custom look
     // straight back the first time the mode flips.
     function resetStyleAppearance() {
-        BackdropPresets.apply(BackdropPresets.shipped[0]);
+        // While Transparency is off only the colors reset, so the preset and opacity wait for it.
+        if (Appearance.transparencyOn)
+            BackdropPresets.apply(BackdropPresets.shipped[0]);
         Config.options.bar.backgroundColorDark = "";
         Config.options.bar.backgroundColorLight = "";
         Config.options.dock.backgroundColorDark = "";
@@ -1789,6 +1792,18 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    // Says why the transparency choices beside a preview are dimmed. On the
+    // preview's header line, so it costs the cards no height.
+    component TransparencyOffCaption : StyledText {
+        visible: !Appearance.transparencyOn
+        Layout.maximumWidth: 280
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignRight
+        text: Translation.tr("Transparency is off. You can turn it back on in Settings > Quick.")
+        font.pixelSize: Appearance.font.pixelSize.small
+        color: Appearance.colors.colSubtext
     }
 
     // The radio Settings → Layouts marks its picked card with.
@@ -3877,7 +3892,7 @@ ApplicationWindow {
         property bool blurPeek: false
         property bool blurHover: false
         readonly property bool showingBlur: stage.blurPeek || stage.blurHover
-        readonly property real shownInactiveOpacity: stage.showingBlur
+        readonly property real shownInactiveOpacity: stage.showingBlur && Appearance.transparencyOn
             ? Math.min(stage.inactiveOpacity, 0.72) : stage.inactiveOpacity
         function peekBlur() {
             stage.blurPeek = true;
@@ -4412,6 +4427,9 @@ ApplicationWindow {
                 Layout.preferredWidth: 1
 
                 headerTrailing: [
+                    TransparencyOffCaption {
+                        visible: !Appearance.transparencyOn && !windowStage.shadowPeek
+                    },
                     // Says what the picture is doing while it demonstrates a
                     // switch rather than showing the desktop as it is.
                     StyledText {
@@ -4420,7 +4438,7 @@ ApplicationWindow {
                             : Translation.tr("Showing blur through a see-through window")
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
-                        opacity: (windowStage.showingBlur || windowStage.shadowPeek) ? 1 : 0
+                        opacity: ((windowStage.showingBlur && Appearance.transparencyOn) || windowStage.shadowPeek) ? 1 : 0
                         visible: opacity > 0
                         Behavior on opacity { NumberAnimation { duration: 200 } }
                     },
@@ -4459,8 +4477,8 @@ ApplicationWindow {
                     titleBars: TitleBars.enabled
                     titleBarButtons: TitleBars.buttonsEnabled
                     blur: cardWindows.blurEnabled
-                    activeOpacity: cardWindows.activeOpacityValue
-                    inactiveOpacity: cardWindows.inactiveOpacityValue
+                    activeOpacity: Appearance.transparencyOn ? cardWindows.activeOpacityValue : 1
+                    inactiveOpacity: Appearance.transparencyOn ? cardWindows.inactiveOpacityValue : 1
                     dimStrength: cardWindows.dimInactiveEnabled ? cardWindows.dimStrengthValue : 0
                     gapsIn: cardWindows.gapsInValue
                     gapsOut: cardWindows.gapsOutValue
@@ -4486,6 +4504,8 @@ ApplicationWindow {
                     ConfigSelectionArray {
                         id: windowPresetRow
                         Layout.fillWidth: true
+                        enabled: Appearance.transparencyOn
+                        opacity: enabled ? 1 : 0.5
                         buttonWidth: (width - spacing * 2) / 3 - 0.1
                         currentValue: cardWindows.blurPresetIndex
                         onSelected: newValue => cardWindows.applyBlurPreset(BackdropPresets.windowShipped[newValue])
@@ -4700,6 +4720,10 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
 
+                headerTrailing: [
+                    TransparencyOffCaption {}
+                ]
+
                 BarDockStage {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -4806,7 +4830,7 @@ ApplicationWindow {
                     // the group taller the moment anything here is touched.
                     headerTrailing: [
                         ConfigResetButton {
-                            visible: root.styleIsCustom
+                            visible: Appearance.transparencyOn ? root.styleIsCustom : root.styleHasColor
                             buttonText: Translation.tr("Reset to default")
                             onClicked: root.resetStyleAppearance()
                         }
@@ -4818,6 +4842,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.leftMargin: 8
                         Layout.rightMargin: 8
+                        enabled: Appearance.transparencyOn
+                        opacity: enabled ? 1 : 0.5
                         spacing: 10
                         OptionalMaterialSymbol {
                             icon: "auto_awesome"
@@ -4849,6 +4875,7 @@ ApplicationWindow {
                         fallback: String(Appearance.colors.colLayer0)
                         onEdited: newValue => root.applyStyleColor(newValue)
                         showsOpacity: true
+                        opacityEnabled: Appearance.transparencyOn
                         opacityValue: root.styleOpacity
                         defaultOpacity: BackdropPresets.shipped[0].opacity
                         opacityFrom: Appearance.colors.surfaceOpacityFloor
