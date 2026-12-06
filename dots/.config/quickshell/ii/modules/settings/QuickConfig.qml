@@ -47,7 +47,7 @@ ContentPage {
             if (picked.length === 0) return;
             Config.options.background.slideshow.folder = picked;
             Config.options.background.slideshow.enable = true;
-            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "slideshow", "next"]);
+            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "slideshow", "nextIn", picked]);
         }
     }
 

@@ -9300,13 +9300,9 @@ readonly property var drawerApps: root.drawerApps
                 if (picked.length === 0) return;
                 Config.options.background.slideshow.folder = picked;
                 Config.options.background.slideshow.enable = true;
-                slideshowNextProc.command = ["qs", "-c", "ii", "ipc", "call", "slideshow", "next"];
-                slideshowNextProc.running = false;
-                slideshowNextProc.running = true;
+                Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "slideshow", "nextIn", picked]);
             }
         }
-
-        Process { id: slideshowNextProc }
 
         // ── Layout ──────────────────────────────────────────────────────
         RowLayout {

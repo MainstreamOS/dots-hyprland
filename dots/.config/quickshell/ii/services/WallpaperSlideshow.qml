@@ -99,21 +99,28 @@ Singleton {
     // enables the rotation has been written, reloaded and seen here — asking
     // straight away would find the rotation still switched off and answer with
     // nothing. Held briefly instead, and spent the moment it does come on.
-    property bool _rotateRequested: false
-    function requestRotate() {
-        if (root.active) { root.rotate(); return }
-        root._rotateRequested = true
-        rotateRequestTimeout.restart()
+    // A request for a newly picked folder also waits for that folder to land,
+    // or the first picture would come from the old one.
+    property string _rotateFolder: ""
+    readonly property bool _rotateReady: root.active
+        && (root._rotateFolder === "" || root._rotateFolder === root.folder)
+    function requestRotate(folder) {
+        // Stopped first, or a held request would rotate once more as the
+        // new folder makes the rotation ready.
+        rotateRequestTimeout.stop()
+        root._rotateFolder = FileUtils.trimFileProtocol(folder.trim())
+        if (root._rotateReady)
+            root.rotate()
+        else
+            rotateRequestTimeout.start()
     }
-    onActiveChanged: if (root.active && root._rotateRequested) {
-        root._rotateRequested = false
+    on_RotateReadyChanged: if (root._rotateReady && rotateRequestTimeout.running) {
         rotateRequestTimeout.stop()
         root.rotate()
     }
     Timer {
         id: rotateRequestTimeout
         interval: 5000
-        onTriggered: root._rotateRequested = false
     }
 
     // Re-read the folder on every change rather than caching it, so wallpapers
@@ -224,7 +231,11 @@ Singleton {
         target: "slideshow"
 
         function next(): void {
-            root.requestRotate();
+            root.requestRotate("");
+        }
+
+        function nextIn(folder: string): void {
+            root.requestRotate(folder);
         }
     }
 }
