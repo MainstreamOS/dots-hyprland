@@ -17,7 +17,6 @@ ContentSection {
     title: Translation.tr("Keybinds")
 
     readonly property string userPath: HyprlandKeybindsRaw.userPath
-    readonly property string captureSubmapName: "qs_keybind_capture"
     readonly property string editorScript: Quickshell.shellPath("scripts/hyprland/edit_keybinds.py")
 
     property string searchTerm: ""
@@ -48,7 +47,6 @@ ContentSection {
 
     Component.onCompleted: {
         HyprlandKeybindsRaw.refresh()
-        _editFile("ensure_submap", { name: root.captureSubmapName })
         _refreshMerged()
     }
 
@@ -60,9 +58,8 @@ ContentSection {
 
     Process {
         id: writeFileProc
-        stdout: StdioCollector { id: writeOutput }
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0 && writeOutput.text.indexOf("changed") >= 0)
+            if (exitCode === 0)
                 root._reloadAfterEdits = true
             if (root._pendingEdits.length > 0) {
                 root._runNextEdit()

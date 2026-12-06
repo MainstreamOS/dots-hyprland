@@ -7,12 +7,11 @@
     replace                    {lineNumber, raw, bind}
     override                   {bind, origMods, origKey}
     delete_with_unbind_cleanup {lineNumber, raw, mods, key}
-    ensure_submap              {name}
 
 Binds come in the shape get_keybinds_raw.py reads them back in. A line is
 found by its text, so an edit made from a list that went stale since can't
 land on a neighbor. When an op can't be written exactly, nothing is written
-and the script exits 1. Prints "changed" after a write.
+and the script exits 1.
 """
 
 import json
@@ -222,41 +221,6 @@ def insert_at_end(lines, new_lines):
     lines[at:at] = new_lines
 
 
-def submap_block(name):
-    return [
-        "-- " + name + ": Settings records new shortcuts in this submap, so the ones you already have don't fire.",
-        "hl.define_submap(" + lua_str(name) + ", function()",
-        '    hl.bind("Escape", hl.dsp.submap("reset"), {non_consuming = true})',
-        "end)",
-    ]
-
-
-def ensure_submap(lines, name):
-    block = submap_block(name)
-    for i in range(len(lines) - len(block) + 1):
-        if lines[i:i + len(block)] == block:
-            return None
-    # An older version of the block comes out first, comment and all.
-    out, i = [], 0
-    opener = "hl.define_submap(" + lua_str(name)
-    while i < len(lines):
-        line = lines[i]
-        if line.startswith("-- " + name):
-            i += 1
-            continue
-        if line.strip().startswith(opener):
-            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == "end)"), None)
-            if end is None:
-                raise Refused("the existing " + name + " block has no end")
-            i = end + 1
-            continue
-        out.append(line)
-        i += 1
-    while out and out[-1].strip() == "":
-        out.pop()
-    return out + ([""] if out else []) + block + [""]
-
-
 def apply(op, lines, data):
     if op == "append":
         insert_at_end(lines, [fmt_bind(data["bind"], allow_raw=False)])
@@ -275,14 +239,8 @@ def apply(op, lines, data):
             del lines[idx - 1]
         unbind = fmt_unbind(data["mods"], data["key"])
         lines[:] = [l for l in lines if code_of(l) != unbind]
-    elif op == "ensure_submap":
-        updated = ensure_submap(lines, data["name"])
-        if updated is None:
-            return False
-        lines[:] = updated
     else:
         raise Refused("unknown op: " + op)
-    return True
 
 
 def save(path, lines):
@@ -306,13 +264,11 @@ def main():
     op, data = sys.argv[2], json.loads(sys.argv[3])
     lines = open(path).read().split("\n") if os.path.isfile(path) else [""]
     try:
-        changed = apply(op, lines, data)
+        apply(op, lines, data)
     except (Refused, KeyError) as e:
         print("edit_keybinds: " + str(e), file=sys.stderr)
         sys.exit(1)
-    if changed:
-        save(path, lines)
-        print("changed")
+    save(path, lines)
 
 
 if __name__ == "__main__":

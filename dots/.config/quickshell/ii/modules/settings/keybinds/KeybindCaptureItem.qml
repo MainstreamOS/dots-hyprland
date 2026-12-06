@@ -11,7 +11,7 @@ import qs.modules.common.widgets
 /**
  * Focusable surface for capturing a key chord or mouse button.
  *
- * Activates a Hyprland submap (`qs_keybind_capture`) while capturing
+ * Activates the Hyprland submap hyprland.lua defines (`qs_keybind_record`) while capturing
  * so existing binds don't fire. Emits `chordCaptured(mods, key, isMouse)`
  * on a real key press; emits `cancelled()` on Escape or focus loss.
  *
@@ -22,7 +22,7 @@ FocusScope {
 
     property bool capturing: false
     property bool mouseMode: false
-    property string submapName: "qs_keybind_capture"
+    property string submapName: "qs_keybind_record"
 
     signal chordCaptured(var mods, string key, bool isMouse)
     signal cancelled()

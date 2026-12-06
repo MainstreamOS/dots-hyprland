@@ -53,6 +53,12 @@ tryRequire("custom.general")
 tryRequire("custom.rules")
 tryRequire("custom.keybinds")
 
+-- Settings records a new shortcut in this submap, so the ones you have don't fire while it
+-- listens. Defined after custom/ so an unbind there can't take it away.
+hl.define_submap("qs_keybind_record", function()
+    hl.bind("Escape", hl.dsp.submap("reset"), {non_consuming = true})
+end)
+
 -- Optional sub-files written by Quickshell Settings (LayoutsConfig, DisplayConfig).
 -- workspaces.lua sits commented out by default — uncommented by LayoutsConfig
 -- when the user picks "Per Workspace" in Settings → Layouts; recommented when
