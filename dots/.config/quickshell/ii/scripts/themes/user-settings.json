@@ -35,5 +35,6 @@
   ["sidebar", "phone", "linkPreviews"],
   ["sidebar", "phone", "youtubeBrowserSignIn"],
   ["appearance", "appFontScale"],
-  ["appearance", "uiTextScale"]
+  ["appearance", "uiTextScale"],
+  ["appearance", "transparency", "enable"]
 ]
