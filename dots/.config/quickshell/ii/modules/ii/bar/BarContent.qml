@@ -393,11 +393,9 @@ Item { // Bar content region
 
     Component {
         id: comp_clock
-        MouseArea {
+        Item {
             implicitWidth: clockInner.implicitWidth + 60 * root.uiScale
             implicitHeight: clockInner.implicitHeight
-            acceptedButtons: Qt.LeftButton
-            onPressed: GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
             ClockWidget {
                 id: clockInner
                 anchors.fill: parent

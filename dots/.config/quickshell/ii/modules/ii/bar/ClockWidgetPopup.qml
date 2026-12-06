@@ -1,35 +1,47 @@
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
+import qs.modules.ii.sidebarRight.calendar
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 
 StyledPopup {
     id: root
     property string formattedDate: Qt.locale().toString(DateTime.clock.date, "dddd, MMMM dd, yyyy")
-    property string formattedTime: DateTime.time
-    property string formattedUptime: DateTime.uptime
-    property string todosSection: getUpcomingTodos()
+    property bool pinned: false
+    property real dismissedAt: 0
+    // Reading the list loads it with the bar, so the popup already has it the
+    // first time it opens.
+    readonly property int taskCount: Todo.list.length
 
-    function getUpcomingTodos() {
-        const unfinishedTodos = Todo.list.filter(function (item) {
-            return !item.done;
-        });
-        if (unfinishedTodos.length === 0) {
-            return Translation.tr("No pending tasks");
+    // Hovering shows the calendar and keeps it up while the pointer is on it;
+    // a click on the clock or inside the popup pins it, so it stays after the
+    // pointer leaves.
+    forceShow: pinned
+    keepOpenOnHover: hoverTarget?.hoverEnabled ?? true
+    onActiveChanged: if (active) CalendarEvents.refreshIfOlderThan(60 * 1000)
+    function pin(): void {
+        GlobalFocusGrab.dismiss();
+        pinned = true;
+    }
+    onPressedInside: if (!pinned) pin()
+    onDismissed: {
+        pinned = false;
+        dismissedAt = Date.now();
+    }
+
+    // The click on the clock that unpinned the popup arrives with, or just
+    // after, the dismissal, and shouldn't pin it straight back.
+    property Connections clickHandler: Connections {
+        target: root.hoverTarget
+        function onPressed(): void {
+            if (root.pinned) {
+                root.pinned = false;
+            } else if (Date.now() - root.dismissedAt >= 300) {
+                root.pin();
+            }
         }
-
-        // Limit to first 5 todos to keep popup manageable
-        const limitedTodos = unfinishedTodos.slice(0, 5);
-        let todoText = limitedTodos.map(function (item, index) {
-            return `  ${index + 1}. ${item.content}`;
-        }).join('\n');
-
-        if (unfinishedTodos.length > 5) {
-            todoText += `\n  ${Translation.tr("... and %1 more").arg(unfinishedTodos.length - 5)}`;
-        }
-
-        return todoText;
     }
 
     ColumnLayout {
@@ -42,28 +54,12 @@ StyledPopup {
             label: root.formattedDate
         }
 
-        StyledPopupValueRow {
-            icon: "timelapse"
-            label: Translation.tr("System uptime:")
-            value: root.formattedUptime
-        }
-
-        // Tasks
-        Column {
-            spacing: 0
-            Layout.fillWidth: true
-
-            StyledPopupValueRow {
-                icon: "checklist"
-                label: Translation.tr("To Do:")
-                value: ""
-            }
-
-            StyledText {
-                horizontalAlignment: Text.AlignLeft
-                wrapMode: Text.Wrap
-                color: Appearance.colors.colOnSurfaceVariant
-                text: root.todosSection
+        // Built once the popup's window holds it: made any earlier, it would pick
+        // up the popup's scale only after the popup maps, and animate to it.
+        Loader {
+            active: !!QsWindow.window
+            sourceComponent: CalendarWidget {
+                showAccountActions: false
             }
         }
     }

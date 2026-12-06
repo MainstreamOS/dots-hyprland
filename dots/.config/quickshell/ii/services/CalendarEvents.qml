@@ -10,8 +10,9 @@ import qs.modules.common.functions
 /**
  * Calendar events from evolution-data-server — the same calendars GNOME
  * Calendar shows, including online accounts added through Online Accounts.
- * Refreshed when the right sidebar opens and every 15 minutes; installs
- * without the calendar bundle just get an empty map (the helper prints []).
+ * Refreshed when the right sidebar opens, when the bar clock's popup opens
+ * (at most once a minute), and every 15 minutes; installs without the
+ * calendar bundle just get an empty map (the helper prints []).
  */
 Singleton {
     id: root
@@ -20,31 +21,31 @@ Singleton {
     property bool accountsAppAvailable: false
     readonly property bool syncing: fetchProc.running && _syncMode
     property bool _syncMode: false
+    property real _lastFetch: 0
 
     function keyFor(year, month, day) { // JS 0-based month, like Todo
         return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
-    }
-
-    function hasEventsForDate(year, month, day) {
-        const l = root.eventsByDate[keyFor(year, month, day)]
-        return l !== undefined && l.length > 0
     }
 
     function getEventsForDate(year, month, day) {
         return root.eventsByDate[keyFor(year, month, day)] ?? []
     }
 
-    function refresh() {
+    function _fetch(syncMode) {
         if (fetchProc.running) return
-        root._syncMode = false
+        root._syncMode = syncMode
+        root._lastFetch = Date.now()
         fetchProc.running = true
     }
 
-    function sync() {
-        if (fetchProc.running) return
-        root._syncMode = true
-        fetchProc.running = true
+    function refresh() { _fetch(false) }
+
+    // For surfaces that open on hover, so passing the pointer over them doesn't start the helper every time.
+    function refreshIfOlderThan(ms) {
+        if (Date.now() - root._lastFetch >= ms) refresh()
     }
+
+    function sync() { _fetch(true) }
 
     Process {
         id: fetchProc

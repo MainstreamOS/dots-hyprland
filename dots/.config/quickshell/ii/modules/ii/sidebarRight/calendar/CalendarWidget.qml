@@ -14,8 +14,13 @@ Item {
     property int monthShift: 0
     property var viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift)
     property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0)
+    // The bar's clock popup declares uiScale and keeps the bar's text size; the sidebar doesn't.
+    readonly property real uiScale: QsWindow.window?.uiScale ?? 1
+    // The Online Accounts and Sync calendars buttons; the bar clock's popup leaves them to the sidebar.
+    property bool showAccountActions: true
     width: calendarColumn.width
-    implicitHeight: calendarColumn.height + 10 * 2
+    implicitWidth: calendarColumn.width
+    implicitHeight: calendarColumn.height + 10 * 2 * uiScale
 
     // Snap the view back to the current month each time the right sidebar
     // closes, so reopening it always lands on today rather than wherever
@@ -52,17 +57,17 @@ Item {
     ColumnLayout {
         id: calendarColumn
         anchors.centerIn: parent
-        spacing: 5
+        spacing: 5 * root.uiScale
 
         // Calendar header
         RowLayout {
             Layout.fillWidth: true
             // No wider than the panel holding the calendar.
             Layout.maximumWidth: root.parent?.width ?? Number.POSITIVE_INFINITY
-            spacing: 5
+            spacing: 5 * root.uiScale
             IslandButton {
                 contentColors: Appearance.colors
-                implicitWidth: monthLabel.implicitWidth + 10 * 2
+                implicitWidth: monthLabel.implicitWidth + 10 * 2 * root.uiScale
                 // When the row meets the panel's edge, a long month name is what gives.
                 Layout.fillWidth: true
                 Layout.maximumWidth: implicitWidth
@@ -81,7 +86,7 @@ Item {
                     text: `${monthShift != 0 ? "• " : ""}${viewingDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")}`
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: Appearance.font.pixelSize.larger
+                    font.pixelSize: fontSizes.larger * root.uiScale
                     color: Appearance.colors.colOnLayer1
                 }
                 StyledToolTip {
@@ -95,7 +100,7 @@ Item {
             }
             IslandButton {
                 contentColors: Appearance.colors
-                visible: CalendarEvents.accountsAppAvailable
+                visible: root.showAccountActions && CalendarEvents.accountsAppAvailable
                 symbol: "person_add"
                 downAction: () => {
                     Quickshell.execDetached(["gnome-online-accounts-gtk"]);
@@ -106,6 +111,7 @@ Item {
             }
             IslandButton {
                 contentColors: Appearance.colors
+                visible: root.showAccountActions
                 downAction: () => {
                     CalendarEvents.sync();
                 }
@@ -113,7 +119,7 @@ Item {
                 contentItem: MaterialSymbol {
                     id: syncSymbol
                     text: "sync"
-                    iconSize: 18
+                    iconSize: 18 * root.uiScale
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     color: Appearance.colors.colOnLayer1
@@ -152,7 +158,7 @@ Item {
             id: weekDaysRow
             Layout.alignment: Qt.AlignHCenter
             Layout.fillHeight: false
-            spacing: 5
+            spacing: 5 * root.uiScale
             Repeater {
                 model: CalendarLayout.weekDays
                 delegate: CalendarDayButton {
@@ -172,16 +178,16 @@ Item {
             delegate: RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: false
-                spacing: 5
+                spacing: 5 * root.uiScale
                 Repeater {
                     model: Array(7).fill(modelData)
                     delegate: CalendarDayButton {
                         property var cellData: calendarLayout[modelData][index]
                         day: cellData.day
                         isToday: cellData.today
-                        hasTasks: Todo.list.length >= 0 && cellData.year !== undefined && Todo.hasTasksForDate(cellData.year, cellData.month, cellData.monthDay)
+                        hasTasks: tasksForDay.length > 0
                         tasksForDay: Todo.list.length >= 0 && cellData.year !== undefined ? Todo.getTasksForDate(cellData.year, cellData.month, cellData.monthDay) : []
-                        hasEvents: CalendarEvents.eventsByDate && cellData.year !== undefined && CalendarEvents.hasEventsForDate(cellData.year, cellData.month, cellData.monthDay)
+                        hasEvents: eventsForDay.length > 0
                         eventsForDay: CalendarEvents.eventsByDate && cellData.year !== undefined ? CalendarEvents.getEventsForDate(cellData.year, cellData.month, cellData.monthDay) : []
                     }
                 }

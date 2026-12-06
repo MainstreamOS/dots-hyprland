@@ -121,18 +121,6 @@ Singleton {
         return result
     }
 
-    function hasTasksForDate(year, month, day) {
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].done) continue
-            if (list[i].date) {
-                var d = new Date(list[i].date)
-                if (d.getFullYear() === year && d.getMonth() === month && d.getDate() === day)
-                    return true
-            }
-        }
-        return false
-    }
-
     function _setDone(index, value) {
         if (index < 0 || index >= list.length) return
         if (_isEds(index)) {

@@ -16,16 +16,43 @@ LazyLoader {
     property real popupBackgroundMargin: 0
     // Manual-show path for right-click / click-triggered popups. When
     // showOnHover is false the popup ignores hover entirely and only obeys
-    // forceShow; hoverTarget is still required for positioning math.
+    // forceShow; hoverTarget is still required for positioning math. A hover
+    // popup can set forceShow too, to stay up after a click.
     property bool forceShow: false
     property bool showOnHover: true
 
-    // A hover popup goes away with the pointer, but a click-triggered one has
-    // nothing to close it. Callers that set showOnHover false should clear
-    // their open flag from here, so clicking away puts the popup down.
+    // A hover popup goes away with the pointer, but one held up by forceShow
+    // has nothing to close it. Callers should clear their open flag from
+    // here, so clicking away puts the popup down.
     signal dismissed()
 
-    active: forceShow || (showOnHover && hoverTarget && hoverTarget.containsMouse)
+    // Opt-in: a hover popup with controls in it stays up while the pointer is
+    // on the popup, and through a short grace that covers the gap between the
+    // widget and the popup's visible edge.
+    property bool keepOpenOnHover: false
+    property bool popupHovered: false
+    property bool hoverLingers: false
+    signal pressedInside()
+    readonly property bool pointerOver: (hoverTarget?.containsMouse ?? false) || popupHovered
+    onKeepOpenOnHoverChanged: if (!keepOpenOnHover) {
+        hoverGrace.stop();
+        hoverLingers = false;
+    }
+    onPointerOverChanged: {
+        if (!keepOpenOnHover) return;
+        if (pointerOver) {
+            hoverGrace.stop();
+            hoverLingers = true;
+        } else {
+            hoverGrace.restart();
+        }
+    }
+    property Timer hoverGrace: Timer {
+        interval: 150
+        onTriggered: root.hoverLingers = false
+    }
+
+    active: forceShow || (showOnHover && hoverTarget && (hoverTarget.containsMouse || hoverLingers))
 
     // An auto-hiding bar stays out while one of its popups is up, so the popup
     // never hangs below a bar that slid away.
@@ -49,17 +76,22 @@ LazyLoader {
         // dismissable is unfocusable the grab also covers the persistent
         // windows, and a click on the bar would then count as clicking inside
         // it. A menu should close whatever you click next, the bar included.
-        WlrLayershell.keyboardFocus: root.showOnHover ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: root.forceShow ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        // Only the click-triggered popups take part: a hover popup closes when
+        // Only a popup held up by forceShow takes part: a hover popup closes when
         // the pointer leaves and has nothing to tell the grab, so registering
         // one and then listening for a dismissal it can never act on would put
         // a connection on every bar widget you happen to hover over.
-        Component.onCompleted: if (!root.showOnHover) GlobalFocusGrab.addDismissable(popupWindow)
-        Component.onDestruction: if (!root.showOnHover) GlobalFocusGrab.removeDismissable(popupWindow)
+        readonly property bool held: root.forceShow
+        onHeldChanged: held ? GlobalFocusGrab.addDismissable(popupWindow) : GlobalFocusGrab.removeDismissable(popupWindow)
+        Component.onCompleted: if (held) GlobalFocusGrab.addDismissable(popupWindow)
+        Component.onDestruction: {
+            GlobalFocusGrab.removeDismissable(popupWindow);
+            root.popupHovered = false;
+        }
 
         Connections {
-            enabled: !root.showOnHover
+            enabled: root.forceShow
             target: GlobalFocusGrab
             function onDismissed(): void {
                 root.dismissed();
@@ -140,6 +172,23 @@ LazyLoader {
 
             border.width: 1
             border.color: Appearance.colors.colLayer0Border
+
+            HoverHandler {
+                enabled: root.keepOpenOnHover
+                onHoveredChanged: root.popupHovered = hovered
+            }
+        }
+
+        // Sees each press before the controls under it and lets it through, so the caller can
+        // pin the popup before a control opens a popup of its own outside the hover area.
+        MouseArea {
+            anchors.fill: popupBackground
+            enabled: root.keepOpenOnHover
+            acceptedButtons: Qt.AllButtons
+            onPressed: mouse => {
+                root.pressedInside();
+                mouse.accepted = false;
+            }
         }
     }
 }
