@@ -23,6 +23,7 @@ PROC_KEXEC_LOAD_DISABLED="${PROC_KEXEC_LOAD_DISABLED:-/proc/sys/kernel/kexec_loa
 SBCTL_DB_KEY="${SBCTL_DB_KEY:-/var/lib/sbctl/keys/db/db.key}"
 SBCTL_DB_KEY_ALT="${SBCTL_DB_KEY_ALT:-/usr/share/secureboot/keys/db/db.key}"
 KEYS_KEPT_STAMP="${KEYS_KEPT_STAMP:-/var/log/mainstream/secure-boot-keys}"
+SIGNING_CERT_RECORD="${SIGNING_CERT_RECORD:-/var/log/mainstream/secure-boot-cert-sha256}"
 MODULES_DIR="${MODULES_DIR:-/usr/lib/modules}"
 KERNEL_RELEASE="${KERNEL_RELEASE-$(uname -r 2>/dev/null)}"
 AC_KERNEL=mainstream-performance-eac
@@ -53,6 +54,38 @@ dir_has_entries() {
     return 1
 }
 
+# Whether the firmware's db is known to lack the certificate. Only a verdict the
+# parser prints counts, so a Python that fails reads as no evidence.
+firmware_lacks_cert() {  # $1 = SHA-256 of the certificate, lowercase hex
+    local db="$EFIVARS_DIR/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+    # No db reads as no keys only where the firmware's other Secure Boot variables show.
+    [[ -e $db ]] || { [[ -r $EFIVARS_DIR/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c ]]; return; }
+    [[ $(python3 -I -S - "$db" "$1" 2>/dev/null <<'PY'
+import sys, hashlib
+X509 = bytes.fromhex("a159c0a5e494a74a87b5ab155c2bf072")
+try:
+    data = open(sys.argv[1], "rb").read()[4:]
+except OSError:
+    sys.exit("unreadable")
+i = 0
+while i < len(data):
+    if i + 28 > len(data):
+        sys.exit("truncated")
+    size, header, sig = (int.from_bytes(data[i + n:i + n + 4], "little") for n in (16, 20, 24))
+    if size < 28 or i + size > len(data) or sig <= 16 or (size - 28 - header) % sig:
+        sys.exit("malformed")
+    if data[i:i + 16] == X509:
+        j = i + 28 + header
+        while j + sig <= i + size:
+            if hashlib.sha256(data[j + 16:j + sig]).hexdigest() == sys.argv[2]:
+                sys.exit(0)
+            j += sig
+    i += size
+print("absent")
+PY
+) == absent ]]
+}
+
 helper=false
 uefi=false
 secure_boot=false
@@ -60,6 +93,7 @@ setup_mode=false
 sbctl_installed=false
 sbctl_keys_exist=false
 signing_keys_kept=false
+firmware_keys_reset=false
 windows_detected=false
 bitlocker_detected=false
 unsupported_reason=""
@@ -131,6 +165,13 @@ fi
 # The helper leaves this beside its log once the keys are on their own subvolume. A
 # restored snapshot keeps the log, so it shows a system that lost sight of its keys.
 [[ -e $KEYS_KEPT_STAMP ]] && signing_keys_kept=true
+
+# A BIOS update can put the factory keys back: Secure Boot reads off, the firmware is
+# out of Setup Mode, and the certificate the helper recorded is gone from db.
+read_line "$SIGNING_CERT_RECORD"
+if [[ $uefi == true && $secure_boot == false && $setup_mode == false && $REPLY =~ ^[0-9a-f]{64}$ ]]; then
+    firmware_lacks_cert "$REPLY" && firmware_keys_reset=true
+fi
 
 # Override sbctlKeysExist if db.key is directly readable
 if [[ -r $SBCTL_DB_KEY || -r $SBCTL_DB_KEY_ALT ]]; then
@@ -205,6 +246,7 @@ exec jq -nc \
     --argjson sbctlKeysExist "$sbctl_keys_exist" \
     --argjson state "$state" \
     --argjson signingKeysKept "$signing_keys_kept" \
+    --argjson firmwareKeysReset "$firmware_keys_reset" \
     --argjson windowsDetected "$windows_detected" \
     --argjson bitlockerDetected "$bitlocker_detected" \
     --argjson tpm2 "$tpm2" \
@@ -227,6 +269,7 @@ exec jq -nc \
         sbctlKeysExist: ($sbctlKeysExist or $state.sbctlKeysExist),
         sbctlVerified: $state.sbctlVerified,
         signingKeysKept: $signingKeysKept,
+        firmwareKeysReset: $firmwareKeysReset,
         windowsDetected: $windowsDetected,
         bitlockerDetected: $bitlockerDetected,
         antiCheat: {

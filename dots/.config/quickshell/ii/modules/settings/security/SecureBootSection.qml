@@ -16,7 +16,7 @@ ContentSection {
     // One confirmation is open at a time.
     property string openPanel: ""
 
-    // "loading" | "legacy" | "enabled" | "setup" | "enrolled" | "restorable" | "disabled"
+    // "loading" | "legacy" | "enabled" | "setup" | "reset" | "enrolled" | "restorable" | "disabled"
     readonly property string secureBootState: {
         if (!SystemSecurity.loaded)
             return "loading";
@@ -26,6 +26,9 @@ ContentSection {
             return "enabled";
         if (SystemSecurity.setupMode)
             return "setup";
+        // The firmware lost keys this system still has, as after a BIOS update.
+        if (SystemSecurity.firmwareKeysReset && (SystemSecurity.sbctlKeysExist || SystemSecurity.signingKeysKept))
+            return "reset";
         // Enrolling leaves Setup Mode, and Secure Boot reads off until it is
         // switched on in the firmware, so keys on disk tell the two apart.
         if (SystemSecurity.sbctlKeysExist)
@@ -85,8 +88,11 @@ ContentSection {
     SecurityCard {
         id: secureBootCard
         readonly property bool confirmingReboot: root.openPanel === "firmware-reboot"
-            && (root.secureBootState === "disabled" || root.secureBootState === "enrolled")
+            && (root.secureBootState === "disabled" || root.secureBootState === "enrolled"
+                || root.secureBootState === "reset")
         readonly property bool confirmingEnable: root.openPanel === "sb-enable" && root.secureBootState === "setup"
+        // Keys on disk in Setup Mode, as after a reset: those go back in and none are made.
+        readonly property bool reenrolling: SystemSecurity.sbctlKeysExist
         // After restoring a snapshot from before Secure Boot was set up,
         // the firmware still enforces keys this system has lost sight of.
         readonly property bool keysMissing: SystemSecurity.secureBoot && !SystemSecurity.sbctlKeysExist
@@ -106,6 +112,8 @@ ContentSection {
             case "enrolled":
             case "restorable":
                 return "key";
+            case "reset":
+                return "key_off";
             default:
                 return "gpp_maybe";
             }
@@ -125,6 +133,8 @@ ContentSection {
                 return Translation.tr("Keys enrolled");
             case "restorable":
                 return Translation.tr("Keys saved");
+            case "reset":
+                return Translation.tr("Keys reset");
             default:
                 return Translation.tr("Disabled");
             }
@@ -158,12 +168,14 @@ ContentSection {
                 return Translation.tr("Your signing keys are enrolled. Turn on Secure Boot in UEFI setup to finish.");
             case "restorable":
                 return Translation.tr("This system was restored from a snapshot taken before Secure Boot was set up. Your signing keys are still saved, so you can restore signing here without clearing keys in UEFI setup.");
+            case "reset":
+                return Translation.tr("Your PC's firmware no longer has your Secure Boot keys, usually because a BIOS update reset them. Clear the keys in UEFI setup, then come back here to enroll them again.");
             default:
                 return Translation.tr("Clear the existing Secure Boot keys in UEFI setup to enter Setup Mode before enrolling.");
             }
         }
         detailVisible: root.secureBootState === "disabled" || root.secureBootState === "setup"
-            || secureBootCard.confirmingReboot
+            || root.secureBootState === "reset" || secureBootCard.confirmingReboot
 
         NoticeBox {
             Layout.fillWidth: true
@@ -172,6 +184,13 @@ ContentSection {
             text: SystemSecurity.signingKeysKept
                 ? Translation.tr("Secure Boot is on, but this restored system isn't signing its boot files. Your keys are still saved; restore signing now before a future update prevents your PC from booting.")
                 : Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
+        }
+
+        NoticeBox {
+            Layout.fillWidth: true
+            visible: root.secureBootState === "reset"
+            materialIcon: "warning"
+            text: Translation.tr("Mainstream won't start with Secure Boot on until your keys are enrolled again, so leave it off for now.")
         }
 
         Caption {
@@ -218,7 +237,7 @@ ContentSection {
 
         detail: [
             ColumnLayout {
-                visible: root.secureBootState === "disabled"
+                visible: root.secureBootState === "disabled" || root.secureBootState === "reset"
                 Layout.fillWidth: true
                 spacing: 10
 
@@ -251,7 +270,9 @@ ContentSection {
                         wrapMode: Text.WordWrap
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer1
-                        text: Translation.tr("Boot back into Mainstream and return here to create and enroll your signing keys.")
+                        text: root.secureBootState === "reset"
+                            ? Translation.tr("Boot back into Mainstream and return here to enroll your signing keys again.")
+                            : Translation.tr("Boot back into Mainstream and return here to create and enroll your signing keys.")
                     }
                 }
 
@@ -285,15 +306,17 @@ ContentSection {
                     wrapMode: Text.WordWrap
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnLayer1
-                    text: Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files.")
+                    text: secureBootCard.reenrolling
+                        ? Translation.tr("This enrolls your existing signing keys alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files. Snapshots signed with them keep booting.")
+                        : Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files.")
                 }
 
                 ActionButton {
                     visible: !secureBootCard.confirmingEnable
                     variant: "primary"
                     materialIcon: "verified_user"
-                    caption: Translation.tr("Create and enroll keys")
-                    busyCaption: Translation.tr("Creating and enrolling keys…")
+                    caption: secureBootCard.reenrolling ? Translation.tr("Enroll keys") : Translation.tr("Create and enroll keys")
+                    busyCaption: secureBootCard.reenrolling ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
                     busy: SystemSecurity.busyAction === "sb-enable"
                     enabled: SystemSecurity.canChangeBoot
                     onClicked: root.togglePanel("sb-enable")
@@ -301,12 +324,19 @@ ContentSection {
 
                 ConfirmRow {
                     visible: secureBootCard.confirmingEnable
-                    prompt: SystemSecurity.windowsDetected
-                        ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
-                        : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.")
+                    prompt: {
+                        if (secureBootCard.reenrolling) {
+                            return SystemSecurity.windowsDetected
+                                ? Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                                : Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                        }
+                        return SystemSecurity.windowsDetected
+                            ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                            : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                    }
                     actionVariant: "primary"
                     actionIcon: "verified_user"
-                    actionText: Translation.tr("Create and enroll")
+                    actionText: secureBootCard.reenrolling ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
                     actionEnabled: SystemSecurity.canChangeBoot
                     onCanceled: root.closePanel()
                     onConfirmed: {

@@ -50,6 +50,11 @@ Singleton {
     // The keys are on their own subvolume, which a restored snapshot leaves
     // alone, so a system that lost sight of them can have signing set up again.
     property bool signingKeysKept: false
+    // The firmware's db no longer holds the signing certificate, as after a BIOS
+    // update put the factory keys back.
+    property bool firmwareKeysReset: false
+    // Reset, or cleared for enrolling: the firmware holds none of this system's keys right now.
+    readonly property bool firmwareLacksKeys: root.firmwareKeysReset || root.setupMode
     // The probe counts BitLocker as Windows too.
     property bool windowsDetected: false
 
@@ -154,6 +159,7 @@ Singleton {
         root.sbctlKeysExist = s.sbctlKeysExist === true;
         root.sbctlVerified = s.sbctlVerified === true;
         root.signingKeysKept = s.signingKeysKept === true;
+        root.firmwareKeysReset = s.firmwareKeysReset === true;
         root.windowsDetected = s.windowsDetected === true;
         root.tpm2 = ac.tpm2 === true;
         root.measuredBoot = ac.measuredBoot === true;
@@ -163,7 +169,9 @@ Singleton {
         root.kexecDisabled = ac.kexecDisabled === true;
         root.bpfLsm = ac.bpfLsm === true;
         root.acKernelInstalled = ac.kernelInstalled === true;
-        root.acStartReady = ac.startReady === true;
+        // Without the CA in db the firmware refuses the start, and setting it up again enrolls it.
+        // The cached CA state outlives a firmware key reset, so the reset and Setup Mode count too.
+        root.acStartReady = ac.startReady === true && ac.certificateEnrolled === true && !root.firmwareLacksKeys;
         root.acStartedThroughIt = ac.startedThroughIt === true;
         root.acStartSkipped = ac.startSkipped === true;
         return true;
@@ -191,7 +199,9 @@ Singleton {
         }
         switch (action) {
         case "sb-enable":
-            return Translation.tr("Couldn't create and enroll Secure Boot keys.");
+            return root.sbctlKeysExist
+                ? Translation.tr("Couldn't enroll your Secure Boot keys.")
+                : Translation.tr("Couldn't create and enroll Secure Boot keys.");
         case "sb-sign":
             return Translation.tr("Couldn't re-sign boot files.");
         case "sb-restore":

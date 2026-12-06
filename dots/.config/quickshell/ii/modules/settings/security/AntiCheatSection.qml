@@ -81,6 +81,8 @@ ContentSection {
             return Translation.tr("Anti-Cheat mode requires UEFI firmware.");
         if (!SystemSecurity.sbctlKeysExist)
             return Translation.tr("Set up Secure Boot in the Secure Boot section first.");
+        if (SystemSecurity.firmwareLacksKeys)
+            return Translation.tr("Enroll your Secure Boot keys again in the Secure Boot section first.");
         if (!SystemSecurity.acKernelInstalled)
             return Translation.tr("Install the Mainstream Anti-Cheat kernel in the Kernel section first.");
         return "";

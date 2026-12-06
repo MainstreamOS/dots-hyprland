@@ -75,6 +75,9 @@ SBCTL_DB_KEY="$SBCTL_DIR/keys/db/db.key"
 # Kept with the logs, which have their own subvolume: a system restored from before
 # Secure Boot was set up can then still tell that its keys are kept.
 KEYS_KEPT_STAMP="$LOG_DIR/secure-boot-keys"
+# The SHA-256 of the db certificate, which Settings looks for in the firmware's db to
+# spot keys a BIOS update reset. Never removed: the keys outlive any one setup.
+SIGNING_CERT_RECORD="$LOG_DIR/secure-boot-cert-sha256"
 COPIES_TOOL=/usr/lib/mainstream/limine-signed-copies
 [[ -n $ROOT ]] && COPIES_TOOL="${BASH_SOURCE[0]%/*}/limine-signed-copies"
 
@@ -86,6 +89,7 @@ VERBS=(status-sync sb-enable sb-sign sb-restore sb-after-restore ac-setup ac-sta
 AC_KERNEL=mainstream-performance-eac
 AC_CA_CRT="$ROOT/usr/share/mainstream-eac/mainstream-secure-boot-ca.crt"
 AC_CA_DER="$ROOT/usr/share/mainstream-eac/mainstream-secure-boot-ca.der"
+AC_CA_SBCTL="$SBCTL_DIR/keys/custom/db/mainstream-secure-boot-ca.der"
 AC_SDBOOT="$ROOT/usr/lib/mainstream/anticheat/systemd-bootx64.efi"
 AC_DIR=EFI/mainstream-eac
 AC_ENTRY=mainstream-eac.conf
@@ -357,6 +361,20 @@ mark_keys_kept() {
     atomic_write "$KEYS_KEPT_STAMP" 644 <<<"$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 }
 
+# The probe can't read sbctl's folder, so the fingerprint is left where it can.
+# Only the public certificate is read.
+record_signing_cert() {
+    local pem fp
+    for pem in "$SBCTL_DIR/keys/db/db.pem" "$ROOT/usr/share/secureboot/keys/db/db.pem"; do
+        [[ -f $pem && -r $pem ]] || continue
+        fp=$(python3 -I -c 'import hashlib, ssl, sys; print(hashlib.sha256(ssl.PEM_cert_to_DER_cert(open(sys.argv[1]).read())).hexdigest())' "$pem" 2>/dev/null) || return 0
+        [[ $fp =~ ^[0-9a-f]{64}$ ]] || return 0
+        [[ -f $SIGNING_CERT_RECORD && $(<"$SIGNING_CERT_RECORD") == "$fp" ]] && return 0
+        atomic_write "$SIGNING_CERT_RECORD" 644 <<<"$fp"
+        return 0
+    done
+}
+
 # ── Anti-cheat start ─────────────────────────────────────────────────────────
 
 # The release of the installed anti-cheat kernel, or nothing.
@@ -433,6 +451,28 @@ while i + 28 <= len(data):
     i += size
 sys.exit(1)
 PY
+}
+
+# $1 = rewrite: Mainstream has just enrolled db itself, so it is rewritten whatever the stamp says.
+ac_enroll_ca() {
+    log "ac: adding the Mainstream OS Secure Boot CA to the firmware's db"
+    mkdir -p -m 700 -- "${AC_CA_SBCTL%/*}" || { log "ac: could not create sbctl's custom key folder"; return 1; }
+    install -m 644 -- "$AC_CA_DER" "$AC_CA_SBCTL" || \
+        { log "ac: could not import the certificate into sbctl"; return 1; }
+    # sbctl's --append writes its own db key back in again on every run. Where
+    # sb-enable enrolled the keys, db is rewritten from the same sources plus the
+    # certificate; a db set up some other way may hold more, so it is appended to.
+    local vendor
+    vendor=$(cat "$ROOT/sys/class/dmi/id/board_vendor" 2>/dev/null || true)
+    if [[ ${1:-} != rewrite && ! -e $KEYS_KEPT_STAMP ]]; then
+        sbctl enroll-keys --append --partial db --custom --ignore-immutable >>"$LOG" 2>&1 || \
+            { log "ac: the firmware did not accept the Mainstream OS certificate"; return 1; }
+    elif [[ ${vendor,,} =~ asus|gigabyte ]] \
+        || ! sbctl enroll-keys --partial db --microsoft --custom --firmware-builtin --ignore-immutable >>"$LOG" 2>&1; then
+        sbctl enroll-keys --partial db --microsoft --custom --ignore-immutable >>"$LOG" 2>&1 || \
+            { log "ac: the firmware did not accept the Mainstream OS certificate"; return 1; }
+    fi
+    ac_ca_enrolled || { log "ac: the Mainstream OS certificate is not in the firmware's db after enrolling it"; return 1; }
 }
 
 # The system's own options without what a boot manager adds, a resume from
@@ -568,13 +608,14 @@ ac_take_lock() {
 
 cmd_status_sync() {
     (( $# == 0 )) || die 2 "usage: status-sync"
-    refuse_symlinks "$STATE_FILE" "$LOG"
+    refuse_symlinks "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
 
     local sb_keys=false sb_verified=false ac_ready=false ac_ca=false synced_at
 
     if has_sbctl; then
         if sbctl_has_keys; then
             sb_keys=true
+            record_signing_cert
         fi
         if [[ $sb_keys == true ]] && verify_boot_efi_files; then
             sb_verified=true
@@ -600,7 +641,7 @@ cmd_status_sync() {
 
 cmd_sb_enable() {
     (( $# == 0 )) || die 2 "usage: sb-enable"
-    refuse_symlinks "$LIMINE_DEFAULT" "$STATE_FILE" "$LOG"
+    refuse_symlinks "$LIMINE_DEFAULT" "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
 
     require_uefi
     read_efivar_flag "$SETUP_MODE_VAR" || \
@@ -645,6 +686,11 @@ cmd_sb_enable() {
     fi
     (( enrolled )) || sbctl enroll-keys --microsoft >>"$LOG" 2>&1 || \
         die 1 "sbctl failed to enroll Secure Boot keys into firmware"
+    # Enrolling again, as after a BIOS update reset the keys, leaves out the anti-cheat
+    # start's certificate. The keys are in place either way, so a failure stops nothing.
+    if [[ -f $AC_CA_SBCTL ]] && ! ac_ca_enrolled; then
+        ac_enroll_ca rewrite || log "sb-enable: the Mainstream OS certificate could not be enrolled again; set up the anti-cheat start again"
+    fi
 
     mark_keys_kept
     cmd_status_sync
@@ -656,7 +702,7 @@ cmd_sb_enable() {
 # The keys are still on their subvolume; this puts the signing setup back around them.
 cmd_sb_restore() {
     (( $# == 0 )) || die 2 "usage: sb-restore"
-    refuse_symlinks "$LIMINE_DEFAULT" "$FSTAB" "$STATE_FILE" "$LOG"
+    refuse_symlinks "$LIMINE_DEFAULT" "$FSTAB" "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
 
     require_uefi
     require_installed_system
@@ -780,7 +826,7 @@ cmd_sb_after_restore() {
 
 cmd_sb_sign() {
     (( $# == 0 )) || die 2 "usage: sb-sign"
-    refuse_symlinks "$STATE_FILE" "$LOG"
+    refuse_symlinks "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
 
     require_installed_system
     require_limine_tools
@@ -794,7 +840,7 @@ cmd_sb_sign() {
 
 cmd_ac_setup() {
     (( $# == 0 )) || die 2 "usage: ac-setup"
-    refuse_symlinks "$STATE_FILE" "$LOG"
+    refuse_symlinks "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
 
     require_uefi "the anti-cheat start requires UEFI firmware"
     require_installed_system
@@ -824,24 +870,7 @@ cmd_ac_setup() {
         [[ -d "$ESP/$AC_DIR" ]] || die 6 "the EFI partition does not have room for the anti-cheat start"
 
     if ! ac_ca_enrolled || { [[ -e $KEYS_KEPT_STAMP ]] && ac_db_has_duplicates; }; then
-        log "ac-setup: adding the Mainstream OS Secure Boot CA to the firmware's db"
-        mkdir -p -m 700 -- "$SBCTL_DIR/keys/custom/db" || die 1 "could not create sbctl's custom key folder"
-        install -m 644 -- "$AC_CA_DER" "$SBCTL_DIR/keys/custom/db/mainstream-secure-boot-ca.der" || \
-            die 1 "could not import the certificate into sbctl"
-        # sbctl's --append writes its own db key back in again on every run. Where
-        # sb-enable enrolled the keys, db is rewritten from the same sources plus the
-        # certificate; a db set up some other way may hold more, so it is appended to.
-        local vendor
-        vendor=$(cat "$ROOT/sys/class/dmi/id/board_vendor" 2>/dev/null || true)
-        if [[ ! -e $KEYS_KEPT_STAMP ]]; then
-            sbctl enroll-keys --append --partial db --custom --ignore-immutable >>"$LOG" 2>&1 || \
-                die 1 "the firmware did not accept the Mainstream OS certificate"
-        elif [[ ${vendor,,} =~ asus|gigabyte ]] \
-            || ! sbctl enroll-keys --partial db --microsoft --custom --firmware-builtin --ignore-immutable >>"$LOG" 2>&1; then
-            sbctl enroll-keys --partial db --microsoft --custom --ignore-immutable >>"$LOG" 2>&1 || \
-                die 1 "the firmware did not accept the Mainstream OS certificate"
-        fi
-        ac_ca_enrolled || die 1 "the Mainstream OS certificate is not in the firmware's db after enrolling it"
+        ac_enroll_ca || die 1 "the Mainstream OS certificate could not be added to the firmware's db; see $LOG"
     fi
 
     ac_take_lock
@@ -883,7 +912,7 @@ cmd_ac_start() {
 
 cmd_ac_remove() {
     (( $# == 0 )) || die 2 "usage: ac-remove"
-    refuse_symlinks "$STATE_FILE" "$LOG"
+    refuse_symlinks "$STATE_FILE" "$LOG" "$SIGNING_CERT_RECORD"
     find_esp || die 1 "could not find the EFI partition"
     ac_take_lock
     ac_remove_files || die 1 "the anti-cheat start's firmware entry could not be removed"

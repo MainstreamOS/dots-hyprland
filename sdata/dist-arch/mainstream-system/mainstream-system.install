@@ -238,6 +238,12 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-50)" -lt 0 ]; then
         _align_snapshot_limits
     fi
+    # Settings spots keys a BIOS update reset by the signing certificate's fingerprint,
+    # which the helper records from now on; a setup from before this release gets it here.
+    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-55)" -lt 0 ] \
+        && { [ -f /var/lib/sbctl/keys/db/db.pem ] || [ -f /usr/share/secureboot/keys/db/db.pem ]; }; then
+        /usr/lib/mainstream/system-security status-sync >/dev/null 2>&1 || true
+    fi
     # Upgrades only: the image's own build installs this package over those very files.
     if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
         _drop_live_leftovers

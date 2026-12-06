@@ -111,9 +111,9 @@ PROBE_SHAPE='
     (type == "object") and
     (keys == (["helper", "unsupportedReason", "uefi", "secureBoot", "setupMode",
                "sbctlInstalled", "sbctlKeysExist", "sbctlVerified", "signingKeysKept",
-               "windowsDetected", "bitlockerDetected", "antiCheat"] | sort)) and
+               "firmwareKeysReset", "windowsDetected", "bitlockerDetected", "antiCheat"] | sort)) and
     ([.helper, .uefi, .secureBoot, .setupMode, .sbctlInstalled, .sbctlKeysExist,
-      .sbctlVerified, .signingKeysKept, .windowsDetected, .bitlockerDetected]
+      .sbctlVerified, .signingKeysKept, .firmwareKeysReset, .windowsDetected, .bitlockerDetected]
         | all(type == "boolean")) and
     (.unsupportedReason | IN("", "snapshot", "boot-tools")) and
     (.antiCheat | type == "object") and
@@ -138,6 +138,26 @@ S_LIMINE="$S_ENV/bin-limine"
 S_NONE="$S_ENV/none"
 mkdir -p "$S_BIN" "$S_SBCTL" "$S_LIMINE" "$S_ENV/efivars" "$S_ENV/var/lib/mainstream"
 
+# An EFI signature database such as db. Each argument after the path is one signature
+# list: [sha256:]owner=payload[,owner=payload...]
+write_siglists() {
+    python3 -I - "$@" <<'PY'
+import struct, sys, uuid
+x509 = uuid.UUID("a5c059a1-94e4-4aa7-87b5-ab155c2bf072").bytes_le
+sha256 = uuid.UUID("c1c41626-504c-4092-aca9-41f936934328").bytes_le
+out = b"\x27\0\0\0"
+for arg in sys.argv[2:]:
+    kind = x509
+    if arg.startswith("sha256:"):
+        kind, arg = sha256, arg[len("sha256:"):]
+    entries = [e.split("=", 1) for e in arg.split(",")]
+    sig = 16 + len(entries[0][1])
+    out += kind + struct.pack("<III", 28 + sig * len(entries), 0, sig)
+    out += b"".join(uuid.UUID(o).bytes_le + d.encode() for o, d in entries)
+open(sys.argv[1], "wb").write(out)
+PY
+}
+
 # Write efivars helper (4-byte attributes header + 1-byte value)
 write_efivar() {
     local path=$1 val=$2
@@ -151,7 +171,7 @@ write_efivar() {
 
 # The probe runs on these tools and the stand-ins beside them alone, so what is
 # installed on the machine running the suite (sbctl, the Limine tools) decides nothing.
-for tool in bash jq od tr grep awk head tail; do
+for tool in bash jq od tr grep awk head tail python3; do
     ln -s "$(command -v "$tool")" "$S_BIN/$tool"
 done
 
@@ -193,6 +213,7 @@ probe() {  # the arguments are this run's settings, as NAME=value
         SBCTL_DB_KEY="$S_NONE/db.key" \
         SBCTL_DB_KEY_ALT="$S_NONE/db.key.alt" \
         KEYS_KEPT_STAMP="$S_NONE/secure-boot-keys" \
+        SIGNING_CERT_RECORD="$S_NONE/secure-boot-cert-sha256" \
         MODULES_DIR="$S_NONE/modules" \
         KERNEL_RELEASE="" \
         "$@" "$STATUS_SCRIPT"
@@ -455,6 +476,58 @@ assert_eq "$(anticheat startSkipped EFIVARS_DIR="$SK")" "false" "startSkipped: a
 rm -f "$SK/BootNext-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 assert_eq "$(anticheat startSkipped EFIVARS_DIR="$SK")" "false" "startSkipped: no one-time choice"
 
+# Scenario 3F: a BIOS update put the factory keys back, leaving out the recorded certificate
+FK="$S_ENV/keys-reset"
+FK_DB="$FK/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+FK_SB="$FK/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+FK_SETUP="$FK/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+FK_OWNER=c2a1e5f0-3b4d-4e6f-8a9b-0c1d2e3f4a5b
+FK_MS=77fa9abd-0359-4d32-bd60-28f4e78f784b
+FK_CERT=$(printf 'C%.0s' {1..40}) FK_MS1=$(printf 'M%.0s' {1..40}) FK_MS2=$(printf 'W%.0s' {1..40})
+mkdir -p "$FK/efivars"
+write_efivar "$FK_SB" 0
+write_efivar "$FK_SETUP" 0
+printf '%s' "$FK_CERT" | sha256sum | cut -d' ' -f1 >"$FK/record"
+keys_reset() {  # prints firmwareKeysReset for the given settings
+    probe EFIVARS_DIR="$FK/efivars" SIGNING_CERT_RECORD="$FK/record" "$@" | jq -c '.firmwareKeysReset'
+}
+
+write_siglists "$FK_DB" "$FK_MS=$FK_MS1,$FK_MS=$FK_MS2" "$FK_OWNER=$FK_CERT"
+assert_eq "$(keys_reset)" "false" "firmwareKeysReset: the firmware's db holds the recorded certificate"
+assert_jq "$(probe EFIVARS_DIR="$FK/efivars" SIGNING_CERT_RECORD="$FK/record")" "$PROBE_SHAPE" \
+    "Scenario 3F: exactly the agreed fields"
+write_siglists "$FK_DB" "$FK_MS=$FK_MS1,$FK_MS=$FK_MS2"
+assert_eq "$(keys_reset)" "true" "firmwareKeysReset: a db holding the factory keys alone"
+assert_jq "$(probe EFIVARS_DIR="$FK/efivars" SIGNING_CERT_RECORD="$FK/record")" "$PROBE_SHAPE" \
+    "Scenario 3F: exactly the agreed fields with the keys reset"
+write_siglists "$FK_DB" "$FK_MS=$FK_MS1" "sha256:$FK_OWNER=$FK_CERT"
+assert_eq "$(keys_reset)" "true" "firmwareKeysReset: the certificate's bytes outside an X.509 list do not count"
+rm -f "$FK_DB"
+assert_eq "$(keys_reset)" "true" "firmwareKeysReset: no db at all"
+mkdir -p "$FK/efivars-empty"
+assert_eq "$(keys_reset EFIVARS_DIR="$FK/efivars-empty")" "false" \
+    "firmwareKeysReset: no Secure Boot variables at all is no evidence either way"
+write_siglists "$FK_DB" "$FK_MS=$FK_MS1,$FK_MS=$FK_MS2" "$FK_OWNER=$FK_CERT"
+head -c 100 "$FK_DB" >"$FK_DB.cut"
+mv -f "$FK_DB.cut" "$FK_DB"
+assert_eq "$(keys_reset)" "false" "firmwareKeysReset: a db cut short is no evidence either way"
+write_siglists "$FK_DB" "$FK_MS=$FK_MS1"
+write_efivar "$FK_SETUP" 1
+assert_eq "$(keys_reset)" "false" "firmwareKeysReset: in Setup Mode the keys are being enrolled already"
+write_efivar "$FK_SETUP" 0
+write_efivar "$FK_SB" 1
+assert_eq "$(keys_reset)" "false" "firmwareKeysReset: with Secure Boot on, the firmware started this system"
+write_efivar "$FK_SB" 0
+assert_eq "$(keys_reset EFIVARS_DIR="$S_NONE/efivars")" "false" "firmwareKeysReset: never in Legacy BIOS mode"
+assert_eq "$(keys_reset SIGNING_CERT_RECORD="$S_NONE/record")" "false" "firmwareKeysReset: nothing recorded"
+printf 'garbage\n' >"$FK/record-bad"
+assert_eq "$(keys_reset SIGNING_CERT_RECORD="$FK/record-bad")" "false" \
+    "firmwareKeysReset: a record that is not a SHA-256"
+tr 'a-f' 'A-F' <"$FK/record" >"$FK/record-upper"
+assert_eq "$(keys_reset SIGNING_CERT_RECORD="$FK/record-upper")" "false" \
+    "firmwareKeysReset: a record in capitals is not one the helper wrote"
+assert_eq "$(keys_reset)" "true" "firmwareKeysReset: and the same db with the record as written"
+
 printf '\n=== 4. Privileged Helper system-security Tests ===\n'
 
 # Set up isolated test root and mocked system tools
@@ -499,6 +572,16 @@ printf 'Limine 12.10.0 as installed\n' >"$ESP_T/EFI/BOOT/BOOTX64.EFI"
 touch "$ESP_T/EFI/Linux/mainstream_linux.efi" "$ESP_T/EFI/Linux/left-by-another-system.efi"
 : >"$T_STATE/unsigned"
 : >"$T_STATE/calls.log"
+
+# Nothing the helper runs may reach the real tools that act as root.
+for tool in sudo pkexec run0 systemctl; do
+    cat >"$T_BIN/$tool" <<EOF
+#!/usr/bin/env bash
+echo "$tool \$*" >>"$T_STATE/calls.log"
+exit 1
+EOF
+    chmod +x "$T_BIN/$tool"
+done
 
 # Mock binaries
 cat >"$T_BIN/findmnt" <<EOF
@@ -834,6 +917,42 @@ run_helper sb-sign
 check "sb-sign brings the copies in line" \
     cmp -s "$ESP_T/EFI/limine/limine_x64.efi" "$ESP_T/EFI/BOOT/BOOTX64.EFI"
 
+# 4.5b The fingerprint of the signing certificate, which Settings looks for in the firmware's db
+CERT_RECORD="$T_ROOT/var/log/mainstream/secure-boot-cert-sha256"
+DB_PEM="$T_ROOT/var/lib/sbctl/keys/db/db.pem"
+OLD_PEM="$T_ROOT/usr/share/secureboot/keys/db/db.pem"
+test_pem() {  # $1 = the bytes standing in for a certificate
+    printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf '%s' "$1" | base64 -w 64)"
+}
+sha_of() {
+    printf '%s' "$1" | sha256sum | cut -d' ' -f1
+}
+test_pem 'a throwaway test certificate' >"$DB_PEM"
+check "status-sync succeeds beside the signing certificate" run_helper status-sync
+assert_eq "$(<"$CERT_RECORD")" "$(sha_of 'a throwaway test certificate')" \
+    "status-sync records the SHA-256 of the certificate"
+assert_eq "$(stat -c %a "$CERT_RECORD")" "644" "and anyone may read the record"
+touch -d @1 "$CERT_RECORD"
+run_helper status-sync
+assert_eq "$(stat -c %Y "$CERT_RECORD")" "1" "the same certificate leaves the record alone"
+test_pem 'a second test certificate' >"$DB_PEM"
+run_helper sb-sign
+assert_eq "$(<"$CERT_RECORD")" "$(sha_of 'a second test certificate')" "a new certificate is recorded by any step that syncs"
+printf 'not a certificate\n' >"$DB_PEM"
+check "status-sync succeeds beside a malformed certificate" run_helper status-sync
+assert_eq "$(<"$CERT_RECORD")" "$(sha_of 'a second test certificate')" "which leaves the last record as it is"
+rm -f "$CERT_RECORD"
+run_helper status-sync
+refute "and writes none where there was none" test -e "$CERT_RECORD"
+rm -f "$DB_PEM"
+mkdir -p "${OLD_PEM%/*}"
+test_pem 'a certificate in the older place' >"$OLD_PEM"
+run_helper status-sync
+assert_eq "$(<"$CERT_RECORD")" "$(sha_of 'a certificate in the older place')" "sbctl's older place is read too"
+rm -rf "$T_ROOT/usr/share/secureboot/keys"
+test_pem 'a throwaway test certificate' >"$DB_PEM"
+run_helper status-sync
+
 # 4.6 A snapshot from before Secure Boot was set up: no keys in sight, no fstab line, no setting
 restored_root() {
     rm -f "$T_ROOT/var/lib/sbctl"
@@ -909,6 +1028,8 @@ refuses_symlink /var/lib/mainstream/security-state.json run_helper status-sync
 refuses_symlink /var/lib/mainstream/security-state.json run_helper sb-sign
 refuses_symlink /var/log/mainstream/system-security.log run_helper status-sync
 refuses_symlink /run/lock/mainstream-system-security.lock run_helper status-sync
+refuses_symlink /var/log/mainstream/secure-boot-cert-sha256 run_helper status-sync
+refuses_symlink /var/log/mainstream/secure-boot-cert-sha256 run_helper sb-enable
 
 # 4.8 After a snapshot restore, inside the snapshot session
 STAMP="$T_ROOT/var/log/mainstream/secure-boot-keys"
@@ -1126,6 +1247,7 @@ case "\${1:-}" in
         fi
         ;;
     enroll-keys)
+        [[ \$args == *" --custom "* && -e "$T_STATE/custom_enroll_fail" ]] && exit 1
         [[ \$args == *" --custom "* ]] && cp "$T_ROOT/var/lib/sbctl/keys/custom/db/"*.der "$T_STATE/enrolled_db/"
         ;;
     list-files) cat "$T_STATE/sbctl_files" ;;
@@ -1229,22 +1351,8 @@ SBCTL_GUID=c2a1e5f0-3b4d-4e6f-8a9b-0c1d2e3f4a5b
 MS_GUID=77fa9abd-0359-4d32-bd60-28f4e78f784b
 FW_GUID=e58e05e2-5c43-4ef7-880b-3f06734eb36f
 printf '%s' "$SBCTL_GUID" >"$T_ROOT/var/lib/sbctl/GUID"
-write_db() {  # each argument is one signature list: [sha256:]owner=payload[,owner=payload...]
-    python3 -I - "$DB_VAR" "$@" <<'PY'
-import struct, sys, uuid
-x509 = uuid.UUID("a5c059a1-94e4-4aa7-87b5-ab155c2bf072").bytes_le
-sha256 = uuid.UUID("c1c41626-504c-4092-aca9-41f936934328").bytes_le
-out = b"\x27\0\0\0"
-for arg in sys.argv[2:]:
-    kind = x509
-    if arg.startswith("sha256:"):
-        kind, arg = sha256, arg[len("sha256:"):]
-    entries = [e.split("=", 1) for e in arg.split(",")]
-    sig = 16 + len(entries[0][1])
-    out += kind + struct.pack("<III", 28 + sig * len(entries), 0, sig)
-    out += b"".join(uuid.UUID(o).bytes_le + d.encode() for o, d in entries)
-open(sys.argv[1], "wb").write(out)
-PY
+write_db() {  # each argument is one signature list, as write_siglists takes them
+    write_siglists "$DB_VAR" "$@"
 }
 db_rewrites() {  # how many times the last run wrote db
     calls '^sbctl enroll-keys'
@@ -1490,6 +1598,57 @@ check "and leaves nothing of the start behind" \
 assert_jq "$(<"$STATE_JSON")" '.antiCheatReady == false and .antiCheatCaEnrolled == true' \
     "the state records the start as gone, with the certificate still enrolled"
 expect_rc 3 "ac-start with nothing set up exits 3" run_helper ac-start
+
+# A BIOS update put the factory keys back, and they were cleared to enroll the owner's again.
+CA_IN_SBCTL="$T_ROOT/var/lib/sbctl/keys/custom/db/mainstream-secure-boot-ca.der"
+CA_PACKAGED="$T_ROOT/usr/share/mainstream-eac/mainstream-secure-boot-ca.der"
+reset_firmware_db() {
+    find "$T_STATE/enrolled_db" -type f -delete
+}
+write_efivar "$SB_VAR" 0
+write_efivar "$SETUP_VAR" 1
+reset_firmware_db
+: >"$T_STATE/calls.log"
+check "sb-enable after the firmware's keys were reset succeeds" run_helper sb-enable
+check "and enrolls the Mainstream OS certificate again once the keys are in" \
+    test "$(call_line '^sbctl enroll-keys --microsoft')" -lt "$(call_line '^sbctl enroll-keys --partial db --microsoft --custom')"
+check "rewriting the db it has just enrolled rather than appending to it" test "$(calls 'enroll-keys --append')" = 0
+check "so the certificate is in the firmware's db again" cmp -s "$T_STATE/enrolled_db/mainstream-secure-boot-ca.der" "$CA_PACKAGED"
+assert_jq "$(<"$STATE_JSON")" '.antiCheatCaEnrolled == true' "and the state records it as enrolled"
+: >"$T_STATE/calls.log"
+check "sb-enable with the certificate still in db succeeds" run_helper sb-enable
+check "and leaves db as the keys left it" test "$(calls '^sbctl enroll-keys --partial')" = 0
+reset_firmware_db
+touch "$T_STATE/custom_enroll_fail"
+: >"$T_STATE/calls.log"
+check "sb-enable succeeds when the firmware refuses the certificate" run_helper sb-enable
+check "and the log says the certificate is missing" grep -q 'certificate could not be enrolled again' "$T_ROOT/var/log/mainstream/system-security.log"
+assert_jq "$(<"$STATE_JSON")" '.antiCheatCaEnrolled == false' "and the state records it as not enrolled"
+rm -f "$T_STATE/custom_enroll_fail"
+mv "$CA_IN_SBCTL" "$T_STATE/ca.aside"
+reset_firmware_db
+: >"$T_STATE/calls.log"
+check "sb-enable where the anti-cheat start was never set up succeeds" run_helper sb-enable
+check "and enrolls no certificate" test "$(calls ' --custom')" = 0
+
+# A start that is set up while the firmware refused the certificate is offered for setup again.
+write_efivar "$SETUP_VAR" 0
+check "ac-setup with the keys enrolled again succeeds" run_helper ac-setup
+write_efivar "$SETUP_VAR" 1
+reset_firmware_db
+touch "$T_STATE/custom_enroll_fail"
+run_helper sb-enable
+rm -f "$T_STATE/custom_enroll_fail"
+assert_jq "$(env -i PATH="$S_BIN" SECURITY_STATE_FILE="$STATE_JSON" SECURITY_HELPER="$S_NONE/x" \
+                 EFIVARS_DIR="$S_NONE/efivars" MODULES_DIR="$S_NONE/modules" KERNEL_RELEASE="" "$STATUS_SCRIPT")" \
+    '.antiCheat.startReady == true and .antiCheat.certificateEnrolled == false' \
+    "the probe tells a start without its certificate apart, so Settings offers Set up again"
+write_efivar "$SETUP_VAR" 0
+: >"$T_STATE/calls.log"
+check "ac-setup then succeeds" run_helper ac-setup
+check "and enrolls the certificate again" test "$(calls '^sbctl enroll-keys --partial db --microsoft --custom')" -ge 1
+assert_jq "$(<"$STATE_JSON")" '.antiCheatReady == true and .antiCheatCaEnrolled == true' \
+    "and the state records the start as ready with the certificate enrolled"
 
 
 printf '\nAll %d tests passed.\n' "$PASS_COUNT"
