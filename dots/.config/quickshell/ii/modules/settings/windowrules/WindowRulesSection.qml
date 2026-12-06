@@ -807,8 +807,13 @@ ContentSection {
 
                 ConfigRow {
                     uniform: true
+                    // A rule that already sets transparency can still be switched
+                    // off while the Transparency switch keeps every window solid.
                     ConfigSwitch {
                         text: Translation.tr("Set transparency")
+                        enabled: Appearance.transparencyOn || root.dOpacityOn
+                        tooltipText: Appearance.transparencyOn ? ""
+                            : Translation.tr("Transparency is off. You can turn it back on in Settings > Quick.")
                         checked: root.dOpacityOn
                         onCheckedChanged: root.dOpacityOn = checked
                     }
@@ -821,6 +826,7 @@ ContentSection {
 
                 ConfigSlider {
                     visible: root.dOpacityOn
+                    enabled: Appearance.transparencyOn
                     text: Translation.tr("Opacity")
                     from: 0.1
                     to: 1.0

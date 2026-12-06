@@ -315,7 +315,11 @@ ContentPage {
     // are left alone — the cursor and the fonts belong to the whole desktop,
     // not to its windows.
     function resetWindowSections() {
-        const d = root.decoDefaults;
+        // While Transparency is off the window opacity can't be seen, so it stays for when it's back.
+        const d = ({});
+        for (const k of Object.keys(root.decoDefaults))
+            if (Appearance.transparencyOn || (k !== "activeOpacity" && k !== "inactiveOpacity"))
+                d[k] = root.decoDefaults[k];
         // The page's own read can be older than a switch turned off in the
         // Welcome app, which leaves its squared look and memory behind.
         const wasOff = !root.roundCornersEnabled || RoundedCorners.remembersOff();
@@ -666,12 +670,13 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         // The mode that is not on screen counts too, since the reset clears
         // both, and so do buttons switched off, since the reset brings them
         // back.
+        // The opacity counts only while Transparency is on, since the reset leaves it alone while off.
         readonly property bool appearanceChanged: pendingColor !== ""
-            || Math.abs(Number(pendingOpacity) - defaultOpacity) > 0.0001
+            || (Appearance.transparencyOn && Math.abs(Number(pendingOpacity) - defaultOpacity) > 0.0001)
             || pendingButtonBackground !== "" || pendingButtonIconColor !== ""
             || pendingButtonHighlight !== ""
             || Math.round(pendingButtonSize) !== defaultButtonSize
-            || TitleBars.anyModeValueSet
+            || (Appearance.transparencyOn ? TitleBars.anyModeValueSet : TitleBars.anyModeColorSet)
             || !TitleBars.buttonsEnabled
 
         // An edit holds every value here as it is now, with the mode it belongs
@@ -706,7 +711,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         function resetAppearance() {
             titleBarApplyDebounce.stop();
             titleBarButtonDebounce.stop();
-            TitleBars.resetAppearance();
+            TitleBars.resetAppearance(!Appearance.transparencyOn);
             followService();
         }
 
@@ -803,8 +808,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             }
         }
 
+        TransparencyOffNotice {}
+
         ConfigSlider {
             id: titleBarOpacitySlider
+            enabled: Appearance.transparencyOn
             text: Translation.tr("Opacity")
             buttonIcon: "opacity"
             stopIndicatorValues: [Math.round(titleBarSection.defaultOpacity * 100)]
@@ -937,7 +945,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 mainText: Translation.tr("Reset title bar settings")
                 onClicked: titleBarSection.resetAppearance()
                 StyledToolTip {
-                    text: Translation.tr("The colors, opacity and window buttons go back to how the title bars come")
+                    text: Appearance.transparencyOn
+                        ? Translation.tr("The colors, opacity and window buttons go back to how the title bars come")
+                        : Translation.tr("The colors and window buttons go back to how the title bars come")
                 }
             }
         }
@@ -1020,7 +1030,10 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         icon: "opacity"
         title: Translation.tr("Window transparency")
 
+        TransparencyOffNotice {}
+
         ConfigSlider {
+            enabled: Appearance.transparencyOn
             text: Translation.tr("Focused window")
             stopIndicatorValues: root.defaultMark("activeOpacity")
             buttonIcon: "filter_center_focus"
@@ -1035,6 +1048,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
 
         ConfigSlider {
+            enabled: Appearance.transparencyOn
             text: Translation.tr("Unfocused windows")
             stopIndicatorValues: root.defaultMark("inactiveOpacity")
             buttonIcon: "filter_none"
@@ -1058,6 +1072,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             icon: "auto_awesome"
             text: Translation.tr("Blur preset")
             visible: root.supportedBlurVariants.includes(8)
+            // A preset sets the window opacity too, which the Transparency switch holds while off.
+            enabled: Appearance.transparencyOn
+            opacity: enabled ? 1 : 0.5
             model: root.blurPresetIndex >= 0 ? root.blurPresets
                 : root.blurPresets.concat([{ displayName: Translation.tr("Custom") }])
             currentIndex: root.blurPresetIndex >= 0 ? root.blurPresetIndex : root.blurPresets.length
@@ -1072,6 +1089,8 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
 
         SavePresetRow {
             visible: (canSave || canDelete) && root.supportedBlurVariants.includes(8)
+            enabled: Appearance.transparencyOn
+            opacity: enabled ? 1 : 0.5
             canSave: root.blurPresetIndex < 0
             canDelete: root.blurPresetIndex >= root.shippedBlurPresets.length
             reservedNames: root.shippedBlurPresets.map(preset => preset.displayName).concat([Translation.tr("Custom")])
@@ -1539,7 +1558,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 mainText: Translation.tr("Reset window settings")
                 onClicked: root.resetWindowSections()
                 StyledToolTip {
-                    text: Translation.tr("Every window section above goes back to how a fresh install has it")
+                    text: Appearance.transparencyOn
+                        ? Translation.tr("Every window section above goes back to how a fresh install has it")
+                        : Translation.tr("Every window section above except transparency goes back to how a fresh install has it")
                 }
             }
         }

@@ -150,10 +150,11 @@ Singleton {
 
     // Whether either mode holds a color or opacity of its own, so a reset can
     // be offered for the mode that is not on screen as well.
-    readonly property bool anyModeValueSet: [root.colorDark, root.colorLight,
+    readonly property bool anyModeColorSet: [root.colorDark, root.colorLight,
         root.buttonBackgroundDark, root.buttonBackgroundLight,
         root.buttonIconColorDark, root.buttonIconColorLight,
         root.buttonHighlightDark, root.buttonHighlightLight].some(c => c !== "")
+    readonly property bool anyModeValueSet: root.anyModeColorSet
         || Math.abs(root.opacityDark - root.defaultOpacityDark) > 0.0001
         || Math.abs(root.opacityLight - root.defaultOpacityLight) > 0.0001
 
@@ -241,7 +242,8 @@ Singleton {
 
     // Everything back to how the title bars come, both modes at once, under a
     // single reload. The buttons come with the bars, so they return too.
-    function resetAppearance() {
+    // keepOpacity leaves the opacity for when the Transparency switch is back on.
+    function resetAppearance(keepOpacity) {
         // Buttons that were never changed have nothing for the reload to
         // rebuild, so only the bar's own settings need applying.
         const buttonsStock = root.buttonsEnabled && root.buttonSize === root.defaultButtonSize
@@ -249,8 +251,10 @@ Singleton {
                 root.buttonIconColorLight, root.buttonHighlightDark, root.buttonHighlightLight].every(v => v === "")
         root.colorDark = ""
         root.colorLight = ""
-        root.opacityDark = root.defaultOpacityDark
-        root.opacityLight = root.defaultOpacityLight
+        if (!keepOpacity) {
+            root.opacityDark = root.defaultOpacityDark
+            root.opacityLight = root.defaultOpacityLight
+        }
         root.buttonsEnabled = true
         root.buttonSize = root.defaultButtonSize
         root.buttonBackgroundDark = ""
@@ -262,7 +266,8 @@ Singleton {
         const pairs = [root.buttonSizePath, String(root.defaultButtonSize), root.buttonsEnabledPath, "1"]
         for (const name of ["titlebars.color", "titlebars.opacity", "titlebars.buttonBackground",
                 "titlebars.buttonIconColor", "titlebars.buttonHighlight"])
-            pairs.push(root.slotPath(name, true), "", root.slotPath(name, false), "")
+            if (!keepOpacity || name !== "titlebars.opacity")
+                pairs.push(root.slotPath(name, true), "", root.slotPath(name, false), "")
         if (buttonsStock)
             root.writeAndApply(pairs, root.enabled)
         else
