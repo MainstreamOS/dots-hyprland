@@ -95,9 +95,7 @@ ColumnLayout {
                 }
             }
             iconAction: () => Network.toggleWifi()
-            altAction: () => {
-                Quickshell.execDetached(["bash", "-c", `${Network.ethernet ? Config.options.apps.networkEthernet : Config.options.apps.network}`]);
-            }
+            altAction: () => Session.openSettings("WifiConfig.qml")
         }
 
         SystemTile {
