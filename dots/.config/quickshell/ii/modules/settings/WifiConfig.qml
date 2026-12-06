@@ -225,14 +225,6 @@ ContentPage {
         }
     }
 
-    // A click breaks the switch's binding, so it is set again from here.
-    Connections {
-        target: Network
-        function onWifiEnabledChanged() {
-            wifiSwitch.checked = Network.wifiEnabled;
-        }
-    }
-
     ContentSection {
         icon: "wifi"
         title: "Wi-Fi"
@@ -266,7 +258,6 @@ ContentPage {
 
         ConfigRow {
             ConfigSwitch {
-                id: wifiSwitch
                 text: Translation.tr("Enable Wi-Fi")
                 checked: Network.wifiEnabled
                 // Only a change Wi-Fi doesn't match yet, so the first status

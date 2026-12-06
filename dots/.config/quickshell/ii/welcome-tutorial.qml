@@ -4277,9 +4277,6 @@ ApplicationWindow {
                     if (memory.windowRounding === hugOn)
                         memory.windowRounding = cardWindows.roundingWhileOff
                 }
-                // A switch that has been clicked no longer follows its value
-                // (see ConfigSwitch), and the style page can change this one.
-                roundCornersSwitch.checked = Qt.binding(() => cardWindows.roundCornersEnabled)
                 cardWindows.decoReady = true
             }
         }
@@ -4571,6 +4568,7 @@ ApplicationWindow {
                             text: Translation.tr("Animations")
                             checked: cardWindows.animationsEnabled
                             animateChanges: cardWindows.decoReady
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 if (!cardWindows.decoReady) return;
                                 cardWindows.animationsEnabled = checked;
@@ -4585,6 +4583,7 @@ ApplicationWindow {
                             text: Translation.tr("Blur")
                             checked: cardWindows.blurEnabled
                             animateChanges: cardWindows.decoReady
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 if (!cardWindows.decoReady) return;
                                 cardWindows.blurEnabled = checked;
@@ -4605,6 +4604,7 @@ ApplicationWindow {
                             text: Translation.tr("Shadows")
                             checked: cardWindows.shadowsEnabled
                             animateChanges: cardWindows.decoReady
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 if (!cardWindows.decoReady) return;
                                 cardWindows.shadowsEnabled = checked;
@@ -4620,6 +4620,7 @@ ApplicationWindow {
                             text: Translation.tr("Borders")
                             checked: cardWindows.bordersEnabled
                             animateChanges: cardWindows.decoReady
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 if (!cardWindows.decoReady) return;
                                 cardWindows.bordersEnabled = checked;
@@ -4635,11 +4636,11 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         uniform: true
                         ConfigSwitch {
-                            id: roundCornersSwitch
                             buttonIcon: "rounded_corner"
                             text: Translation.tr("Rounded Corners")
                             checked: cardWindows.roundCornersEnabled
                             animateChanges: cardWindows.decoReady
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 // Only a click moves the switch away from the
                                 // card's value; a reread moves both together
@@ -4670,6 +4671,7 @@ ApplicationWindow {
                             text: Translation.tr("Title Bars")
                             checked: TitleBars.enabled
                             animateChanges: TitleBars.enabledLoaded
+                            acceptsInput: cardWindows.decoReady
                             onCheckedChanged: {
                                 if (!cardWindows.decoReady) return;
                                 TitleBars.setEnabled(checked);

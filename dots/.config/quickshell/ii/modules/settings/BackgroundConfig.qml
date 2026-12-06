@@ -540,9 +540,6 @@ ContentPage {
                     buttonIcon: "brightness_7"
                     text: Translation.tr("Hour marks")
                     checked: Config.options.background.widgets.clock.cookie.hourMarks
-                    onEnabledChanged: {
-                        checked = Config.options.background.widgets.clock.cookie.hourMarks;
-                    }
                     onCheckedChanged: {
                         Config.options.background.widgets.clock.cookie.hourMarks = checked;
                     }
@@ -556,9 +553,6 @@ ContentPage {
                     buttonIcon: "timer_10"
                     text: Translation.tr("Digits in the middle")
                     checked: Config.options.background.widgets.clock.cookie.timeIndicators
-                    onEnabledChanged: {
-                        checked = Config.options.background.widgets.clock.cookie.timeIndicators;
-                    }
                     onCheckedChanged: {
                         Config.options.background.widgets.clock.cookie.timeIndicators = checked;
                     }
@@ -1001,16 +995,11 @@ ContentPage {
             visible: Config.options.background.widgets.media.enable
             title: Translation.tr("Media player")
 
-            // The widget has a lyrics button of its own, so after a click
-            // here has set it the switch goes back to following it.
             ConfigSwitch {
                 buttonIcon: "lyrics"
                 text: Translation.tr("Lyrics")
                 checked: Config.options.background.widgets.media.showLyrics
-                onCheckedChanged: {
-                    Config.options.background.widgets.media.showLyrics = checked;
-                    checked = Qt.binding(() => Config.options.background.widgets.media.showLyrics);
-                }
+                onCheckedChanged: Config.options.background.widgets.media.showLyrics = checked
             }
         }
 

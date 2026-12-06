@@ -481,11 +481,7 @@ ContentPage {
             buttonIcon: "background_replace"
             text: Translation.tr("Show background")
             checked: Config.options.dock.showBackground
-            // A blur preset turns the background back on, so the switch goes back to following it.
-            onCheckedChanged: {
-                Config.options.dock.showBackground = checked;
-                checked = Qt.binding(() => Config.options.dock.showBackground);
-            }
+            onCheckedChanged: Config.options.dock.showBackground = checked
         }
 
         ConfigSlider {

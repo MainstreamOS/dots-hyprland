@@ -776,7 +776,7 @@ ApplicationWindow {
                             ConfigSwitch {
                                 text: Translation.tr("Enable Wi-Fi")
                                 checked: Network.wifiEnabled
-                                onCheckedChanged: Network.enableWifi(checked)
+                                onCheckedChanged: if (checked !== Network.wifiEnabled) Network.enableWifi(checked)
                             }
                         }
 

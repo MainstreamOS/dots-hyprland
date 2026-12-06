@@ -12,32 +12,6 @@ ContentPage {
     id: root
     forceWidth: true
 
-    // A click breaks each switch's binding, so the switches are set again
-    // whenever the adapter changes, from here or from anywhere else.
-    Connections {
-        target: BluetoothStatus
-        function onEnabledChanged() {
-            enableSwitch.checked = BluetoothStatus.enabled;
-        }
-    }
-    Connections {
-        target: Bluetooth
-        function onDefaultAdapterChanged() {
-            enableSwitch.checked = BluetoothStatus.enabled;
-            discoverableSwitch.checked = Bluetooth.defaultAdapter?.discoverable ?? false;
-            pairableSwitch.checked = Bluetooth.defaultAdapter?.pairable ?? false;
-        }
-    }
-    Connections {
-        target: Bluetooth.defaultAdapter
-        function onDiscoverableChanged() {
-            discoverableSwitch.checked = Bluetooth.defaultAdapter.discoverable;
-        }
-        function onPairableChanged() {
-            pairableSwitch.checked = Bluetooth.defaultAdapter.pairable;
-        }
-    }
-
     ContentSection {
         icon: "bluetooth"
         title: Translation.tr("Bluetooth")
@@ -78,7 +52,6 @@ ContentPage {
         // coming up or changing elsewhere is never sent back to it.
         ConfigRow {
             ConfigSwitch {
-                id: enableSwitch
                 enabled: !!Bluetooth.defaultAdapter
                 text: Translation.tr("Enable Bluetooth")
                 checked: BluetoothStatus.enabled
@@ -92,7 +65,6 @@ ContentPage {
         ConfigRow {
             visible: BluetoothStatus.available
             ConfigSwitch {
-                id: discoverableSwitch
                 enabled: BluetoothStatus.enabled
                 text: Translation.tr("Discoverable")
                 checked: Bluetooth.defaultAdapter?.discoverable ?? false
@@ -106,7 +78,6 @@ ContentPage {
         ConfigRow {
             visible: BluetoothStatus.available
             ConfigSwitch {
-                id: pairableSwitch
                 enabled: BluetoothStatus.enabled
                 text: Translation.tr("Pairable")
                 checked: Bluetooth.defaultAdapter?.pairable ?? false

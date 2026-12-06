@@ -865,17 +865,11 @@ ContentPage {
             visible: Config.options.sidebar.media.enable
             title: Translation.tr("Media")
 
-            // The Media tab also has a Lyrics toggle, so after a click here has
-            // set it the switch goes back to following it and a change made in
-            // the sidebar shows here.
             ConfigSwitch {
                 buttonIcon: "lyrics"
                 text: Translation.tr("Lyrics")
                 checked: Config.options.sidebar.media.showLyrics
-                onCheckedChanged: {
-                    Config.options.sidebar.media.showLyrics = checked;
-                    checked = Qt.binding(() => Config.options.sidebar.media.showLyrics);
-                }
+                onCheckedChanged: Config.options.sidebar.media.showLyrics = checked
             }
             ConfigSwitch {
                 buttonIcon: "palette"

@@ -102,9 +102,8 @@ ContentPage {
                 root.kernelCmdline = val("cmdline");
                 root.runningCmdline = val("running");
                 root.ready = true;
-                // A click breaks the binding, so a refused or cancelled
-                // authentication would otherwise leave a switch showing a
-                // change that never happened.
+                // A refused or canceled authentication changes nothing, so a
+                // switch would otherwise keep showing a change that never happened.
                 schedSwitch.checked = root.schedulerOn;
                 splitSwitch.checked = root.splitLockOff;
                 hugeSwitch.checked = root.hugePagesOn;
@@ -189,7 +188,6 @@ ContentPage {
                     if (!Tearing.loaded || checked === Tearing.enabled)
                         return;
                     Tearing.setEnabled(checked);
-                    checked = Qt.binding(() => Tearing.enabled);
                 }
             }
 

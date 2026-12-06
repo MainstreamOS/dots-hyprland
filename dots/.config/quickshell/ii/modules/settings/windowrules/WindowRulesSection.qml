@@ -235,11 +235,8 @@ ContentSection {
     }
 
     function openEditor(index) {
-        // A used ConfigSwitch has had its checked: binding broken by the
-        // click, so an open editor cannot be repointed at another rule — it
-        // has to come down and go up again. Dropping editIndex first
-        // deactivates the Loader; the fresh instance then binds against the
-        // draft loaded below.
+        // Dropping editIndex first deactivates the Loader, so the fresh
+        // editor binds against the draft loaded below.
         if (root.editorOpen && root.editIndex !== index)
             root.editIndex = -1;
         const rule = index < root.rules.length ? root.rules[index] : null;
@@ -597,9 +594,8 @@ ContentSection {
     }
 
     // ── The editor ────────────────────────────────────────────────────────
-    // A once-clicked switch keeps its own state over a binding, so a used
-    // editor stops following the draft reset. Built fresh on every open and
-    // torn down on close, nothing stale survives into the next rule.
+    // Built fresh on every open and torn down on close, so nothing from the
+    // last rule carries into the next.
     Loader {
         active: root.editorOpen
         visible: active

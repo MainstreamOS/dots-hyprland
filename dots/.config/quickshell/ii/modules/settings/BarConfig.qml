@@ -439,11 +439,7 @@ ContentPage {
             text: Translation.tr("Show background")
             visible: !root.island
             checked: Config.options.bar.showBackground
-            // A blur preset turns the background back on, so the switch goes back to following it.
-            onCheckedChanged: {
-                Config.options.bar.showBackground = checked;
-                checked = Qt.binding(() => Config.options.bar.showBackground);
-            }
+            onCheckedChanged: Config.options.bar.showBackground = checked
         }
 
         ConfigSlider {

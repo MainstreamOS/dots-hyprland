@@ -29,8 +29,8 @@ ContentPage {
 
     Connections {
         target: FileSharing
-        // A click breaks the binding, so a refused or canceled prompt would
-        // otherwise leave the switch showing a change that never happened.
+        // A refused or canceled prompt changes nothing, so the switch would
+        // otherwise keep showing a change that never happened.
         function onRefreshed() {
             mainSwitch.checked = root.canManage && FileSharing.isOn;
         }

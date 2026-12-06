@@ -25,7 +25,18 @@ RippleButton {
     implicitHeight: contentItem.implicitHeight + 8 * 2
     font.pixelSize: Appearance.font.pixelSize.small
 
-    onClicked: checked = !checked
+    // Pages that read their setting after opening hold this false until the
+    // read lands, so a click before then changes nothing.
+    property bool acceptsInput: true
+
+    // toggle() keeps the page's `checked:` binding, which an assignment would drop.
+    // The inner switch flips itself before passing the click on, so a refused click puts it back.
+    onClicked: {
+        if (acceptsInput)
+            toggle();
+        else
+            switchWidget.checked = Qt.binding(() => root.checked);
+    }
 
     contentItem: RowLayout {
         spacing: 10

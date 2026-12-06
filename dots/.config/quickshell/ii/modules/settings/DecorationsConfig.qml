@@ -246,7 +246,6 @@ ContentPage {
             pairs.push(`${key}=${preset[key]}`);
         }
         root.setDecoration(pairs);
-        swBlur.checked = Qt.binding(() => root.blurEnabled);
     }
 
     // Forks can offer more styles than stock Hyprland. Only offer values the
@@ -305,21 +304,8 @@ ContentPage {
             let values = ({})
             try { values = JSON.parse(decoReaderOut.text || "{}") } catch (e) { values = ({}) }
             root.applyDecoValues(values)
-            root.rearmDecoSwitches()
             root._decoReady = true
         }
-    }
-
-    // A clicked switch no longer follows its value (see ConfigSwitch), and a
-    // theme apply or a reset can change the value under it.
-    function rearmDecoSwitches() {
-        swAnimations.checked = Qt.binding(() => root.animationsEnabled);
-        swBlur.checked = Qt.binding(() => root.blurEnabled);
-        swShadows.checked = Qt.binding(() => root.shadowsEnabled);
-        swBorders.checked = Qt.binding(() => root.bordersEnabled);
-        swRoundCorners.checked = Qt.binding(() => root.roundCornersEnabled);
-        swBlurXray.checked = Qt.binding(() => root.blurXrayEnabled);
-        swDimInactive.checked = Qt.binding(() => root.dimInactiveEnabled);
     }
 
     // Every window section back to stock in one motion, from the same table
@@ -339,17 +325,12 @@ ContentPage {
         if (pairs.length === 0) return;
         root.setDecoration(pairs);
         root.applyDecoValues(d);
-        root.rearmDecoSwitches();
         // Reset turns the window corners on at the stock radius, so the bar
         // and the screen corners come back with them, as from the switch.
         if (wasOff && d.rounding > 0) RoundedCorners.turnOn(d.rounding);
         if (d.titleBars !== undefined) TitleBars.setEnabled(d.titleBars);
-        swTitleBars.checked = Qt.binding(() => TitleBars.enabled);
         titleBarSection.resetAppearance();
         TitleBars.setScrollActions(true);
-        swTitleBarScroll.checked = Qt.binding(() => TitleBars.scrollActions);
-        activeBorderLane.rearm();
-        inactiveBorderLane.rearm();
         const gradientStock = [
             [Config.options.appearance.borderGradient, 50],
             [Config.options.appearance.borderGradientInactive, 15],
@@ -527,12 +508,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         ConfigRow {
             uniform: true
             ConfigSwitch {
-                id: swAnimations
                 Layout.fillWidth: true
                 buttonIcon: "animation"
                 text: Translation.tr("Animations")
                 checked: root.animationsEnabled
                 animateChanges: root._decoReady
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     if (!root._decoReady || checked === root.animationsEnabled) return;
                     root.animationsEnabled = checked;
@@ -543,12 +524,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 }
             }
             ConfigSwitch {
-                id: swBlur
                 Layout.fillWidth: true
                 buttonIcon: "blur_on"
                 text: Translation.tr("Blur")
                 checked: root.blurEnabled
                 animateChanges: root._decoReady
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     if (!root._decoReady || checked === root.blurEnabled) return;
                     root.blurEnabled = checked;
@@ -562,12 +543,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         ConfigRow {
             uniform: true
             ConfigSwitch {
-                id: swShadows
                 Layout.fillWidth: true
                 buttonIcon: "ev_shadow"
                 text: Translation.tr("Shadows")
                 checked: root.shadowsEnabled
                 animateChanges: root._decoReady
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     if (!root._decoReady || checked === root.shadowsEnabled) return;
                     root.shadowsEnabled = checked;
@@ -578,12 +559,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 }
             }
             ConfigSwitch {
-                id: swBorders
                 Layout.fillWidth: true
                 buttonIcon: "border_style"
                 text: Translation.tr("Borders")
                 checked: root.bordersEnabled
                 animateChanges: root._decoReady
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     if (!root._decoReady || checked === root.bordersEnabled) return;
                     root.bordersEnabled = checked;
@@ -598,11 +579,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         ConfigRow {
             uniform: true
             ConfigSwitch {
-                id: swRoundCorners
                 buttonIcon: "rounded_corner"
                 text: Translation.tr("Rounded Corners")
                 checked: root.roundCornersEnabled
                 animateChanges: root._decoReady
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     // Only a click moves the switch away from the page's
                     // value; a reread or a reset moves both together and must
@@ -638,11 +619,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             // flag matches the decoration-switches pattern above and
             // prevents the slide-in animation on every menu reopen.
             ConfigSwitch {
-                id: swTitleBars
                 buttonIcon: "title"
                 text: Translation.tr("Title Bars")
                 checked: TitleBars.enabled
                 animateChanges: TitleBars.enabledLoaded
+                acceptsInput: root._decoReady
                 onCheckedChanged: {
                     if (!root._decoReady) return;
                     TitleBars.setEnabled(checked);
@@ -726,9 +707,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             titleBarApplyDebounce.stop();
             titleBarButtonDebounce.stop();
             TitleBars.resetAppearance();
-            // A clicked switch has lost its `checked:` binding (see
-            // ConfigSwitch), so the buttons coming back would not show on it.
-            swTitleBarButtons.checked = Qt.binding(() => TitleBars.buttonsEnabled);
             followService();
         }
 
@@ -759,11 +737,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         // With the buttons off, every row below that only concerns them goes
         // too: there is nothing on screen left for it to change.
         ConfigSwitch {
-            id: swTitleBarButtons
             buttonIcon: "disabled_by_default"
             text: Translation.tr("Window buttons")
             checked: TitleBars.buttonsEnabled
             animateChanges: TitleBars.appearanceLoaded
+            acceptsInput: TitleBars.appearanceLoaded
             onCheckedChanged: {
                 if (!TitleBars.appearanceLoaded) return;
                 TitleBars.setButtonsEnabled(checked);
@@ -779,6 +757,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             text: Translation.tr("Show buttons only on hover")
             checked: TitleBars.buttonsOnHover
             animateChanges: TitleBars.appearanceLoaded
+            acceptsInput: TitleBars.appearanceLoaded
             onCheckedChanged: {
                 if (!TitleBars.appearanceLoaded) return;
                 TitleBars.setButtonsOnHover(checked);
@@ -789,11 +768,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
 
         ConfigSwitch {
-            id: swTitleBarScroll
             buttonIcon: "unfold_more"
             text: Translation.tr("Scroll to maximize and minimize")
             checked: TitleBars.scrollActions
             animateChanges: TitleBars.appearanceLoaded
+            acceptsInput: TitleBars.appearanceLoaded
             onCheckedChanged: {
                 if (!TitleBars.appearanceLoaded) return;
                 TitleBars.setScrollActions(checked);
@@ -1281,11 +1260,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
 
         ConfigSwitch {
-            id: swBlurXray
             buttonIcon: "layers_clear"
             text: Translation.tr("Blur through to the wallpaper") + " (xray)"
             checked: root.blurXrayEnabled
             animateChanges: root._decoReady
+            acceptsInput: root._decoReady
             enabled: root.blurEnabled
             onCheckedChanged: {
                 if (!root._decoReady || checked === root.blurXrayEnabled) return;
@@ -1306,11 +1285,11 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         title: Translation.tr("Window dim")
 
         ConfigSwitch {
-            id: swDimInactive
             buttonIcon: "brightness_medium"
             text: Translation.tr("Unfocused windows")
             checked: root.dimInactiveEnabled
             animateChanges: root._decoReady
+            acceptsInput: root._decoReady
             onCheckedChanged: {
                 if (!root._decoReady || checked === root.dimInactiveEnabled) return;
                 root.dimInactiveEnabled = checked;
@@ -1348,13 +1327,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         spacing: 0
         Layout.fillWidth: true
 
-        // A clicked ConfigSwitch has lost its `checked:` binding, so a reset
-        // that only changes the config leaves these two showing the old state.
-        function rearm() {
-            laneSwitch.checked = Qt.binding(() => bgSection.gradientOpts.enable);
-            customSwitch.checked = Qt.binding(() => bgSection.gradientOpts.custom);
-        }
-
         // Drawn from the palette's primary and tertiary, so it is re-derived
         // from whatever the wallpaper produced instead of drifting out of step
         // with everything around it. That pair is not offered as a choice: the
@@ -1362,7 +1334,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         // between them is the long way round to no visible difference. Anyone
         // who wants a specific pair wants colours, which is the switch below.
         ConfigSwitch {
-            id: laneSwitch
             buttonIcon: bgSection.switchIcon
             text: bgSection.switchLabel
             checked: bgSection.gradientOpts.enable
@@ -1397,7 +1368,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 ConfigSwitch {
                     buttonIcon: "palette"
                     text: Translation.tr("Choose the colors myself")
-                    id: customSwitch
                     checked: bgSection.gradientOpts.custom
                     onCheckedChanged: bgSection.gradientOpts.custom = checked
                     StyledToolTip {
@@ -1460,14 +1430,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         title: Translation.tr("Window border color")
 
         BorderGradientLane {
-            id: activeBorderLane
             switchLabel: Translation.tr("Active border")
             switchIcon: "select_window"
             gradientOpts: Config.options.appearance.borderGradient
         }
 
         BorderGradientLane {
-            id: inactiveBorderLane
             switchLabel: Translation.tr("Inactive border")
             switchIcon: "select_window_2"
             defaultStrength: 15
