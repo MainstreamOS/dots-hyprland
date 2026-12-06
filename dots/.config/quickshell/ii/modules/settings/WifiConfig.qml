@@ -31,6 +31,8 @@ ContentPage {
     property var countryNames: ({})
     property string hiddenError: ""
     property string hiddenSignInSsid: ""
+    // The sidebar and the Island send "wifiSignIn:<network>" for the full sign-in form.
+    property string pendingSignIn: ""
 
     readonly property bool countryCanChange: root.countryReady && root.countryInstalled && !root.countryApplying
     // Countries regulatory.db has no rules for are listed but dimmed.
@@ -234,8 +236,39 @@ ContentPage {
         }
     }
 
+    onSectionRequested: name => {
+        if (!name.startsWith("wifiSignIn:"))
+            return;
+        root.pendingSignIn = name.slice("wifiSignIn:".length);
+        pendingSignInExpiry.restart();
+        root.openPendingSignIn();
+    }
+
+    // Settings may have just opened, so this waits for the network to show up in a scan.
+    function openPendingSignIn() {
+        if (root.pendingSignIn.length === 0)
+            return;
+        const network = Network.friendlyWifiNetworks.find(n => n.ssid === root.pendingSignIn && n.isEnterprise);
+        if (!network)
+            return;
+        root.pendingSignIn = "";
+        pendingSignInExpiry.stop();
+        Network.askSignIn(network, true);
+        const section = network.active ? "connectedSection" : network.isSaved ? "savedNetworksSection" : "availableNetworksSection";
+        Qt.callLater(() => root.scrollToSection(section));
+    }
+
+    Timer {
+        id: pendingSignInExpiry
+        interval: 20000
+        onTriggered: root.pendingSignIn = ""
+    }
+
     Connections {
         target: Network
+        function onFriendlyWifiNetworksChanged() {
+            root.openPendingSignIn();
+        }
         function onSignInFinished(ssid, error) {
             if (ssid !== root.hiddenSignInSsid)
                 return;
@@ -303,6 +336,7 @@ ContentPage {
 
     // Connected network
     ContentSection {
+        objectName: "connectedSection"
         icon: "wifi"
         title: Translation.tr("Connected")
         visible: Network.wifiEnabled && shownNetworks.active !== null
@@ -315,6 +349,7 @@ ContentPage {
 
     // Saved networks (not active)
     ContentSection {
+        objectName: "savedNetworksSection"
         icon: "bookmark"
         title: Translation.tr("Saved Networks")
         visible: Network.wifiEnabled && shownNetworks.savedNetworks.length > 0
@@ -340,6 +375,7 @@ ContentPage {
     }
 
     ContentSection {
+        objectName: "availableNetworksSection"
         icon: "wifi_find"
         title: Translation.tr("Available Networks")
         visible: Network.wifiEnabled

@@ -18,6 +18,10 @@ StyledFlickable {
     contentHeight: contentColumn.implicitHeight + root.bottomContentPadding // Add some padding at the bottom
     implicitWidth: contentColumn.implicitWidth
 
+    // A deep link's name that no section has, for a page that opens
+    // something by name, such as Wi-Fi's sign-in form for one network.
+    signal sectionRequested(string name)
+
     // Deep links can name a section: settings.qml reads QS_SETTINGS_SECTION
     // and hands the name to the loaded page. Sections are direct children of
     // the content column by construction (the contentData default alias), so
@@ -30,6 +34,7 @@ StyledFlickable {
                 return true;
             }
         }
+        root.sectionRequested(name);
         return false;
     }
 
