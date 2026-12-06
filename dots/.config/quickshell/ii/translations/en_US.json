@@ -3718,6 +3718,7 @@
   "Turning this on lets fullscreen games with vsync off show each frame as soon as it's ready. That lowers input delay, but tear lines can show up.": "Turning this on lets fullscreen games with vsync off show each frame as soon as it's ready. That lowers input delay, but tear lines can show up.",
   "Allow tearing in games": "Allow tearing in games",
   "Tearing is turned off in Settings > Gaming.": "Tearing is turned off in Settings > Gaming.",
+  "Transparency is off. You can turn it back on in Settings > Quick.": "Transparency is off. You can turn it back on in Settings > Quick.",
   "Your custom/general.lua sets tearing itself, so this switch won't change it.": "Your custom/general.lua sets tearing itself, so this switch won't change it.",
   "Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.": "Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.",
   "Open in %1": "Open in %1",

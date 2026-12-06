@@ -15,9 +15,13 @@ ContentSection {
 
     readonly property int backdropPresetIndex: BackdropPresets.indexFor(root.surface)
 
+    TransparencyOffNotice {}
+
     ConfigComboBox {
         icon: "auto_awesome"
         text: Translation.tr("Blur preset")
+        enabled: Appearance.transparencyOn
+        opacity: enabled ? 1 : 0.5
         model: root.backdropPresetIndex >= 0 ? BackdropPresets.all
             : BackdropPresets.all.concat([{ displayName: Translation.tr("Custom") }])
         currentIndex: root.backdropPresetIndex >= 0 ? root.backdropPresetIndex : BackdropPresets.all.length
@@ -33,6 +37,8 @@ ContentSection {
     }
 
     SavePresetRow {
+        enabled: Appearance.transparencyOn
+        opacity: enabled ? 1 : 0.5
         canSave: root.backdropPresetIndex < 0
         canDelete: root.backdropPresetIndex >= BackdropPresets.shipped.length
         reservedNames: BackdropPresets.shipped.map(preset => preset.displayName).concat([Translation.tr("Custom")])
@@ -42,6 +48,7 @@ ContentSection {
 
     ConfigSlider {
         visible: root.surface.backdrop.enable
+        enabled: Appearance.transparencyOn
         text: Translation.tr("Blur amount")
         value: root.surface.backdrop.blur
         usePercentTooltip: false
@@ -52,6 +59,7 @@ ContentSection {
     }
     ConfigSlider {
         visible: root.surface.backdrop.enable
+        enabled: Appearance.transparencyOn
         text: Translation.tr("Haze")
         value: root.surface.backdrop.haze
         buttonIcon: "foggy"
@@ -61,6 +69,7 @@ ContentSection {
     }
     ConfigSlider {
         visible: root.surface.backdrop.enable
+        enabled: Appearance.transparencyOn
         text: Translation.tr("Magnification")
         value: root.surface.backdrop.magnification
         buttonIcon: "zoom_in"
@@ -70,6 +79,7 @@ ContentSection {
     }
     ConfigSlider {
         visible: root.surface.backdrop.enable
+        enabled: Appearance.transparencyOn
         text: Translation.tr("Horizontal offset")
         value: root.surface.backdrop.offsetX
         usePercentTooltip: false
@@ -80,6 +90,7 @@ ContentSection {
     }
     ConfigSlider {
         visible: root.surface.backdrop.enable
+        enabled: Appearance.transparencyOn
         text: Translation.tr("Vertical offset")
         value: root.surface.backdrop.offsetY
         usePercentTooltip: false
