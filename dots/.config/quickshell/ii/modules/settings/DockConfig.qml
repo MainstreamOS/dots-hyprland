@@ -14,186 +14,100 @@ ContentPage {
         icon: "call_to_action"
         title: Translation.tr("Behavior")
 
-        // Same row form as the hot corner's Trigger overview: icon, label,
-        // dropdown on the right. A saved edge the bar later takes renders
-        // flipped to the opposite side. The Hug dock is only offered the edge
-        // facing the bar, the one edge it can run the length of.
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "dock_to_bottom"
-                Layout.alignment: Qt.AlignVCenter
+        // A saved edge the bar later takes renders flipped to the opposite
+        // side. The Hug dock is only offered the edge facing the bar, the one
+        // edge it can run the length of.
+        ConfigComboBox {
+            icon: "dock_to_bottom"
+            text: Translation.tr("Position")
+            model: [
+                { displayName: Translation.tr("Disabled"), icon: "close", value: "disabled" },
+                { displayName: Translation.tr("Top"), icon: "keyboard_arrow_up", value: "top" },
+                { displayName: Translation.tr("Bottom"), icon: "keyboard_arrow_down", value: "bottom" },
+                { displayName: Translation.tr("Left"), icon: "keyboard_arrow_left", value: "left" },
+                { displayName: Translation.tr("Right"), icon: "keyboard_arrow_right", value: "right" }
+            ].map(item => Object.assign({ enabled: item.value === "disabled" || Appearance.sizes.dockEdgeAllowed(item.value) }, item))
+            currentIndex: {
+                // Name the edge the dock actually occupies, not the saved
+                // one: the resolver already flips an edge the bar holds and
+                // already falls back for an unrecognised value.
+                const current = Config.options.dock.enable ? Appearance.sizes.dockEdge : "disabled";
+                const idx = model.findIndex(item => item.value === current);
+                return idx !== -1 ? idx : 0;
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Position")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("Disabled"), icon: "close", value: "disabled" },
-                    { displayName: Translation.tr("Top"), icon: "keyboard_arrow_up", value: "top" },
-                    { displayName: Translation.tr("Bottom"), icon: "keyboard_arrow_down", value: "bottom" },
-                    { displayName: Translation.tr("Left"), icon: "keyboard_arrow_left", value: "left" },
-                    { displayName: Translation.tr("Right"), icon: "keyboard_arrow_right", value: "right" }
-                ].map(item => Object.assign({ enabled: item.value === "disabled" || Appearance.sizes.dockEdgeAllowed(item.value) }, item))
-                currentIndex: {
-                    // Name the edge the dock actually occupies, not the saved
-                    // one: the resolver already flips an edge the bar holds and
-                    // already falls back for an unrecognised value.
-                    const current = Config.options.dock.enable ? Appearance.sizes.dockEdge : "disabled";
-                    const idx = model.findIndex(item => item.value === current);
-                    return idx !== -1 ? idx : 0;
+            onActivated: index => {
+                const value = model[index].value;
+                if (value === "disabled") {
+                    Config.options.dock.enable = false;
+                    return;
                 }
-                onActivated: index => {
-                    const value = model[index].value;
-                    if (value === "disabled") {
-                        Config.options.dock.enable = false;
-                        return;
-                    }
-                    Appearance.sizes.placeDock(value);
-                }
+                Appearance.sizes.placeDock(value);
             }
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "counter_1"
-                Layout.alignment: Qt.AlignVCenter
+        ConfigComboBox {
+            icon: "counter_1"
+            text: Translation.tr("Window indicators")
+            model: [
+                { displayName: Translation.tr("None"), icon: "block", value: "none" },
+                { displayName: Translation.tr("Minimal"), icon: "fiber_manual_record", value: "minimal" },
+                { displayName: Translation.tr("Dashes"), icon: "remove", value: "dashes" },
+                { displayName: Translation.tr("Dots"), icon: "more_horiz", value: "dots" },
+                { displayName: Translation.tr("Minimal and badges"), icon: "fiber_manual_record", value: "minimal-badge" },
+                { displayName: Translation.tr("Count badge"), icon: "counter_2", value: "badge" },
+                { displayName: Translation.tr("Dashes and badges"), icon: "line_end_circle", value: "dashes-badge" },
+                { displayName: Translation.tr("Dots and badges"), icon: "pending", value: "dots-badge" }
+            ]
+            currentIndex: {
+                const idx = model.findIndex(item => item.value === Config.options.dock.indicatorStyle);
+                return idx !== -1 ? idx : 1;
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Window indicators")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("None"), icon: "block", value: "none" },
-                    { displayName: Translation.tr("Minimal"), icon: "fiber_manual_record", value: "minimal" },
-                    { displayName: Translation.tr("Dashes"), icon: "remove", value: "dashes" },
-                    { displayName: Translation.tr("Dots"), icon: "more_horiz", value: "dots" },
-                    { displayName: Translation.tr("Minimal and badges"), icon: "fiber_manual_record", value: "minimal-badge" },
-                    { displayName: Translation.tr("Count badge"), icon: "counter_2", value: "badge" },
-                    { displayName: Translation.tr("Dashes and badges"), icon: "line_end_circle", value: "dashes-badge" },
-                    { displayName: Translation.tr("Dots and badges"), icon: "pending", value: "dots-badge" }
-                ]
-                currentIndex: {
-                    const idx = model.findIndex(item => item.value === Config.options.dock.indicatorStyle);
-                    return idx !== -1 ? idx : 1;
-                }
-                onActivated: index => { Config.options.dock.indicatorStyle = model[index].value; }
-            }
+            onActivated: index => { Config.options.dock.indicatorStyle = model[index].value; }
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "animation"
-                Layout.alignment: Qt.AlignVCenter
+        ConfigComboBox {
+            icon: "animation"
+            text: Translation.tr("Launch animation")
+            model: [
+                { displayName: Translation.tr("None"), icon: "block", value: DockLaunchAnims.AnimType.None },
+                { displayName: Translation.tr("Bounce"), icon: "swap_vert", value: DockLaunchAnims.AnimType.Bounce },
+                { displayName: Translation.tr("Pulse"), icon: "open_in_new", value: DockLaunchAnims.AnimType.Pulse },
+                { displayName: Translation.tr("Pop"), icon: "adjust", value: DockLaunchAnims.AnimType.Pop },
+                { displayName: Translation.tr("Wobble"), icon: "360", value: DockLaunchAnims.AnimType.Wobble }
+            ]
+            currentIndex: {
+                const idx = model.findIndex(item => item.value === Config.options.dock.launchAnimation);
+                return idx !== -1 ? idx : 1;
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Launch animation")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("None"), icon: "block", value: DockLaunchAnims.AnimType.None },
-                    { displayName: Translation.tr("Bounce"), icon: "swap_vert", value: DockLaunchAnims.AnimType.Bounce },
-                    { displayName: Translation.tr("Pulse"), icon: "open_in_new", value: DockLaunchAnims.AnimType.Pulse },
-                    { displayName: Translation.tr("Pop"), icon: "adjust", value: DockLaunchAnims.AnimType.Pop },
-                    { displayName: Translation.tr("Wobble"), icon: "360", value: DockLaunchAnims.AnimType.Wobble }
-                ]
-                currentIndex: {
-                    const idx = model.findIndex(item => item.value === Config.options.dock.launchAnimation);
-                    return idx !== -1 ? idx : 1;
-                }
-                onActivated: index => { Config.options.dock.launchAnimation = model[index].value; }
-            }
+            onActivated: index => { Config.options.dock.launchAnimation = model[index].value; }
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "mouse"
-                Layout.alignment: Qt.AlignVCenter
+        ConfigComboBox {
+            icon: "mouse"
+            text: Translation.tr("Hover animation")
+            model: [
+                { displayName: Translation.tr("None"), icon: "block", value: "off" },
+                { displayName: Translation.tr("Magnify"), icon: "zoom_in", value: "magnify" },
+                { displayName: Translation.tr("Glow"), icon: "blur_on", value: "glow" },
+                { displayName: Translation.tr("Bubble"), icon: "bubble_chart", value: "bubble" },
+            ]
+            currentIndex: {
+                const idx = model.findIndex(item => item.value === Config.options.dock.hoverEffect);
+                return idx !== -1 ? idx : 1; // fall back to magnify
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Hover animation")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("None"), icon: "block", value: "off" },
-                    { displayName: Translation.tr("Magnify"), icon: "zoom_in", value: "magnify" },
-                    { displayName: Translation.tr("Glow"), icon: "blur_on", value: "glow" },
-                    { displayName: Translation.tr("Bubble"), icon: "bubble_chart", value: "bubble" },
-                ]
-                currentIndex: {
-                    const idx = model.findIndex(item => item.value === Config.options.dock.hoverEffect);
-                    return idx !== -1 ? idx : 1; // fall back to magnify
-                }
-                onActivated: index => { Config.options.dock.hoverEffect = model[index].value; }
-            }
+            onActivated: index => { Config.options.dock.hoverEffect = model[index].value; }
         }
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "move_item"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Move to workspace shows")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("Workspace numbers"), icon: "tag", value: "numbers" },
-                    { displayName: Translation.tr("Named workspaces"), icon: "label", value: "named" },
-                    { displayName: Translation.tr("Both"), icon: "stacks", value: "both" }
-                ]
-                currentIndex: Math.max(0, model.findIndex(item => item.value === Config.options.dock.moveToWorkspaceShows))
-                onActivated: index => Config.options.dock.moveToWorkspaceShows = model[index].value
-            }
+        ConfigComboBox {
+            icon: "move_item"
+            text: Translation.tr("Move to workspace shows")
+            model: [
+                { displayName: Translation.tr("Workspace numbers"), icon: "tag", value: "numbers" },
+                { displayName: Translation.tr("Named workspaces"), icon: "label", value: "named" },
+                { displayName: Translation.tr("Both"), icon: "stacks", value: "both" }
+            ]
+            currentIndex: Math.max(0, model.findIndex(item => item.value === Config.options.dock.moveToWorkspaceShows))
+            onActivated: index => Config.options.dock.moveToWorkspaceShows = model[index].value
         }
 
         // The glow's strength is what that effect is chosen for, so it leads.

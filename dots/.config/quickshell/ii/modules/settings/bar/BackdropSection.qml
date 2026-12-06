@@ -15,37 +15,20 @@ ContentSection {
 
     readonly property int backdropPresetIndex: BackdropPresets.indexFor(root.surface)
 
-    ConfigRow {
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
-        OptionalMaterialSymbol {
-            icon: "auto_awesome"
-            Layout.alignment: Qt.AlignVCenter
+    ConfigComboBox {
+        icon: "auto_awesome"
+        text: Translation.tr("Blur preset")
+        model: root.backdropPresetIndex >= 0 ? BackdropPresets.all
+            : BackdropPresets.all.concat([{ displayName: Translation.tr("Custom") }])
+        currentIndex: root.backdropPresetIndex >= 0 ? root.backdropPresetIndex : BackdropPresets.all.length
+        onActivated: index => {
+            if (BackdropPresets.all[index])
+                BackdropPresets.apply(BackdropPresets.all[index]);
         }
-        StyledText {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            Layout.alignment: Qt.AlignVCenter
-            Layout.leftMargin: 6
-            text: Translation.tr("Blur preset")
-            color: Appearance.colors.colOnSecondaryContainer
-        }
-        StyledComboBox {
-            textRole: "displayName"
-            Layout.fillWidth: false
-            Layout.preferredWidth: 220 * Appearance.font.textGrowth
-            model: root.backdropPresetIndex >= 0 ? BackdropPresets.all
-                : BackdropPresets.all.concat([{ displayName: Translation.tr("Custom") }])
-            currentIndex: root.backdropPresetIndex >= 0 ? root.backdropPresetIndex : BackdropPresets.all.length
-            onActivated: index => {
-                if (BackdropPresets.all[index])
-                    BackdropPresets.apply(BackdropPresets.all[index]);
-            }
-            StyledToolTip {
-                text: Wallpapers.isVideoFile(Config.options.background.wallpaperPath)
-                    ? Translation.tr("Frost and Glass need a picture wallpaper. With a video one, this stays see-through instead.")
-                    : Translation.tr("Frost and Glass show a blurred copy of the wallpaper behind this surface, like the desktop widgets.")
-            }
+        StyledToolTip {
+            text: Wallpapers.isVideoFile(Config.options.background.wallpaperPath)
+                ? Translation.tr("Frost and Glass need a picture wallpaper. With a video one, this stays see-through instead.")
+                : Translation.tr("Frost and Glass show a blurred copy of the wallpaper behind this surface, like the desktop widgets.")
         }
     }
 

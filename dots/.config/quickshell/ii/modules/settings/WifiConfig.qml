@@ -445,38 +445,21 @@ ContentPage {
         icon: "public"
         title: Translation.tr("Wi-Fi Country")
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "flag"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Country")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                id: countryCombo
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                enabled: root.countryCanChange
-                model: root.countryModel
-                currentIndex: root.countryIndex
-                onModelChanged: root.syncCountryCombo()
-                // With the list closed, Qt also activates on arrow keys and
-                // typed letters, so only a pick from the open list counts.
-                onActivated: index => {
-                    if (countryCombo.popup.visible)
-                        root.chooseCountry(root.countryModel[index].value);
-                    else
-                        root.syncCountryCombo();
-                }
+        ConfigComboBox {
+            id: countryCombo
+            icon: "flag"
+            text: Translation.tr("Country")
+            comboEnabled: root.countryCanChange
+            model: root.countryModel
+            currentIndex: root.countryIndex
+            onModelChanged: root.syncCountryCombo()
+            // With the list closed, Qt also activates on arrow keys and
+            // typed letters, so only a pick from the open list counts.
+            onActivated: index => {
+                if (countryCombo.popup.visible)
+                    root.chooseCountry(root.countryModel[index].value);
+                else
+                    root.syncCountryCombo();
             }
         }
 

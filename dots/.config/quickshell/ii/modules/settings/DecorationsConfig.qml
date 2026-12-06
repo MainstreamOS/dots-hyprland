@@ -1049,54 +1049,14 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         }
     }
 
-    // An icon, a label and a dropdown, the row every list on this page uses.
-    // Dimming and visibility stay on each row.
-    component ComboRow: ConfigRow {
-        id: comboRow
-        required property string icon
-        required property string label
-        property var model: []
-        property int currentIndex: -1
-        property string tooltip: ""
-        signal activated(int index)
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
-
-        OptionalMaterialSymbol {
-            icon: comboRow.icon
-            Layout.alignment: Qt.AlignVCenter
-        }
-        StyledText {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            Layout.alignment: Qt.AlignVCenter
-            Layout.leftMargin: 6
-            text: comboRow.label
-            color: Appearance.colors.colOnSecondaryContainer
-        }
-        StyledComboBox {
-            textRole: "displayName"
-            Layout.fillWidth: false
-            Layout.preferredWidth: 220 * Appearance.font.textGrowth
-            model: comboRow.model
-            currentIndex: comboRow.currentIndex
-            onActivated: index => comboRow.activated(index)
-            StyledToolTip {
-                text: comboRow.tooltip
-                extraVisibleCondition: comboRow.tooltip.length > 0
-            }
-        }
-    }
-
     // ── Blur depth ────────────────────────────────────────────────────────────
     ContentSection {
         icon: "blur_on"
         title: Translation.tr("Window blur")
 
-        ComboRow {
+        ConfigComboBox {
             icon: "auto_awesome"
-            label: Translation.tr("Blur preset")
-            tooltip: Translation.tr("Sets the blur and window opacity together. Everything below stays free to change.")
+            text: Translation.tr("Blur preset")
             visible: root.supportedBlurVariants.includes(8)
             model: root.blurPresetIndex >= 0 ? root.blurPresets
                 : root.blurPresets.concat([{ displayName: Translation.tr("Custom") }])
@@ -1104,6 +1064,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             onActivated: index => {
                 if (root.blurPresets[index])
                     root.applyBlurPreset(root.blurPresets[index]);
+            }
+            StyledToolTip {
+                text: Translation.tr("Sets the blur and window opacity together. Everything below stays free to change.")
             }
         }
 
@@ -1129,10 +1092,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
 
         // Greyed rather than hidden when blur is off, so the settings stay
         // where they were found rather than moving as things are toggled.
-        ComboRow {
+        ConfigComboBox {
             icon: "blur_circular"
-            label: Translation.tr("Blur style")
-            tooltip: Translation.tr("Blur styles can increase GPU usage, especially animated styles.")
+            text: Translation.tr("Blur style")
             visible: root.supportedBlurVariants.length > 0
             enabled: root.blurEnabled
             opacity: root.blurEnabled ? 1 : 0.5
@@ -1144,6 +1106,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 if (chosen === root.blurVariantValue || !root.supportedBlurVariants.includes(chosen)) return;
                 root.blurVariantValue = chosen;
                 root.setDecoration([`blurVariant=${chosen}`]);
+            }
+            StyledToolTip {
+                text: Translation.tr("Blur styles can increase GPU usage, especially animated styles.")
             }
         }
 
@@ -1545,9 +1510,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         // A profile is the whole set at once — curves, speeds and styles are
         // tuned against each other, so they travel together rather than as
         // fourteen separate knobs.
-        ComboRow {
+        ConfigComboBox {
             icon: "auto_awesome_motion"
-            label: Translation.tr("Style")
+            text: Translation.tr("Style")
             enabled: root.animationsEnabled
             opacity: root.animationsEnabled ? 1 : 0.5
             model: root.animationProfiles
@@ -1586,25 +1551,25 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         title: Translation.tr("System look")
         Layout.fillWidth: true
 
-        ComboRow {
+        ConfigComboBox {
             icon: "widgets"
-            label: Translation.tr("App style")
+            text: Translation.tr("App style")
             model: root.lookModel(root.sysGtkThemes)
             currentIndex: root.sysGtkThemes.indexOf(root.sysCurrentGtk)
             onActivated: index => root.applySystemLook("gtk", root.sysGtkThemes[index])
         }
 
-        ComboRow {
+        ConfigComboBox {
             icon: "interests"
-            label: Translation.tr("Icons")
+            text: Translation.tr("Icons")
             model: root.lookModel(root.sysIconThemes)
             currentIndex: root.sysIconThemes.indexOf(root.sysCurrentIcon)
             onActivated: index => root.applySystemLook("icon", root.sysIconThemes[index])
         }
 
-        ComboRow {
+        ConfigComboBox {
             icon: "mouse"
-            label: Translation.tr("Mouse cursor")
+            text: Translation.tr("Mouse cursor")
             model: root.lookModel(root.sysCursorThemes)
             currentIndex: root.sysCursorThemes.indexOf(root.sysCurrentCursor)
             onActivated: index => root.applySystemLook("cursor", root.sysCursorThemes[index])
@@ -1616,9 +1581,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         icon: "highlight_mouse_cursor"
         title: Translation.tr("Cursor")
 
-        ComboRow {
+        ConfigComboBox {
             icon: "straighten"
-            label: Translation.tr("Cursor Size")
+            text: Translation.tr("Cursor Size")
             model: root.cursorSizeOptions
             currentIndex: {
                 const options = root.cursorSizeOptions

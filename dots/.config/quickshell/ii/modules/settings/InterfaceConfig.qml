@@ -327,39 +327,21 @@ ContentPage {
         // dots overview directly (no ripple — it has its own animation);
         // "Off" disables the MouseArea so left-clicks fall through to the
         // bar's left-side area like any normal part of the bar.
-        ConfigRow {
-            // Lines the icon up with the switches', which sit inside a Button's padding.
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "drag_click"
-                Layout.alignment: Qt.AlignVCenter
+        ConfigComboBox {
+            icon: "drag_click"
+            text: Translation.tr("Action")
+            model: [
+                { displayName: Translation.tr("Off"),                icon: "block",     value: "off" },
+                { displayName: Translation.tr("Default Overview"),   icon: "grid_view", value: "default" },
+                { displayName: Translation.tr("Scrolling Overview"), icon: "view_day",  value: "scrolloverview" },
+                { displayName: Translation.tr("Left sidebar"),       icon: "left_panel_open", value: "sidebar" }
+            ]
+            currentIndex: {
+                const idx = model.findIndex(item => item.value === Config.options.bar.hotCorners.trigger);
+                return idx !== -1 ? idx : 0; // default to "off"
             }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6   // match ConfigSwitch's contentItem RowLayout spacing (10) minus ConfigRow's default (4)
-                text: Translation.tr("Action")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: [
-                    { displayName: Translation.tr("Off"),                icon: "block",     value: "off" },
-                    { displayName: Translation.tr("Default Overview"),   icon: "grid_view", value: "default" },
-                    { displayName: Translation.tr("Scrolling Overview"), icon: "view_day",  value: "scrolloverview" },
-                    { displayName: Translation.tr("Left sidebar"),       icon: "left_panel_open", value: "sidebar" }
-                ]
-                currentIndex: {
-                    const idx = model.findIndex(item => item.value === Config.options.bar.hotCorners.trigger);
-                    return idx !== -1 ? idx : 0; // default to "off"
-                }
-                onActivated: index => {
-                    Config.options.bar.hotCorners.trigger = model[index].value;
-                }
+            onActivated: index => {
+                Config.options.bar.hotCorners.trigger = model[index].value;
             }
         }
 
@@ -1161,32 +1143,15 @@ ContentPage {
             { displayName: Translation.tr("Bottom right"), icon: "south_east", value: "bottom_right" }
         ]
 
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            OptionalMaterialSymbol {
-                icon: "picture_in_picture"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Position")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            StyledComboBox {
-                textRole: "displayName"
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                model: notificationsSection.positions
-                currentIndex: Math.max(0, model.findIndex(p => p.value === Appearance.sizes.notificationPosition))
-                onActivated: index => {
-                    Config.options.notifications.position = model[index].value;
-                    notificationSample.body = model[index].displayName;
-                    notificationSample.restart();
-                }
+        ConfigComboBox {
+            icon: "picture_in_picture"
+            text: Translation.tr("Position")
+            model: notificationsSection.positions
+            currentIndex: Math.max(0, model.findIndex(p => p.value === Appearance.sizes.notificationPosition))
+            onActivated: index => {
+                Config.options.notifications.position = model[index].value;
+                notificationSample.body = model[index].displayName;
+                notificationSample.restart();
             }
         }
 

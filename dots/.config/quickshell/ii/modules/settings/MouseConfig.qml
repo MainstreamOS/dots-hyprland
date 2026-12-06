@@ -584,50 +584,26 @@ ContentPage {
             title: Translation.tr("Gestures")
             Layout.topMargin: 20
 
-            component GestureRow: ConfigRow {
+            component GestureRow: ConfigComboBox {
                 id: gestureRow
-                property string icon
-                property string label
                 property string slot
-                property var options: []
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-
-                OptionalMaterialSymbol {
-                    icon: gestureRow.icon
-                    Layout.alignment: Qt.AlignVCenter
+                comboEnabled: !Config.themeApplyInProgress
+                currentIndex: {
+                    const idx = gestureRow.model.findIndex(o => o.value === Config.options.gestures[gestureRow.slot])
+                    return idx !== -1 ? idx : 0
                 }
-                StyledText {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.leftMargin: 6
-                    wrapMode: Text.WordWrap
-                    text: gestureRow.label
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-                StyledComboBox {
-                    textRole: "displayName"
-                    Layout.fillWidth: false
-                    Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                    model: gestureRow.options
-                    enabled: !Config.themeApplyInProgress
-                    currentIndex: {
-                        const idx = gestureRow.options.findIndex(o => o.value === Config.options.gestures[gestureRow.slot])
-                        return idx !== -1 ? idx : 0
-                    }
-                    onActivated: index => {
-                        if (Config.themeApplyInProgress) return
-                        Config.options.gestures[gestureRow.slot] = gestureRow.options[index].value
-                        root.applyGestures(true)
-                    }
+                onActivated: index => {
+                    if (Config.themeApplyInProgress) return
+                    Config.options.gestures[gestureRow.slot] = gestureRow.model[index].value
+                    root.applyGestures(true)
                 }
             }
 
             GestureRow {
                 icon: "swipe"
-                label: Translation.tr("Three-finger swipe")
+                text: Translation.tr("Three-finger swipe")
                 slot: "swipe3"
-                options: [
+                model: [
                     { displayName: Translation.tr("Move window"),       value: "move" },
                     { displayName: Translation.tr("Switch workspaces"), value: "workspace" },
                     { displayName: Translation.tr("Resize window"),     value: "resize" },
@@ -636,9 +612,9 @@ ContentPage {
             }
             GestureRow {
                 icon: "pinch"
-                label: Translation.tr("Three-finger pinch")
+                text: Translation.tr("Three-finger pinch")
                 slot: "pinch3"
-                options: [
+                model: [
                     { displayName: Translation.tr("Toggle floating"), value: "float" },
                     { displayName: Translation.tr("Fullscreen"),      value: "fullscreen" },
                     { displayName: Translation.tr("Close window"),    value: "close" },
@@ -647,9 +623,9 @@ ContentPage {
             }
             GestureRow {
                 icon: "swipe_right"
-                label: Translation.tr("Four-finger swipe sideways")
+                text: Translation.tr("Four-finger swipe sideways")
                 slot: "horizontal4"
-                options: [
+                model: [
                     { displayName: Translation.tr("Switch workspaces"), value: "workspace" },
                     { displayName: Translation.tr("Special workspace"), value: "special" },
                     { displayName: Translation.tr("Do Nothing"),        value: "none" }
@@ -657,9 +633,9 @@ ContentPage {
             }
             GestureRow {
                 icon: "swipe_up"
-                label: Translation.tr("Four-finger swipe up")
+                text: Translation.tr("Four-finger swipe up")
                 slot: "up4"
-                options: [
+                model: [
                     { displayName: Translation.tr("Open overview"),     value: "overviewOpen" },
                     { displayName: Translation.tr("Fullscreen"),        value: "fullscreen" },
                     { displayName: Translation.tr("Special workspace"), value: "special" },
@@ -668,9 +644,9 @@ ContentPage {
             }
             GestureRow {
                 icon: "swipe_down"
-                label: Translation.tr("Four-finger swipe down")
+                text: Translation.tr("Four-finger swipe down")
                 slot: "down4"
-                options: [
+                model: [
                     { displayName: Translation.tr("Close overview"), value: "overviewClose" },
                     { displayName: Translation.tr("Close window"),   value: "close" },
                     { displayName: Translation.tr("Do Nothing"),     value: "none" }

@@ -666,33 +666,16 @@ if len(sys.argv) > 3:
                     visible: root.currentLayout === "scrolling"
                         || (root.perWorkspace && root.workspaceLayouts.includes("scrolling"))
 
-                    ConfigRow {
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        OptionalMaterialSymbol {
-                            icon: "view_column"
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.leftMargin: 6
-                            text: Translation.tr("Window width")
-                            color: Appearance.colors.colOnSecondaryContainer
-                        }
-                        StyledComboBox {
-                            textRole: "displayName"
-                            Layout.fillWidth: false
-                            Layout.preferredWidth: 220 * Appearance.font.textGrowth
-                            model: [
-                                { displayName: Translation.tr("Halves (default)"), value: 2 },
-                                { displayName: Translation.tr("Two-thirds"), value: 1.5 },
-                                { displayName: Translation.tr("Thirds"), value: 3 }
-                            ]
-                            currentIndex: Math.max(0, model.findIndex(item => item.value === root.scrollingColumns))
-                            onActivated: index => root.setScrollingColumns(model[index].value)
-                        }
+                    ConfigComboBox {
+                        icon: "view_column"
+                        text: Translation.tr("Window width")
+                        model: [
+                            { displayName: Translation.tr("Halves (default)"), value: 2 },
+                            { displayName: Translation.tr("Two-thirds"), value: 1.5 },
+                            { displayName: Translation.tr("Thirds"), value: 3 }
+                        ]
+                        currentIndex: Math.max(0, model.findIndex(item => item.value === root.scrollingColumns))
+                        onActivated: index => root.setScrollingColumns(model[index].value)
                     }
                     StyledText {
                         Layout.fillWidth: true
