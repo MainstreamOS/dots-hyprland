@@ -84,6 +84,9 @@ QtObject {
                 { id: "fakefullscreen",   label: Translation.tr("Toggle fake fullscreen"), argType: "none", enabled: false },
                 { id: "pin",              label: Translation.tr("Pin window"),           argType: "none" },
                 { id: "centerwindow",     label: Translation.tr("Center window"),        argType: "none" },
+                { id: "bringactivetotop", label: Translation.tr("Bring window to top"),  argType: "none" },
+                { id: "alterzorder",      label: Translation.tr("Raise or lower window"), argType: "text",
+                  argPattern: "^(top|bottom)$", argHint: "top, bottom" },
                 { id: "pseudo",           label: Translation.tr("Toggle pseudo-tiling"), argType: "none" },
                 { id: "layoutmsg",        label: Translation.tr("Layout message"),       argType: "text" }
             ]
@@ -113,7 +116,9 @@ QtObject {
                 { id: "cyclenext",          label: Translation.tr("Cycle focus next"),    argType: "none" },
                 { id: "swapnext",           label: Translation.tr("Swap with next"),      argType: "none" },
                 { id: "focuscurrentorlast", label: Translation.tr("Focus last window"),   argType: "none" },
-                { id: "focusurgentorlast",  label: Translation.tr("Focus urgent/last"),   argType: "none" }
+                { id: "focusurgentorlast",  label: Translation.tr("Focus urgent/last"),   argType: "none" },
+                { id: "focuswindow",        label: Translation.tr("Focus specific window"), argType: "text",
+                  argPattern: "^\\S.*$", argHint: "class:firefox, pid:1234" }
             ]
         },
         {
@@ -166,6 +171,7 @@ QtObject {
                 { id: "exit",   label: Translation.tr("Exit Hyprland"),     argType: "none" },
                 { id: "pass",   label: Translation.tr("Pass key to window"), argType: "text" },
                 { id: "global", label: Translation.tr("Global shortcut"),   argType: "text" },
+                { id: "event",  label: Translation.tr("Send custom event"), argType: "text" },
                 { id: "submap", label: Translation.tr("Enter submap"),      argType: "text" }
             ]
         },

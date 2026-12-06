@@ -3727,5 +3727,9 @@
   "Wrong password": "Wrong password",
   "Not authorized": "Not authorized",
   "Network not found": "Network not found",
-  "Connection timed out": "Connection timed out"
+  "Connection timed out": "Connection timed out",
+  "Bring window to top": "Bring window to top",
+  "Raise or lower window": "Raise or lower window",
+  "Focus specific window": "Focus specific window",
+  "Send custom event": "Send custom event"
 }
