@@ -58,11 +58,10 @@ RippleButton {
         anchors.centerIn: parent
         width: 19.5 * root.uiScale
         height: 19.5 * root.uiScale
-        // The stock icon is the logo of the model picked in the AI Assistant
-        // tab; with AI off the button is not shown at all. No model object yet
-        // means local AI is still being looked up.
+        // The stock icon is the logo of the model picked in the AI Assistant tab: Ollama's
+        // while local AI is still being looked up, the distro logo for a model without one.
         source: Config.options.bar.topLeftIcon == 'distro' ? SystemInfo.distroIcon
-            : Config.options.bar.topLeftIcon === "spark" ? (Ai.currentModel?.icon ?? "ollama-symbolic")
+            : Config.options.bar.topLeftIcon === "spark" ? (Ai.currentModel ? (Ai.currentModel.icon || SystemInfo.distroIcon) : "ollama-symbolic")
             : `${Config.options.bar.topLeftIcon}-symbolic`
         colorize: true
         color: root.tones.colOnLayer0
