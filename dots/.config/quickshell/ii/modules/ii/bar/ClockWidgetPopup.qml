@@ -62,5 +62,14 @@ StyledPopup {
                 showAccountActions: false
             }
         }
+
+        Loader {
+            active: !!QsWindow.window
+            Layout.fillWidth: true
+            sourceComponent: TodoCycleCard {
+                contentColors: Appearance.colors
+                radius: (RoundedCorners.on ? Appearance.rounding.verysmall : 0) * root.uiScale
+            }
+        }
     }
 }
