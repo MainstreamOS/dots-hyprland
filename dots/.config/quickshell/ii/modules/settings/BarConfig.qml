@@ -456,7 +456,8 @@ ContentPage {
         ConfigSlider {
             text: Translation.tr("Background")
             visible: root.island || Config.options.bar.showBackground
-            stopIndicatorValues: [Appearance.colors.barStockAlpha]
+            enabled: Appearance.transparencyOn
+            stopIndicatorValues: [Appearance.colors.layer0ChosenAlpha]
             buttonIcon: "wallpaper"
             // The strip is given the same blur cutoff as the dock in
             // hypr/hyprland/rules.lua, so its track stops in the same place.
@@ -467,7 +468,7 @@ ContentPage {
             to: 1
             value: Math.max(Appearance.colors.surfaceOpacityFloor,
                 Config.options.bar.backgroundOpacity < 0
-                    ? Appearance.colors.barStockAlpha : Config.options.bar.backgroundOpacity)
+                    ? Appearance.colors.layer0ChosenAlpha : Config.options.bar.backgroundOpacity)
             onMoved: {
                 if (Math.abs(value - Config.options.bar.backgroundOpacity) < 0.005)
                     return;
@@ -481,15 +482,16 @@ ContentPage {
         ConfigSlider {
             text: Translation.tr("Widget pills")
             visible: !root.island && !Config.options.bar.borderless
+            enabled: Appearance.transparencyOn
             // Where the pills sit before anyone touches this, read from the
             // same value the slider falls back to, so the mark cannot promise
             // a default the track would not actually return to.
-            stopIndicatorValues: [Appearance.colors.barWidgetStockAlpha]
+            stopIndicatorValues: [Appearance.colors.layer1ChosenAlpha]
             buttonIcon: "location_chip"
             from: 0
             to: 1
             value: Config.options.bar.widgetOpacity < 0
-                ? Appearance.colors.barWidgetStockAlpha : Config.options.bar.widgetOpacity
+                ? Appearance.colors.layer1ChosenAlpha : Config.options.bar.widgetOpacity
             onMoved: {
                 if (Math.abs(value - Config.options.bar.widgetOpacity) < 0.005)
                     return;
@@ -503,6 +505,7 @@ ContentPage {
         ConfigResetButton {
             visible: Config.options.bar.backgroundOpacity >= 0
                 || Config.options.bar.widgetOpacity >= 0
+            enabled: Appearance.transparencyOn
             Layout.leftMargin: 8
             Layout.topMargin: 2
             buttonText: Translation.tr("Reset to default transparency")
