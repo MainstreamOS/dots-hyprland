@@ -47,6 +47,10 @@ Singleton {
     
     // Saved connection names (SSIDs with profiles)
     property var savedConnectionNames: new Set()
+    // Saved profiles that have ever connected (NetworkManager's timestamp is 0
+    // until then), plus any a card has reported connected since.
+    property var connectedConnectionNames: new Set()
+    property var cardConnectionNames: []
     
     // Sorted once per scan, not from a binding: a binding that sorts on
     // strength would rebuild the list, and every row with it, on every scan.
@@ -362,6 +366,13 @@ Singleton {
             && (d.connection === "" || frameLink.includes(d.device))).map(d => d.device);
         const ignored = name => frameLink.includes(name) || hidden.includes(name);
         const scanDevices = wifiDevices.filter(d => !ignored(d.device)).map(d => d.device);
+        // The saved list isn't reread when a network connects, so a first
+        // connection counts once a card reports it connected.
+        root.cardConnectionNames = wifiDevices.filter(d => /^connected\b/.test(d.state) && d.connection.length > 0)
+            .map(d => d.connection);
+        const newlyConnected = root.cardConnectionNames.filter(name => !root.connectedConnectionNames.has(name));
+        for (const name of newlyConnected)
+            root.connectedConnectionNames.add(name);
         if (scanDevices.join(" ") !== root.scanDevices.join(" "))
             root.scanDevices = scanDevices;
 
@@ -377,6 +388,8 @@ Singleton {
             // Steam made its profile after the saved list was read, as on a first pairing.
             if (frameLink.length > 0 && !root.frameProfile)
                 getSavedConnections.running = true;
+        } else if (newlyConnected.length > 0) {
+            root.applyScan();
         }
         // The first list waits for this, since it must not scan when a Frame adapter is in.
         if (firstStatus)
@@ -438,7 +451,7 @@ Singleton {
     Process {
         id: getSavedConnections
         running: true
-        command: ["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]
+        command: ["nmcli", "-t", "-f", "NAME,TYPE,TIMESTAMP", "connection", "show"]
         environment: ({
             LANG: "C",
             LC_ALL: "C"
@@ -446,13 +459,19 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const savedNames = new Set();
-                text.trim().split("\n").forEach(line => {
-                    const parts = line.split(":");
-                    if (parts[1] === "802-11-wireless") {
-                        savedNames.add(parts[0]);
+                const connectedNames = new Set();
+                Rates.terseRows(text).forEach(([name, type, timestamp]) => {
+                    if (type === "802-11-wireless") {
+                        savedNames.add(name);
+                        if (Number(timestamp) > 0)
+                            connectedNames.add(name);
                     }
                 });
+                // The list can predate a connection the cards have already reported.
+                for (const name of root.cardConnectionNames)
+                    connectedNames.add(name);
                 root.savedConnectionNames = savedNames;
+                root.connectedConnectionNames = connectedNames;
                 root.syncFrameProfile();
                 // Redone from the last scan: asking nmcli again could start a scan.
                 root.applyScan();
@@ -510,7 +529,8 @@ Singleton {
             .filter(n => n.ssid && n.ssid.length > 0 && !root.hiddenWifiDevices.includes(n.device) && !hotspots.has(n.ssid))
             .map(n => Object.assign({}, n, {
                 onFrameAdapter: root.frameAdapters.includes(n.device),
-                isSaved: root.savedConnectionNames.has(n.ssid)
+                isSaved: root.savedConnectionNames.has(n.ssid),
+                hasConnected: root.connectedConnectionNames.has(n.ssid)
             }));
 
         // Group networks by SSID and prioritize connected ones

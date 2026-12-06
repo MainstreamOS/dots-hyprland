@@ -301,9 +301,9 @@ Rectangle {
                 onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
             }
 
-            // Share button (for saved networks, not active/connecting)
+            // Share button (for saved networks that have connected before, not active/connecting)
             CircleIconButton {
-                visible: (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword && !root.isFrameProfile
+                visible: (root.wifiNetwork?.isSaved ?? false) && (root.wifiNetwork?.hasConnected ?? false) && !(root.wifiNetwork?.connectionError?.length > 0) && !root.isActive && !root.isConnecting && !root.isAskingPassword && !root.isFrameProfile
                 icon: "qr_code_2"
                 tip: Translation.tr("Share with a QR code")
                 onClicked: shareLoader.active = true
