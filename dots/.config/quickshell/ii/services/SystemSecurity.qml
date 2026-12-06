@@ -188,6 +188,8 @@ Singleton {
     // The helper's own message is English and written for the log, so the
     // exit code picks the sentence shown.
     function failureText(action, code) {
+        if (code === 7)
+            return Translation.tr("Another system update is already running. Try again once it finishes.");
         if (code === 4)
             return Translation.tr("Couldn't install a required package. Check your internet connection and try again.");
         if (code === 3 && action === "sb-restore" && root.unsupportedText.length === 0)

@@ -30,6 +30,7 @@
 #   5  sb-after-restore only: the restored system starts, but only while Secure Boot
 #      is off
 #   6  ac-setup only: the EFI partition does not have room for the anti-cheat start
+#   7  a system update or another package change is running
 
 set -uo pipefail
 umask 022
@@ -67,6 +68,8 @@ LOG_DIR="$ROOT/var/log/mainstream"
 LOG="$LOG_DIR/system-security.log"
 LOCK_DIR="$ROOT/run/lock"
 LOCK_FILE="$LOCK_DIR/mainstream-system-security.lock"
+UPDATE_LOCK="$LOCK_DIR/mainstream-update.lock"
+PACMAN_LOCK="$ROOT/var/lib/pacman/db.lck"
 EFIVARS_DIR="$ROOT/sys/firmware/efi/efivars"
 SETUP_MODE_VAR="$EFIVARS_DIR/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 PROC_MOUNTS="$ROOT/proc/mounts"
@@ -978,6 +981,21 @@ main() {
     if [[ $verb != ac-refresh ]]; then
         { exec 9>"$LOCK_FILE"; } 2>/dev/null || die 1 "could not open lock file $LOCK_FILE"
         flock -w 120 9 || die 1 "another security operation is already running"
+    fi
+
+    # Settings' changes would install packages, rewrite boot files or restart under an update.
+    # ac-refresh and status-sync run from inside one, and sb-after-restore finishes a restore.
+    if is_one_of "$verb" sb-enable sb-sign sb-restore ac-setup ac-start ac-remove; then
+        refuse_symlinks "$UPDATE_LOCK"
+        { exec 7>>"$UPDATE_LOCK"; } 2>/dev/null || die 1 "could not open lock file $UPDATE_LOCK"
+        flock -n 7 || die 7 "a system update is still running; try again when it has finished"
+        # Held by this shell alone: a child that outlives it must not keep the lock.
+        { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec 7; } 2>/dev/null || true
+    fi
+    if [[ -e $PACMAN_LOCK ]] && is_one_of "$verb" sb-enable ac-setup; then
+        # A snapshot keeps the package lock of the transaction it was taken in.
+        require_installed_system
+        die 7 "another package change is still running; try again when it has finished"
     fi
 
     "cmd_${verb//-/_}" "$@"

@@ -1028,6 +1028,8 @@ refuses_symlink /var/lib/mainstream/security-state.json run_helper status-sync
 refuses_symlink /var/lib/mainstream/security-state.json run_helper sb-sign
 refuses_symlink /var/log/mainstream/system-security.log run_helper status-sync
 refuses_symlink /run/lock/mainstream-system-security.lock run_helper status-sync
+: >>"$T_ROOT/run/lock/mainstream-update.lock"
+refuses_symlink /run/lock/mainstream-update.lock run_helper sb-sign
 refuses_symlink /var/log/mainstream/secure-boot-cert-sha256 run_helper status-sync
 refuses_symlink /var/log/mainstream/secure-boot-cert-sha256 run_helper sb-enable
 
@@ -1476,6 +1478,42 @@ check "but leaves a one-shot entry it did not write" cmp -s "$ONESHOT" "$T_STATE
 check "without touching its flags" test "$(calls '^chattr')" = 0
 echo 0 >"$T_STATE/reboot_rc"
 rm -f "$ONESHOT"
+
+# While a system update runs, the changes Settings starts are turned away. The boot hooks
+# and status-sync run from inside an update, so they go ahead.
+boot_files() {
+    (cd "$T_ROOT" && find boot var/lib/mainstream var/lib/sbctl etc -type f -exec sha256sum {} + | sort)
+}
+mkdir -p "$T_ROOT/var/lib/pacman"
+exec {held}>>"$T_ROOT/run/lock/mainstream-update.lock"
+flock -n "$held"
+files_before=$(boot_files)
+: >"$T_STATE/calls.log"
+for verb in sb-enable sb-sign sb-restore ac-setup ac-start ac-remove; do
+    expect_rc 7 "$verb exits 7 while a system update runs" run_helper "$verb"
+done
+check "the reason says an update is running" \
+    grep -q '^system-security: a system update is still running' <<<"$(stderr_of run_helper sb-sign)"
+check "and nothing is run" test ! -s "$T_STATE/calls.log"
+assert_eq "$(boot_files)" "$files_before" "and no file is changed"
+: >"$T_ROOT/var/lib/pacman/db.lck"
+check "ac-refresh still runs inside an update's package change" run_helper ac-refresh
+check "and builds the start's initramfs" test "$(calls '^mkinitcpio --nopost')" = 1
+check "status-sync still runs too" run_helper status-sync
+rc=0; run_helper sb-after-restore >/dev/null 2>&1 || rc=$?
+check "sb-after-restore is not held back by an update" test "$rc" != 7
+exec {held}>&-
+: >"$T_STATE/calls.log"
+for verb in sb-enable ac-setup; do
+    expect_rc 7 "$verb exits 7 while the package database is locked" run_helper "$verb"
+done
+check "the reason says another package change is running" \
+    grep -q '^system-security: another package change is still running' <<<"$(stderr_of run_helper ac-setup)"
+printf 'overlay\n' >"$T_STATE/fstype"
+expect_rc 3 "ac-setup started from a snapshot that holds the package lock exits 3" run_helper ac-setup
+printf 'btrfs\n' >"$T_STATE/fstype"
+check "and nothing is installed" test "$(calls '^pacman')" = 0
+rm -f "$T_ROOT/var/lib/pacman/db.lck"
 
 : >"$T_STATE/calls.log"
 ac_kernel 'kernel 3, signed by Mainstream'
