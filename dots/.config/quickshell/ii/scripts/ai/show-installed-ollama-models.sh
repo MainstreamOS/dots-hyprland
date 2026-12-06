@@ -7,12 +7,14 @@
 # the user.
 #
 # Output is always one line of JSON:
-#   {"state":"ok","models":["llama3.2:3b"]}
-#   {"state":"missing","models":[]}    ollama is not installed
-#   {"state":"stopped","models":[]}    installed, but nothing answering on the port
-#   {"state":"empty","models":[]}      running, no models pulled yet
+#   {"state":"ok","models":["llama3.2:3b"],"cloud":[]}
+#   {"state":"missing","models":[],"cloud":[]}    ollama is not installed
+#   {"state":"stopped","models":[],"cloud":[]}    installed, but nothing answering on the port
+#   {"state":"empty","models":[],"cloud":[]}      running, no models pulled yet
+# "cloud" names the models Ollama runs on ollama.com rather than this machine,
+# and is null when the tag list could not be read, which is not the same as none.
 
-emit() { printf '{"state":"%s","models":[%s]}\n' "$1" "${2:-}"; }
+emit() { printf '{"state":"%s","models":[%s],"cloud":%s}\n' "$1" "${2:-}" "${3:-[]}"; }
 
 if ! command -v ollama >/dev/null 2>&1; then
     emit missing
@@ -41,4 +43,13 @@ for name in "${names[@]}"; do
     esc=${esc//\"/\\\"}
     json+="\"$esc\","
 done
-emit ok "${json%,}"
+
+# A cloud model is listed like a pulled one but answered by ollama.com, and only
+# the tag list says so for one copied to a plain name.
+API="${OLLAMA_HOST:-http://127.0.0.1:11434}"
+[[ "$API" == http://* || "$API" == https://* ]] || API="http://$API"
+cloud=$(curl -s --max-time 3 "$API/api/tags" 2>/dev/null \
+    | jq -c '.models | arrays | [.[] | objects | select((.remote_host // "") != "" or (.remote_model // "") != "") | .name | strings]' 2>/dev/null)
+[[ "$cloud" == \[*\] ]] || cloud=null
+
+emit ok "${json%,}" "$cloud"

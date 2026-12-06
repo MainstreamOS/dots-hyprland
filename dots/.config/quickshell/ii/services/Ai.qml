@@ -595,9 +595,10 @@ Singleton {
         const rawSaved = String(Persistent.states.ai.model || "").trim();
         if (!rawSaved || rawSaved === root.ollamaSetupModelId) return;
 
-        // Local models and the user's own models do not come from the catalog.
+        // Ollama's models, cloud ones included, and the user's own models do
+        // not come from the catalog.
         const existingObj = root._registry[rawSaved];
-        if (existingObj && root._isLocalModel(existingObj)) return;
+        if (existingObj && Catalog.isLocalEndpoint(existingObj.endpoint)) return;
         const userIds = (Config.options?.ai?.extraModels ?? []).map(m => root.safeModelName(m?.model ?? ""));
         if (userIds.includes(rawSaved)) return;
 
@@ -673,8 +674,9 @@ Singleton {
     // hides online entries rather than dropping them, so they are back as
     // soon as the policy allows them again.
     readonly property var models: Config.options?.policies?.ai === 2 ? root._localModels(root._registry) : root._registry
+    // An Ollama cloud model is asked through localhost but answered by ollama.com.
     function _isLocalModel(model) {
-        return String(model?.endpoint ?? "").includes("localhost");
+        return Catalog.isLocalModel(model);
     }
     function _localModels(map) {
         const local = {};
@@ -1605,6 +1607,12 @@ Singleton {
         return result;
     }
 
+    // Local AI was asked for, so a model Ollama runs on ollama.com is taken
+    // only when nothing pulled runs here.
+    function _firstOllamaModelId(names, cloudNames) {
+        return root.safeModelName(names.find(name => !Catalog.isOllamaCloudModel(name, cloudNames)) ?? names[0]);
+    }
+
     function addModel(modelName, data) {
         const replaced = root._registry[modelName];
         root._registry = Object.assign({}, root._registry, {
@@ -1723,6 +1731,9 @@ Singleton {
                     // so accept either shape rather than breaking on an older
                     // copy left behind by a partial update.
                     const dataJson = Array.isArray(parsed) ? parsed : (parsed.models ?? []);
+                    // Models Ollama runs on ollama.com, from its tag list. null when the list
+                    // could not be read or an older script sent none, so earlier flags stand.
+                    const cloudNames = Array.isArray(parsed) ? null : (parsed.cloud ?? null);
                     root.ollamaState = Array.isArray(parsed)
                         ? (dataJson.length > 0 ? "ok" : "empty")
                         : (parsed.state ?? "empty");
@@ -1742,19 +1753,33 @@ Singleton {
                     const replaced = [];
                     let changed = false;
                     let currentArrived = false;
+                    const userIds = new Set((Config.options?.ai?.extraModels ?? []).map(m => root.safeModelName(m?.model ?? "")));
                     for (const model of dataJson) {
                         const id = root.safeModelName(model);
-                        if (next[id] && next[id].model === model) continue;
+                        const existing = next[id]?.model === model ? next[id] : null;
+                        const cloud = Catalog.isOllamaCloudModel(model, cloudNames)
+                            || (cloudNames === null && existing?.cloud === true);
+                        if (existing && existing.cloud === cloud) continue;
+                        // The user's own entry for this model keeps its name and settings, and
+                        // a cloud flag they set themselves is never cleared here.
+                        if (existing && userIds.has(id)) {
+                            if (cloud) {
+                                existing.cloud = true;
+                                changed = true;
+                            }
+                            continue;
+                        }
                         if (next[id]) replaced.push(next[id]);
                         changed = true;
                         next[id] = root.aiModelComponent.createObject(root, {
                             "name": root.guessModelName(model),
                             "icon": root.guessModelLogo(model),
-                            "description": Translation.tr("Local Ollama model | %1").arg(model),
+                            "description": (cloud ? Translation.tr("Ollama cloud model | %1") : Translation.tr("Local Ollama model | %1")).arg(model),
                             "homepage": `https://ollama.com/library/${model}`,
                             "endpoint": "http://localhost:11434/v1/chat/completions",
                             "model": model,
                             "requires_key": false,
+                            "cloud": cloud,
                         });
                         if (id === root.currentModelId) currentArrived = true;
                     }
@@ -1762,8 +1787,9 @@ Singleton {
                     root._buryAll(replaced);
 
                     // The saved model may only now have become selectable, so
-                    // take it up rather than leaving the default in place.
-                    if (currentArrived) {
+                    // take it up rather than leaving the default in place. A
+                    // cloud model refused under local-only leaves nothing listed.
+                    if (currentArrived && root.models[root.currentModelId]) {
                         root.setModel(root.currentModelId, false, false);
                         root.restoreThinkingLevelForModel(root.currentModelId);
                     }
@@ -1783,7 +1809,7 @@ Singleton {
                         // AI, so land on it now that the server has something to
                         // answer with. Only the first arrival counts: after that
                         // the user's own choice stands.
-                        const firstLocal = root.safeModelName(dataJson[0]);
+                        const firstLocal = root._firstOllamaModelId(dataJson, cloudNames);
                         root.ollamaSelectWhenReady = false;
                         if (root.modelList.includes(firstLocal)) root.setModel(firstLocal);
                     } else if (Persistent.ready && root._savedModelId === root.ollamaSetupModelId) {
@@ -1794,7 +1820,7 @@ Singleton {
                         // then the saved id reads as that same default, and
                         // this would overwrite whichever model the user picked
                         // before the file arrived.
-                        const firstLocal = root.safeModelName(dataJson[0]);
+                        const firstLocal = root._firstOllamaModelId(dataJson, cloudNames);
                         if (root.modelList.includes(firstLocal)) root.setModel(firstLocal, false);
                     }
 
@@ -2307,7 +2333,7 @@ Singleton {
         if (models[modelId] !== undefined) {
             const model = models[modelId]
             // See if policy prevents online models
-            if (Config.options.policies.ai === 2 && !model.endpoint.includes("localhost")) {
+            if (Config.options.policies.ai === 2 && !root._isLocalModel(model)) {
                 root.addMessage(
                     Translation.tr("Only local models are allowed right now. To use online models, set AI to Yes in Settings > Interface > Left Sidebar."),
                     root.interfaceRole,
@@ -3719,7 +3745,9 @@ Singleton {
         // everything else belongs to the walkthrough, whose default case
         // already remembers an unresolved ask and continues by itself.
         if (!root.currentModel && root.ollamaState === "ok") {
-            const firstLocal = root.modelList.find(id => id !== root.ollamaSetupModelId && (root.models[id]?.endpoint ?? "").includes("localhost"));
+            // A model that runs here comes before an Ollama cloud one, as in _firstOllamaModelId.
+            const ollamaIds = root.modelList.filter(id => id !== root.ollamaSetupModelId && Catalog.isLocalEndpoint(root.models[id]?.endpoint));
+            const firstLocal = ollamaIds.find(id => root._isLocalModel(root.models[id])) ?? ollamaIds[0];
             if (firstLocal) root.setModel(firstLocal);
         }
         if (!root.currentModel) {

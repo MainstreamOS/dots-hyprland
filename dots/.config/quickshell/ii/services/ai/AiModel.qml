@@ -23,6 +23,7 @@ import QtQuick;
  * - defaultEffort: Default wire effort string when thinkingLevel is Auto/empty (e.g. Antigravity CLI)
  * - capabilities: Provider-specific model capability flags (searchRequiresBilling, quotaSwitchTip, thinkingMode, maxTokens, ...)
  * - isSetupEntry: True for CLI plan sign-in/setup placeholder entries
+ * - cloud: True for an Ollama model that runs on ollama.com rather than this machine
  */
 
 QtObject {
@@ -49,4 +50,5 @@ QtObject {
     property string defaultEffort: ""
     property var capabilities: ({})
     property bool isSetupEntry: false
+    property bool cloud: false
 }

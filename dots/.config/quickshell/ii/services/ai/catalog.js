@@ -70,6 +70,26 @@ function isSafeEndpoint(url) {
     return false;
 }
 
+// Judged by the host, so https://localhost.example.com is not on this machine.
+function isLocalEndpoint(url) {
+    return typeof url === "string"
+        && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#]|$)/i.test(url.trim());
+}
+
+// Ollama is asked here but runs a cloud model on ollama.com: one its tag list
+// marks as remote (remoteNames), or one whose name ends in :cloud or -cloud.
+function isOllamaCloudModel(name, remoteNames) {
+    const id = typeof name === "string" ? name.trim() : "";
+    if (/[:-]cloud$/i.test(id)) return true;
+    const remote = toArray(remoteNames);
+    return id.length > 0 && remote !== null && remote.includes(id);
+}
+
+// What the local-only setting allows: a model whose requests stay on this machine.
+function isLocalModel(model) {
+    return Boolean(model) && isLocalEndpoint(model.endpoint) && model.cloud !== true && !isOllamaCloudModel(model.model);
+}
+
 function isSafeLink(url) {
     if (typeof url !== "string") return false;
     const trimmed = url.trim();

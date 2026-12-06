@@ -114,6 +114,34 @@ test('only an https address, or a plain one on this machine, is an endpoint', ()
     }
 });
 
+test('only a model whose requests stay on this machine is local', () => {
+    for (const url of ['http://localhost:11434/v1/chat/completions', 'http://127.0.0.1:8080', 'http://[::1]:8080/v1', 'https://LOCALHOST/v1']) {
+        assert.equal(catalog.isLocalEndpoint(url), true, url);
+    }
+    for (const url of ['https://localhost.example.com/v1', 'https://api.example.com/v1?via=localhost', 'http://example.com/localhost', '', undefined]) {
+        assert.equal(catalog.isLocalEndpoint(url), false, String(url));
+    }
+    const ollama = {endpoint: 'http://localhost:11434/v1/chat/completions', model: 'llama3.2:3b'};
+    assert.equal(catalog.isLocalModel(ollama), true);
+    for (const model of ['gpt-oss:120b-cloud', 'glm-4.6:cloud', 'Kimi-K2:1T-CLOUD']) {
+        assert.equal(catalog.isOllamaCloudModel(model), true, model);
+        assert.equal(catalog.isLocalModel({...ollama, model}), false, model);
+    }
+    assert.equal(catalog.isLocalModel({...ollama, model: 'my-copy:latest', cloud: true}), false);
+    assert.equal(catalog.isLocalModel({...ollama, endpoint: 'https://localhost.example.com/v1'}), false);
+    assert.equal(catalog.isLocalModel(null), false);
+});
+
+test('a model Ollama tags as remote is a cloud model whatever it is called', () => {
+    // A list read back from a QML property is not an Array.
+    assert.equal(catalog.isOllamaCloudModel('my-copy:latest', {0: 'my-copy:latest', length: 1}), true);
+    assert.equal(catalog.isOllamaCloudModel('my-copy:latest', ['my-copy:latest']), true);
+    for (const name of ['my-copy:latest', 'llama3.2:3b', 'pointcloud', 'cloud-helper:7b', '']) {
+        assert.equal(catalog.isOllamaCloudModel(name, ['other:latest']), false, name);
+        assert.equal(catalog.isOllamaCloudModel(name, null), false, name);
+    }
+});
+
 test('a retired model leads to its successor through every step', () => {
     const retired = {first: 'second', second: 'third', 'loop-a': 'loop-b', 'loop-b': 'loop-a'};
     for (let hop = 0; hop < 7; hop++) retired[`hop-${hop}`] = `hop-${hop + 1}`;
