@@ -8,12 +8,17 @@ import Quickshell.Services.UPower
 // Right-click popup for the BatteryIndicator. Lets the user pick a power
 // profile via power-profiles-daemon (the same backend the sidebar's quick
 // toggle uses). Hover-show is disabled — only the indicator's right-click
-// handler flips `open`, and clicking a profile sets it back to false.
+// handler toggles `open`, and picking a profile or clicking elsewhere closes it.
 StyledPopup {
     id: root
     property bool open: false
     forceShow: open
     showOnHover: false
+    property real dismissedAt: 0
+    onDismissed: {
+        root.open = false;
+        root.dismissedAt = Date.now();
+    }
 
     function setProfile(p) {
         PowerProfiles.profile = p

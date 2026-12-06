@@ -24,7 +24,9 @@ MouseArea {
     // already surfaces battery info.
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onClicked: mouse => {
-        if (mouse.button === Qt.RightButton)
+        // The right-click that put the popup away lands just after the
+        // dismissal, and shouldn't open it straight back up.
+        if (mouse.button === Qt.RightButton && Date.now() - powerModePopup.dismissedAt >= 300)
             powerModePopup.open = !powerModePopup.open
     }
 
