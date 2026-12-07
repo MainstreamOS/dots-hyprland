@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Test stand-in for id: a fixed account whose groups the test chooses. It can be told to
+# fail to name the account.
+ctl="${AU_CTL:?}"
+case "${1:-}" in
+    -u) echo 1000 ;;
+    -un) [[ -e "$ctl/id.noname" ]] && exit 1; echo tester ;;
+    -nG) if [[ -e "$ctl/id.groups" ]]; then cat "$ctl/id.groups"; else echo "tester wheel"; fi ;;
+    *) exit 1 ;;
+esac

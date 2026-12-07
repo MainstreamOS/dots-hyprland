@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test stand-in for qs: records what would have been asked of the main shell.
+{ printf '%s\x1f' "$@"; echo; } >> "${AU_CTL:?}/qs.log"
+exit 0

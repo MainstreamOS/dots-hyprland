@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Test stand-in for notify-send. Nothing is ever shown. A case that expects a notification
+# straight from the shell allows it first, and then the arguments are recorded; any other
+# call counts as a tool the test must not run.
+ctl="${AU_CTL:?}"
+if [[ ! -e "$ctl/allow-notify-send" ]]; then
+    echo "notify-send $*" >> "$ctl/refused.log"
+    exit 97
+fi
+{ for arg in "$@"; do printf '%s\x1f' "${arg//$'\n'/\\n}"; done; echo; } >> "$ctl/notify-send.log"
+exit 0

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stands in for every tool a test must never run for real (sudo, pacman, notify-send, ...):
+# says which one was asked for and fails.
+echo "$(basename "$0") $*" >> "${AU_CTL:-/dev/null}/refused.log" 2>/dev/null
+exit 97

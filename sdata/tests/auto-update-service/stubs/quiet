@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stands in for tools other parts of the shell start on their own (hyprctl, curl, ...): does nothing.
+exit 1
