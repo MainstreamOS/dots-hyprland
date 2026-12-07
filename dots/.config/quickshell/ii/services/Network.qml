@@ -221,11 +221,15 @@ Singleton {
 
     // The prompt opens once the saved sign-in, if there is one, has been read.
     // A profile is found by the network name it stores, whatever it's called.
-    function askSignIn(ap: WifiAccessPoint, moreOptions = false): void {
+    // unlessSignInSaved opens it only when no saved profile signs in to the network.
+    function askSignIn(ap: WifiAccessPoint, moreOptions = false, unlessSignInSaved = false): void {
         ap.signInMoreOptions = moreOptions;
-        if (signInDetailsProc.running && signInDetailsProc.next === ap)
+        if (signInDetailsProc.running && signInDetailsProc.next === ap) {
+            signInDetailsProc.unlessSignInSaved = signInDetailsProc.unlessSignInSaved && unlessSignInSaved;
             return;
+        }
         signInDetailsProc.next = ap;
+        signInDetailsProc.unlessSignInSaved = unlessSignInSaved;
         signInDetailsProc.exec(["bash", root.signInScript, "details", root.rawSsid(ap.ssid)]);
     }
 
@@ -235,7 +239,7 @@ Singleton {
         return ssid.replace(/\\(.)/g, "$1");
     }
 
-    function applySignInDetails(ap, text) {
+    function applySignInDetails(ap, text, unlessSignInSaved = false) {
         const v = {};
         for (const line of text.split("\n")) {
             const sep = line.indexOf(":");
@@ -243,6 +247,8 @@ Singleton {
                 v[line.slice(0, sep)] = line.slice(sep + 1);
         }
         ap.signInSaved = v["802-11-wireless.ssid"] === root.rawSsid(ap.ssid) && /^wpa-eap/.test(v["802-11-wireless-security.key-mgmt"] ?? "");
+        if (unlessSignInSaved && ap.signInSaved)
+            return;
         ap.askingPassword = true;
         if (!ap.signInSaved)
             return;
@@ -390,6 +396,7 @@ Singleton {
         // read starts once the one it replaces has ended, whose reply is dropped.
         property WifiAccessPoint next: null
         property WifiAccessPoint target: null
+        property bool unlessSignInSaved: false
         environment: ({
             LANG: "C",
             LC_ALL: "C"
@@ -402,7 +409,7 @@ Singleton {
             const target = signInDetailsProc.target;
             signInDetailsProc.target = null;
             if (target && target === signInDetailsProc.next)
-                root.applySignInDetails(target, signInDetailsOut.text);
+                root.applySignInDetails(target, signInDetailsOut.text, signInDetailsProc.unlessSignInSaved);
         }
     }
 
@@ -440,9 +447,10 @@ Singleton {
             if (superseded)
                 return;
             const target = root.wifiConnectTarget;
-            // nmcli can't make a profile for a network that signs in with a user name, so the sign-in form does.
-            if (target && exitCode !== 0 && !target.askingPassword && target.isEnterprise && !target.isSaved)
-                root.askSignIn(target);
+            // nmcli can't make a profile for a network that signs in with a user name, so the sign-in
+            // form does, also when the profile saved for it is a home one the network no longer takes.
+            if (target && exitCode !== 0 && !target.askingPassword && target.isEnterprise)
+                root.askSignIn(target, false, target.isSaved);
             else if (target && exitCode !== 0 && !target.askingPassword)
                 target.askingPassword = target.isSecure && !target.isSaved;
             root.wifiConnectTarget = null
