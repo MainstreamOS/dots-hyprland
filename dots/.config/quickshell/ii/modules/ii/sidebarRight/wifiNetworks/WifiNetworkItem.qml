@@ -54,8 +54,11 @@ DialogListItem {
         function onSignInDetailsChanged() {
             root.prefillUser();
         }
+        // A failed try or a stale saved password asks again with an empty field.
         function onAskingPasswordChanged() {
             root.prefillUser();
+            if (!root.wifiNetwork.askingPassword)
+                passwordField.text = "";
         }
     }
     Connections {
