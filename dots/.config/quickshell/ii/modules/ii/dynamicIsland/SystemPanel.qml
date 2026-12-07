@@ -535,6 +535,8 @@ ColumnLayout {
                     onAskingPasswordChanged: {
                         if (askingPassword) wifiListView.promptItem = wifiItem;
                         else if (wifiListView.promptItem === wifiItem) wifiListView.promptItem = null;
+                        // A failed try or a stale saved password asks again with an empty field.
+                        if (!askingPassword) pwdField.text = "";
                         Qt.callLater(wifiListView.centerPrompt);
                         prefillUser();
                     }
