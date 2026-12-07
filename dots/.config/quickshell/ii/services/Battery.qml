@@ -18,6 +18,8 @@ Singleton {
         : UPower.displayDevice.state
     property bool isCharging: chargeState == UPowerDeviceState.Charging
     property bool isPluggedIn: isCharging || chargeState == UPowerDeviceState.PendingCharge
+    // On battery power. isPluggedIn cannot say this: it is false for a full battery on the charger.
+    readonly property bool onBattery: UPower.onBattery
     property real percentage: testMode
         ? (Config.options.battery.testPercentage / 100)
         : (UPower.displayDevice?.percentage ?? 1)
