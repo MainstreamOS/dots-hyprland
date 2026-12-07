@@ -143,17 +143,8 @@ ContentPage {
     property string pendingPassword: ""
 
     function buildHelperArgs(finishing) {
-        let args = ["sudo", "-S", "/usr/local/bin/mainstream-update-helper"];
-        if (flagSkipSystem)            args.push("--skip-system");
-        if (flagSkipAur)               args.push("--skip-aur");
-        if (flagSkipFlatpak)           args.push("--skip-flatpak");
-        // The root half runs after the dotfiles step, so finishing it cannot skip that step.
-        if (flagSkipDotfiles && !finishing) args.push("--skip-dotfiles");
-        if (flagSkipExtras)            args.push("--skip-extras");
-        if (flagSkipFirmware)          args.push("--skip-firmware");
-        if (flagSkipResolve)           args.push("--skip-resolve");
-        if (flagAutoRebuildQuickshell) args.push("--auto-rebuild-quickshell");
-        if (flagEdge)                  args.push("--edge");
+        // The switches' flags are the ones an automatic update passes, from the same place.
+        let args = ["sudo", "-S", "/usr/local/bin/mainstream-update-helper"].concat(AutoUpdate.helperFlags(finishing));
         const customArgs = customArgsField.text.trim();
         if (customArgs.length > 0) {
             // For topgrade, after -- so the helper passes them on instead of taking them.
