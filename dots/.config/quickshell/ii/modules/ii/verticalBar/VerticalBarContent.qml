@@ -385,6 +385,22 @@ Item { // Bar content region
                         color: rightSidebarButton.colText
                     }
                 }
+                // The vertical bar has no release indicator, so an automatic update shows here.
+                Revealer {
+                    vertical: true
+                    reveal: AutoUpdate.indicator !== ""
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: reveal ? indicatorsColumnLayout.realSpacing : 0
+                    Behavior on Layout.bottomMargin {
+                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    }
+                    MaterialSymbol {
+                        text: AutoUpdate.icon
+                        iconSize: Appearance.font.basePixelSize.larger * root.uiScale
+                        color: rightSidebarButton.colText
+                        Accessible.name: AutoUpdate.sentence
+                    }
+                }
                 Bar.HyprlandXkbIndicator {
                     vertical: true
                     Layout.alignment: Qt.AlignHCenter

@@ -23,6 +23,8 @@ Item { // Bar content region
     readonly property var chromelessModules: ["activeWindow", "timers", "releaseUpdates"]
     readonly property bool sidebarButtonInLeft: Array.from(Config.options.bar.layout.left ?? [])
         .some(g => ObjectUtils.layoutGroupWidgets(g).some(w => w.id === "sidebarButton"))
+    // Without the release indicator in the layout, the automatic update icon sits among the status icons.
+    readonly property bool releaseUpdatesPlaced: ObjectUtils.layoutHasEnabledWidget(Config.options.bar.layout, "releaseUpdates")
 
     function moduleComponent(name) {
         switch (name) {
@@ -499,6 +501,20 @@ Item { // Bar content region
                         text: "mic_off"
                         iconSize: Appearance.font.basePixelSize.larger * root.uiScale
                         color: rightSidebarButton.colText
+                    }
+                }
+                Revealer {
+                    reveal: AutoUpdate.indicator !== "" && !root.releaseUpdatesPlaced
+                    Layout.fillHeight: true
+                    Layout.rightMargin: reveal ? indicatorsRowLayout.realSpacing : 0
+                    Behavior on Layout.rightMargin {
+                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    }
+                    MaterialSymbol {
+                        text: AutoUpdate.icon
+                        iconSize: Appearance.font.basePixelSize.larger * root.uiScale
+                        color: rightSidebarButton.colText
+                        Accessible.name: AutoUpdate.sentence
                     }
                 }
                 HyprlandXkbIndicator {
