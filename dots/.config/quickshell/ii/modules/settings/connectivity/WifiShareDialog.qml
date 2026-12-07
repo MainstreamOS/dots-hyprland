@@ -15,6 +15,9 @@ Popup {
     id: root
 
     required property string ssid
+    // The network as it is on the air now. A saved home profile can outlive its
+    // network's move to a sign-in, and its old password must not go in a code.
+    property bool signsIn: false
 
     property string keyMgmt: ""
     property string psk: ""
@@ -25,6 +28,7 @@ Popup {
     readonly property string imageDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/quickshell"
     readonly property string imagePath: imageDir + "/wifi-share.png"
     property int imageRevision: 0
+    readonly property string signInError: Translation.tr("Networks that sign in with a user name can't be shared with a QR code.")
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -44,7 +48,8 @@ Popup {
         root.error = "";
         root.ready = false;
         root.psk = "";
-        secretsProc.running = true;
+        if (root.signsIn) root.error = root.signInError;
+        else secretsProc.running = true;
     }
     // Detached and on destruction: the popup can go without closing when its
     // row is rebuilt, and a child Process is killed along with it.
@@ -114,7 +119,7 @@ Popup {
                 // An enterprise network signs each person in, which a QR code
                 // can't carry. OWE has no password and encodes as nopass.
                 if (/^wpa-eap|^ieee8021x$/.test(root.keyMgmt)) {
-                    root.error = Translation.tr("Networks that sign in with a user name can't be shared with a QR code.");
+                    root.error = root.signInError;
                     return;
                 }
                 if ((root.keyMgmt === "none" || /psk|sae/.test(root.keyMgmt)) && root.psk.length === 0) {

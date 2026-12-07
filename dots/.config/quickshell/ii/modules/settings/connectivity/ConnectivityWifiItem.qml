@@ -59,6 +59,8 @@ Rectangle {
         active: false
         sourceComponent: WifiShareDialog {
             ssid: root.wifiNetwork?.ssid ?? ""
+            // A connection in use proves its password, so that one is left to the dialog.
+            signsIn: root.isEnterprise && !root.isActive
             onClosed: shareLoader.active = false
         }
         onLoaded: item.open()
