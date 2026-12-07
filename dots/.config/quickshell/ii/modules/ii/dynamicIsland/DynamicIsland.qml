@@ -360,7 +360,11 @@ Scope {
                             corner: window.bottom ? RoundCorner.CornerEnum.BottomLeft : RoundCorner.CornerEnum.TopLeft
                         }
                     }
-                    Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    Behavior on width {
+                        // The update beside the clock slides open on its own; the pill keeps to it rather than chasing it.
+                        enabled: window.expanded || !autoUpdateStatus.sliding
+                        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+                    }
                     Behavior on height { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
 
                     DropArea {
@@ -402,14 +406,47 @@ Scope {
                             contentColor: Appearance.barStripContent.colOnLayer1
                             interactive: false
                         }
-                        // Stays until the release is installed. Hovering opens the Island, which says what it is.
+                        // Stays until the release is installed, giving way to an automatic update while one shows.
+                        // Hovering opens the Island, which says what it is.
                         // Raised to the time's cap height, like the bar icon's badge, so it never reads as the date's separator.
                         UpdateDot {
-                            visible: ReleaseUpdates.showIndicator
+                            visible: ReleaseUpdates.showIndicator && AutoUpdate.indicator === ""
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.verticalCenterOffset: -Appearance.font.basePixelSize.large * 0.35 * Appearance.sizes.barScale
                             size: 6 * Appearance.sizes.barScale
                             tones: Appearance.barStripContent
+                        }
+                        // Running and pending keep their words so the time shows, and so does the boot menu warning.
+                        Revealer {
+                            id: autoUpdateStatus
+                            readonly property bool sliding: implicitWidth !== (reveal ? childrenRect.width : 0)
+                            readonly property color tone: AutoUpdate.urgent ? Appearance.barStripContent.colErrorMark : Appearance.barStripContent.colOnLayer1
+                            reveal: AutoUpdate.indicator !== ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: AutoUpdate.sentence
+
+                            Row {
+                                // A height of its own keeps it in the clock's row while it slides shut with nothing left in it.
+                                height: Appearance.sizes.baseBarHeight
+                                leftPadding: 3 * Appearance.sizes.barScale
+                                spacing: 5 * Appearance.sizes.barScale
+
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: AutoUpdate.icon
+                                    iconSize: Appearance.font.basePixelSize.large * Appearance.sizes.barScale
+                                    color: autoUpdateStatus.tone
+                                }
+                                StyledText {
+                                    visible: ["running", "pending", "norestart"].includes(AutoUpdate.indicator)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: AutoUpdate.label
+                                    color: autoUpdateStatus.tone
+                                    font.pixelSize: Appearance.font.basePixelSize.small * Appearance.sizes.barScale
+                                    font.features: ({ "tnum": 1 })
+                                }
+                            }
                         }
                     }
                     Item {
