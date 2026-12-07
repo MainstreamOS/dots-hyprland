@@ -57,6 +57,14 @@ Singleton {
     readonly property bool enabled: Appearance.sizes.barIsIsland
     property string selected: "system"
     property bool alertOpen: false
+    // The automatic update state whose title banner was tapped, on every screen; the next state shows its own.
+    property string updateBannerTapped: ""
+    Connections {
+        target: AutoUpdate
+        function onIndicatorChanged() {
+            if (AutoUpdate.indicator !== root.updateBannerTapped) root.updateBannerTapped = "";
+        }
+    }
     Connections {
         target: IslandPhonePrivacy
         function onSuppressedChanged() {

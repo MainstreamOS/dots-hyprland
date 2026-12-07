@@ -497,8 +497,13 @@ Scope {
                                     color: Appearance.surfaces.raised
 
                                     // A waiting release holds the title until it is clicked, so hovering
-                                    // leaves it in place; scrolling still flashes the workspaces.
-                                    readonly property bool updateBanner: ReleaseUpdates.islandBanner
+                                    // leaves it in place; scrolling still flashes the workspaces. An automatic update
+                                    // comes first; one that lasts holds it only until tapped, then waits on the small button.
+                                    readonly property bool autoBanner: ["running", "pending"].includes(AutoUpdate.indicator)
+                                        || (["restart", "failed", "norestart"].includes(AutoUpdate.indicator)
+                                            && IslandState.updateBannerTapped !== AutoUpdate.indicator)
+                                    readonly property bool autoButton: !autoBanner && AutoUpdate.indicator !== "" && AutoUpdate.indicator !== "done"
+                                    readonly property bool updateBanner: autoBanner || ReleaseUpdates.islandBanner
                                     readonly property bool isHovered: navHover.hovered || workspacesWidget.containsMouse
                                     readonly property bool showWorkspaces: (isHovered && !updateBanner) || workspaceHoldTimer.running
 
@@ -516,6 +521,16 @@ Scope {
                                     function openUpdates(): void {
                                         navigator.dismissIsland();
                                         ReleaseUpdates.openUpdatesPage();
+                                    }
+
+                                    function openAutoUpdate(): void {
+                                        if (navigator.autoBanner)
+                                            IslandState.updateBannerTapped = AutoUpdate.indicator;
+                                        navigator.dismissIsland();
+                                        if (AutoUpdate.indicator === "restart")
+                                            AutoUpdate.openPower();
+                                        else
+                                            AutoUpdate.openPage();
                                     }
 
                                     Timer {
@@ -570,29 +585,50 @@ Scope {
                                             color: Appearance.surfaces.row
 
                                             RowLayout {
+                                                id: titleRow
+                                                // A long title ends in an ellipsis instead of running under the buttons beside it.
+                                                readonly property real room: parent.width - 16 * Appearance.sizes.islandScale
                                                 anchors.centerIn: parent
+                                                width: Math.min(implicitWidth, room)
                                                 spacing: 6 * Appearance.sizes.islandScale
                                                 opacity: navigator.showWorkspaces ? 0 : 1
                                                 Behavior on opacity { NumberAnimation { duration: 150 } }
 
                                                 MaterialSymbol {
-                                                    visible: !navigator.updateBanner
-                                                    text: IslandPanels.entry(window.displayedPanel)?.icon ?? "tune"
+                                                    visible: !navigator.updateBanner || navigator.autoBanner
+                                                    text: navigator.autoBanner ? AutoUpdate.icon : (IslandPanels.entry(window.displayedPanel)?.icon ?? "tune")
                                                     iconSize: 14 * Appearance.sizes.islandScale
-                                                    color: Appearance.islandContent.colPrimary
+                                                    color: navigator.autoBanner && AutoUpdate.urgent ? Appearance.islandContent.colErrorMark : Appearance.islandContent.colPrimary
                                                 }
 
                                                 UpdateDot {
-                                                    visible: navigator.updateBanner
+                                                    visible: navigator.updateBanner && !navigator.autoBanner
                                                     size: 8 * Appearance.sizes.islandScale
                                                     tones: Appearance.islandContent
                                                 }
 
+                                                // Whole pixels: the layout hands out no fractions, and one short would cut the last letter.
                                                 StyledText {
-                                                    text: navigator.updateBanner ? Translation.tr("Update available") : (IslandPanels.entry(window.displayedPanel)?.name ?? "")
+                                                    Layout.preferredWidth: Math.ceil(implicitWidth)
+                                                    Layout.maximumWidth: titleRow.room - 20 * Appearance.sizes.islandScale
+                                                    text: navigator.autoBanner ? AutoUpdate.sentence
+                                                        : navigator.updateBanner ? Translation.tr("Update available") : (IslandPanels.entry(window.displayedPanel)?.name ?? "")
+                                                    elide: Text.ElideRight
                                                     color: Appearance.islandContent.colOnLayer0
                                                     font.pixelSize: 12 * Appearance.sizes.islandScale
                                                     font.weight: Font.DemiBold
+                                                }
+
+                                                // What the update is busy with; the first to give way when the title runs long.
+                                                StyledText {
+                                                    visible: navigator.autoBanner && AutoUpdate.indicator === "running" && AutoUpdate.step !== ""
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredWidth: Math.ceil(implicitWidth)
+                                                    Layout.maximumWidth: Math.ceil(implicitWidth)
+                                                    text: AutoUpdate.step
+                                                    elide: Text.ElideRight
+                                                    color: Appearance.islandContent.colSubtext
+                                                    font.pixelSize: 12 * Appearance.sizes.islandScale
                                                 }
                                             }
 
@@ -626,7 +662,7 @@ Scope {
                                             }
                                             TapHandler {
                                                 enabled: navigator.updateBanner && !navigator.showWorkspaces
-                                                onTapped: navigator.openUpdates()
+                                                onTapped: navigator.autoBanner ? navigator.openAutoUpdate() : navigator.openUpdates()
                                             }
                                             WheelHandler {
                                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -649,8 +685,9 @@ Scope {
                                         }
 
                                         // Once the banner has been opened, the way back to the Update page until the release is installed.
+                                        // An automatic update takes it over while it waits or still needs something.
                                         RippleButton {
-                                            visible: ReleaseUpdates.showIndicator && !navigator.updateBanner
+                                            visible: navigator.autoButton || (ReleaseUpdates.showIndicator && !navigator.updateBanner)
                                             Layout.preferredWidth: 28 * Appearance.sizes.islandScale
                                             Layout.preferredHeight: 28 * Appearance.sizes.islandScale
                                             topPadding: 0
@@ -658,13 +695,21 @@ Scope {
                                             buttonRadius: 8 * Appearance.sizes.islandScale
                                             colBackground: "transparent"
                                             colBackgroundHover: Appearance.surfaces.row
-                                            Accessible.name: ReleaseUpdates.availableLine(ReleaseUpdates.latest?.version ?? "")
-                                            onClicked: navigator.openUpdates()
+                                            Accessible.name: navigator.autoButton ? AutoUpdate.sentence : ReleaseUpdates.availableLine(ReleaseUpdates.latest?.version ?? "")
+                                            onClicked: navigator.autoButton ? navigator.openAutoUpdate() : navigator.openUpdates()
                                             contentItem: Item {
                                                 UpdateDot {
+                                                    visible: !navigator.autoButton
                                                     anchors.centerIn: parent
                                                     size: 8 * Appearance.sizes.islandScale
                                                     tones: Appearance.islandContent
+                                                }
+                                                MaterialSymbol {
+                                                    visible: navigator.autoButton
+                                                    anchors.centerIn: parent
+                                                    text: AutoUpdate.icon
+                                                    iconSize: 18 * Appearance.sizes.islandScale
+                                                    color: AutoUpdate.urgent ? Appearance.islandContent.colErrorMark : Appearance.islandContent.colOnLayer1
                                                 }
                                             }
                                         }
