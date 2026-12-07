@@ -162,12 +162,14 @@ Popup {
             horizontalAlignment: Text.AlignHCenter
         }
 
+        // White only behind the code, so the messages stay in the theme's colors on the dialog itself.
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
+            visible: root.error.length === 0
             implicitWidth: 260
             implicitHeight: 260
             radius: Appearance.rounding.normal
-            color: "white"
+            color: root.ready ? "white" : "transparent"
 
             Image {
                 anchors.fill: parent
@@ -186,9 +188,20 @@ Popup {
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: Appearance.font.pixelSize.small
-                color: root.error.length > 0 ? Appearance.m3colors.m3error : Appearance.m3colors.m3outline
-                text: root.error.length > 0 ? root.error : Translation.tr("Preparing...")
+                color: Appearance.colors.colSubtext
+                text: Translation.tr("Preparing...")
             }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.maximumWidth: 300
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            visible: root.error.length > 0
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.m3colors.m3error
+            text: root.error
         }
 
         StyledText {
