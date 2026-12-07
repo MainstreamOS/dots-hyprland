@@ -24,6 +24,8 @@ Singleton {
     property string installedVersion: ""
     property var pending: []
     property bool checking: false
+    // A check has finished since this shell started, so "nothing pending" is an answer.
+    property bool checked: false
 
     readonly property bool updateAvailable: root.pending.length > 0
     readonly property var latest: root.pending.length > 0 ? root.pending[0] : null
@@ -165,6 +167,7 @@ Singleton {
 
         const releases = found.map(f => f.entry);
         root.pending = releases;
+        root.checked = true;
         if (root._announceEnabled && root.updateAvailable && root.wantNotification) root.maybeNotify();
     }
 

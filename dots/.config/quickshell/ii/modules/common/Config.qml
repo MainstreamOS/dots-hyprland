@@ -1459,6 +1459,14 @@ Singleton {
                     property bool edge: false
                 }
 
+                // When automatic updates run. Whether they are on is kept by the system, not here.
+                property JsonObject automatic: JsonObject {
+                    property string frequency: "twice" // twice | once
+                    // 0 is Sunday. Twice a week adds the day three days later.
+                    property int day: 1
+                    property string time: "03:00"
+                }
+
                 property JsonObject release: JsonObject {
                     // Set from the bar widget's right-click menu; the bar layout decides if it shows.
                     property string notify: "both" // both | tray | notification

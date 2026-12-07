@@ -56,6 +56,13 @@ Singleton {
     property string storageReminderStatePath: FileUtils.trimFileProtocol(`${Directories.state}/user/storage-reminder.json`)
     // Where the detached update writes its log, exit code and pid; read by the Update page and by Settings on close.
     property string updateStateDir: Quickshell.env("HOME") + "/.local/state/mainstream"
+    // Automatic updates: the shell's own record, what the last automatic run left for it, and its open notice.
+    property string autoUpdateStatePath: `${Directories.updateStateDir}/auto-update.json`
+    property string autoUpdateResultPath: `${Directories.updateStateDir}/auto-update.result`
+    property string autoUpdateNoticePath: `${Directories.updateStateDir}/auto-update.notice`
+    // Installed by mainstream-system: what starts an automatic update, and where each account that turned them on is marked.
+    property string autoUpdateEntry: "/usr/lib/mainstream/auto-update"
+    property string autoUpdateMarkerDir: "/var/lib/mainstream/auto-update"
     property string generatedMaterialThemePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/colors.json`)
     property string generatedWallpaperCategoryPath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/wallpaper/category.txt`)
     property string cliphistDecode: FileUtils.trimFileProtocol(`/tmp/quickshell/media/cliphist`)

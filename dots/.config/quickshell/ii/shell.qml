@@ -64,6 +64,9 @@ ShellRoot {
         // _announceEnabled comment in ReleaseUpdates. Settings reads the same
         // singleton for its version display without ever setting this.
         ReleaseUpdates._announceEnabled = true
+        AutoUpdate.load()
+        // Only the main shell schedules, starts and announces automatic updates, see main in AutoUpdate.
+        AutoUpdate.main = true
         StorageReminder.load()
         StorageReminder._remindEnabled = true
         // The phone stays connected for the whole session, not only while its tab is open.
