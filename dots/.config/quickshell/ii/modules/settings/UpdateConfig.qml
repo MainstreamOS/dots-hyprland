@@ -69,6 +69,9 @@ ContentPage {
     // a wrong password from a later failure in any language.
     readonly property string startMarker: "@@MAINSTREAM-UPDATE-HELPER-START"
     property bool helperStarted: false
+    // The automatic update's entry prints this first; no password was typed for that run.
+    readonly property string autoStartMarker: "@@MAINSTREAM-AUTO-UPDATE-START"
+    property bool automaticRun: false
     // Whether the installed helper prints that line. An older one also exits 1
     // on a failed package step, so then only sudo's own words prove a wrong password.
     property bool helperMarksStart: false
@@ -166,6 +169,7 @@ ContentPage {
     function resetRunState() {
         outputBox.clear();
         helperStarted = false;
+        automaticRun = false;
         rebootVerdict = false;
         rebootPredicted = false;
         bootBroken = false;
@@ -174,6 +178,7 @@ ContentPage {
         recordPredatesBoot = false;
         userStopped = false;
         replaying = false;
+        startRefused = false;
     }
 
     function clearOutput() {
@@ -197,6 +202,28 @@ ContentPage {
         helperProc.stdinEnabled = true;
         helperProc.running = true;
         isRunning = true;
+    }
+
+    // Set when the launcher found an update already running. Shown above that run's
+    // record once the page turns to it.
+    property bool startRefused: false
+
+    // Turns an idle page into the viewer of a run started elsewhere: an automatic
+    // update, or another Settings window.
+    function watchRun() {
+        const note = root.startRefused ? root.outputText + "\n\n" : "";
+        resetRunState();
+        root.outputText = note;
+        // A password typed for a run that now has no use for it does not sit in a
+        // box that cannot be edited until this run ends.
+        passwordBox.field.text = "";
+        helperMarkCheck.running = true;
+        // Start has just become Stop under the pointer, as it does for a run started here.
+        startedAt = Date.now();
+        isRunning = true;
+        // From the first line, even if a failed Stop left the old record being followed.
+        tailProc.running = false;
+        tailProc.running = true;
     }
 
     // The notice already asks for the password, so an empty field only takes
@@ -260,6 +287,13 @@ ContentPage {
                 root.outputText += "\n" + root.bootBrokenText();
             if (root.rebootRequired)
                 root.outputText += "\n" + Translation.tr("Parts of the running desktop were already replaced. Reboot, then run the update again to finish it; until then some controls may not work.");
+            return;
+        }
+        // Refused by the automatic update's entry before the helper began.
+        if (root.automaticRun && !root.helperStarted) {
+            root.outputText += "\n\n" + (exitCode === 3 ? Translation.tr("Another update was already running, so this one did not start.")
+                : exitCode === 77 ? Translation.tr("Mainstream lost permission to update on its own. Turn automatic updates back on in Settings > Update.")
+                : Translation.tr("Update finished with exit code %1.").arg(exitCode));
             return;
         }
         // sudo refuses a standard account even with the right password, so it
@@ -374,6 +408,10 @@ ContentPage {
             root.readRebootAnswer(line.substring(verdict + root.rebootMarker.length), "verdict");
             return;
         }
+        if (line.indexOf(root.autoStartMarker) !== -1) {
+            root.automaticRun = true;
+            return;
+        }
         if (line.indexOf(root.startMarker) !== -1) {
             root.helperStarted = true;
             return;
@@ -416,12 +454,61 @@ ContentPage {
         }
         onExited: (exitCode, exitStatus) => {
             root.pendingPassword = "";
+            if (exitCode === 3) {
+                // Refused before anything was touched: an update this page had not
+                // seen yet is running. The watch below turns the page to it.
+                root.isRunning = false;
+                root.outputText = Translation.tr("Another update was already running, so this one did not start.");
+                root.startRefused = true;
+                runWatch.restart();
+                return;
+            }
             if (exitCode !== 0) {
                 root.isRunning = false;
                 root.outputText = Translation.tr("The update could not be started (launcher exit code %1).").arg(exitCode);
                 return;
             }
             tailProc.running = true;
+        }
+    }
+
+    // A run started elsewhere shows up as its pid file. The folder has to exist to be
+    // watched, and on a system that has never updated it does not yet.
+    property bool stateDirReady: false
+    Process {
+        running: true
+        command: ["mkdir", "-p", root.stateDir]
+        onExited: root.stateDirReady = true
+    }
+    FileView {
+        path: root.stateDirReady ? root.pidPath : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: runWatch.restart()
+    }
+    Timer {
+        id: runWatch
+        interval: 200
+        onTriggered: {
+            // This page's own run, starting or being watched, writes that file too.
+            if (root.isRunning)
+                return;
+            // The look at the record on open finds a live run itself; asked again after it.
+            if (!root.markChecked || probeProc.running || recordProc.running || helperProc.running || runCheck.running) {
+                restart();
+                return;
+            }
+            runCheck.running = true;
+        }
+    }
+    // As Settings decides whether to open on this page: live, and no exit code yet.
+    Process {
+        id: runCheck
+        command: ["bash", "-c", 'bash "$0" "$1" >/dev/null 2>&1 && [ ! -f "$2" ]',
+            root.liveCheck, root.pidPath, root.exitPath]
+        onExited: (code) => {
+            if (code === 0 && !root.isRunning && !helperProc.running)
+                root.watchRun();
         }
     }
 
@@ -530,6 +617,7 @@ ContentPage {
                 if (answer === "running") {
                     root.outputText = "";
                     root.helperStarted = false;
+                    root.automaticRun = false;
                     root.isRunning = true;
                     tailProc.running = true;
                     return;
@@ -562,6 +650,7 @@ ContentPage {
                 // userStopped is not on disk, so it is read back from the exit code.
                 root.userStopped = (root.pendingExitCode === 143 || root.pendingExitCode === 130);
                 root.helperStarted = false;
+                root.automaticRun = false;
                 const lines = this.text.split("\n");
                 let sawSentinel = false;
                 for (let i = 0; i < lines.length; i++) {
@@ -579,10 +668,16 @@ ContentPage {
         }
     }
 
-    // Also removes the record, so it does not return the next time the page opens.
+    // Also removes the record, so it does not return the next time the page opens. Never
+    // a live run's: one started elsewhere may not have reached this page yet.
     Process {
         id: clearProc
-        command: ["rm", "-f", root.logPath, root.exitPath, root.pidPath, root.seenPath, root.rebootMarkPath]
+        command: ["bash", "-c", 'bash "$0" "$3" >/dev/null 2>&1 && exit 3; rm -f -- "$@"',
+            root.liveCheck, root.logPath, root.exitPath, root.pidPath, root.seenPath, root.rebootMarkPath]
+        onExited: (code) => {
+            if (code === 3)
+                runWatch.restart();
+        }
     }
 
     Process {
@@ -619,7 +714,7 @@ ContentPage {
         command: ["cat", root.logPath]
         stdout: StdioCollector {
             onStreamFinished: {
-                const whole = root.plainText(this.text).split("\n").filter(l => l.indexOf("@@MAINSTREAM-UPDATE") !== 0).join("\n");
+                const whole = root.plainText(this.text).split("\n").filter(l => l.indexOf("@@MAINSTREAM-") !== 0).join("\n");
                 Quickshell.clipboardText = whole.trim().length > 0 ? whole : root.outputText;
             }
         }
