@@ -45,6 +45,7 @@ SEARCH_TERMS = {
     ("DisplayConfig", "App font size"): ["application text size"],
     ("DisplayConfig", "UI text size"): ["desktop font size"],
     ("StorageConfig", "EFI Boot Partition"): ["boot partition", "kernel updates", "snapshots"],
+    ("UpdateConfig", "Update automatically"): ["auto update", "automatic", "schedule", "unattended"],
     ("WifiConfig", "Available Networks"): ["eduroam", "enterprise", "802.1X", "WPA2 Enterprise", "WPA3 Enterprise"],
     ("WifiConfig", "This network asks for a user name"): ["enterprise", "802.1X", "WPA2 Enterprise", "WPA3 Enterprise"],
     ("DefaultAppsSection", "Web Browser"): ["default browser"],

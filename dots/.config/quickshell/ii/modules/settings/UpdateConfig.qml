@@ -1248,4 +1248,325 @@ ContentPage {
         }
     }
 
+    // Whether automatic updates are on is the system's to say (the marker the switch writes
+    // through pkexec), so the switch shows AutoUpdate.enabled rather than a config key.
+    ContentSection {
+        id: autoUpdateSection
+        objectName: "automaticUpdatesSection"
+        icon: "event_repeat"
+        title: Translation.tr("Automatic updates")
+
+        // Shown under the switch until it is used again.
+        property string problem: ""
+        readonly property bool switching: autoUpdateSetup.running || autoUpdateQuickOff.running
+        readonly property bool hasChoice: AutoUpdate.indicator === "pending" || AutoUpdate.indicator === "waiting"
+
+        // Indexed by the first day of each pair, 0 being Sunday.
+        readonly property var dayPairs: [
+            Translation.tr("Sunday and Wednesday"),
+            Translation.tr("Monday and Thursday"),
+            Translation.tr("Tuesday and Friday"),
+            Translation.tr("Wednesday and Saturday"),
+            Translation.tr("Thursday and Sunday"),
+            Translation.tr("Friday and Monday"),
+            Translation.tr("Saturday and Tuesday")
+        ]
+        readonly property var dayChoices: {
+            const locale = Qt.locale();
+            const twice = Config.options.updates.automatic.frequency !== "once";
+            let choices = [];
+            for (let i = 0; i < 7; i++) {
+                const day = (locale.firstDayOfWeek + i) % 7;
+                choices.push({
+                    displayName: twice ? autoUpdateSection.dayPairs[day] : locale.standaloneDayName(day, Locale.LongFormat),
+                    value: day
+                });
+            }
+            return choices;
+        }
+
+        // A week out falls on today's weekday, which would read as today; the date says which.
+        function whenText(time) {
+            return time - AutoUpdate.clockNow > 6 * 24 * 3600 * 1000 ? AutoUpdate.dateText(time) : AutoUpdate.dayText(time);
+        }
+
+        function turn(on) {
+            autoUpdateSection.problem = "";
+            if (on)
+                autoUpdateSection.setup("on");
+            else
+                autoUpdateQuickOff.running = true;
+        }
+
+        // Written out rather than taken from Directories: the polkit action and the sudo rule
+        // name these exact paths.
+        function setup(mode) {
+            autoUpdateSetup.mode = mode;
+            autoUpdateSetup.command = ["pkexec", "/usr/lib/mainstream/auto-update-setup", mode];
+            autoUpdateSetup.running = true;
+        }
+
+        function failure(code, on) {
+            if (on && code === 3)
+                return Translation.tr("Only administrators can turn on automatic updates.");
+            return HelperUtils.pkexecRefusal(code) || (on ? Translation.tr("Couldn't turn on automatic updates. Nothing was changed.")
+                : Translation.tr("Couldn't turn off automatic updates. Try again."));
+        }
+
+        // What a change that went through set, held until the service reads it back,
+        // so the switch does not slide back for a moment.
+        property var expected: null
+        Connections {
+            target: AutoUpdate
+            function onEnabledChanged() {
+                if (AutoUpdate.enabled === autoUpdateSection.expected)
+                    autoUpdateSection.expected = null;
+            }
+        }
+        Timer {
+            id: expectedTimeout
+            interval: 5000
+            onTriggered: autoUpdateSection.expected = null
+        }
+
+        function settle(wanted) {
+            autoUpdateSection.expected = wanted;
+            if (wanted !== null)
+                expectedTimeout.restart();
+            autoUpdateSwitch.checked = Qt.binding(() => autoUpdateSection.expected !== null ? autoUpdateSection.expected : AutoUpdate.enabled);
+            AutoUpdate.refresh();
+        }
+
+        Process {
+            id: autoUpdateSetup
+            property string mode: ""
+            onExited: code => {
+                if (code !== 0)
+                    autoUpdateSection.problem = autoUpdateSection.failure(code, autoUpdateSetup.mode === "on");
+                autoUpdateSection.settle(code === 0 ? autoUpdateSetup.mode === "on" : null);
+            }
+        }
+
+        // Turning off needs no password while the grant is in place; without it, polkit asks.
+        Process {
+            id: autoUpdateQuickOff
+            command: ["sudo", "-n", "/usr/lib/mainstream/auto-update", "--off"]
+            onExited: code => {
+                if (code === 0)
+                    autoUpdateSection.settle(false);
+                else
+                    autoUpdateSection.setup("off");
+            }
+        }
+
+        SubtleNoticeBox {
+            visible: AutoUpdate.probedOnce && !AutoUpdate.available
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            materialIcon: "update"
+            text: Translation.tr("Automatic updates arrive with the next update. Press Start update to get them.")
+        }
+
+        SubtleNoticeBox {
+            visible: AutoUpdate.available && !AutoUpdate.admin
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            materialIcon: "admin_panel_settings"
+            text: Translation.tr("Only administrators can turn on automatic updates.")
+        }
+
+        ConfigSwitch {
+            id: autoUpdateSwitch
+            buttonIcon: "update"
+            text: Translation.tr("Update automatically")
+            enabled: AutoUpdate.available && AutoUpdate.admin && !autoUpdateSection.switching
+            checked: autoUpdateSection.expected !== null ? autoUpdateSection.expected : AutoUpdate.enabled
+            // Settings reads the marker as it opens; the switch should not slide into place then.
+            animateChanges: AutoUpdate.probedOnce
+            onClicked: autoUpdateSection.turn(!(autoUpdateSection.expected !== null ? autoUpdateSection.expected : AutoUpdate.enabled))
+        }
+
+        StyledText {
+            visible: autoUpdateSection.problem !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            color: Appearance.m3colors.m3error
+            text: autoUpdateSection.problem
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            opacity: AutoUpdate.available && AutoUpdate.admin ? 1 : 0.5
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.")
+        }
+
+        ConfigRow {
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 4
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            OptionalMaterialSymbol {
+                icon: "repeat"
+                Layout.alignment: Qt.AlignVCenter
+            }
+            StyledText {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: 6
+                wrapMode: Text.WordWrap
+                text: Translation.tr("How often")
+                color: Appearance.colors.colOnSecondaryContainer
+            }
+            ConfigSelectionArray {
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignVCenter
+                currentValue: Config.options.updates.automatic.frequency
+                onSelected: newValue => Config.options.updates.automatic.frequency = newValue
+                options: [
+                    { displayName: Translation.tr("Twice a week"), value: "twice" },
+                    { displayName: Translation.tr("Once a week"), value: "once" }
+                ]
+            }
+        }
+
+        ConfigComboBox {
+            icon: "calendar_month"
+            text: Translation.tr("Update on")
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            model: autoUpdateSection.dayChoices
+            currentIndex: autoUpdateSection.dayChoices.findIndex(choice => choice.value === Config.options.updates.automatic.day)
+            onActivated: index => Config.options.updates.automatic.day = autoUpdateSection.dayChoices[index].value
+        }
+
+        ConfigRow {
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            OptionalMaterialSymbol {
+                icon: "schedule"
+                Layout.alignment: Qt.AlignVCenter
+            }
+            StyledText {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: 6
+                wrapMode: Text.WordWrap
+                text: Translation.tr("Time")
+                color: Appearance.colors.colOnSecondaryContainer
+            }
+            TimeField {
+                value: Config.options.updates.automatic.time
+                onEdited: next => Config.options.updates.automatic.time = next
+            }
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("If your PC is off or busy at that time, Mainstream will update the next time it's free. Mainstream never restarts your PC on its own.")
+        }
+
+        ConfigRow {
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            spacing: 10
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            OptionalMaterialSymbol {
+                icon: AutoUpdate.icon || "event_upcoming"
+                Layout.alignment: Qt.AlignVCenter
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
+                StyledText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: AutoUpdate.urgent ? Appearance.m3colors.m3error : Appearance.colors.colOnSecondaryContainer
+                    text: AutoUpdate.sentence !== "" ? AutoUpdate.sentence
+                        : Translation.tr("Next update: %1 at %2").arg(autoUpdateSection.whenText(AutoUpdate.nextSlot)).arg(AutoUpdate.timeText(AutoUpdate.nextSlot))
+                }
+                StyledText {
+                    visible: AutoUpdate.indicator === "running" && AutoUpdate.step !== ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                    text: AutoUpdate.step
+                }
+                StyledText {
+                    id: autoUpdateLast
+                    visible: AutoUpdate.sentence === "" && AutoUpdate.lastAt > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                    text: AutoUpdate.lastOutcome === "current"
+                        ? Translation.tr("Last checked: %1. No updates available.").arg(AutoUpdate.dateText(AutoUpdate.lastAt))
+                        : Translation.tr("Last automatic update: %1").arg(AutoUpdate.dateText(AutoUpdate.lastAt))
+                }
+                StyledText {
+                    visible: autoUpdateLast.visible && AutoUpdate.lastTitle !== ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                    text: AutoUpdate.lastTitle
+                }
+            }
+        }
+
+        // Below the status rather than beside it, so three choices fit a narrow window.
+        RowLayout {
+            visible: autoUpdateSection.hasChoice
+            enabled: AutoUpdate.active
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 4
+            Item {
+                Layout.fillWidth: true
+            }
+            RippleButtonWithIcon {
+                materialIcon: "play_arrow"
+                mainText: Translation.tr("Update now")
+                Accessible.name: mainText
+                onClicked: AutoUpdate.updateNow()
+            }
+            RippleButtonWithIcon {
+                materialIcon: "schedule"
+                mainText: Translation.tr("Update in 3 hours")
+                Accessible.name: mainText
+                onClicked: AutoUpdate.postpone()
+            }
+            RippleButtonWithIcon {
+                materialIcon: "skip_next"
+                mainText: Translation.tr("Skip this one")
+                Accessible.name: mainText
+                onClicked: AutoUpdate.skip()
+            }
+        }
+    }
+
 }
