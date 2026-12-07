@@ -13,8 +13,9 @@
 #     why), 5 no sign-in saved for credentials alone, 143 canceled. The password
 #     that signs in is saved, unless the profile asks for it each time, and the
 #     other method's secret is dropped. A saved sign-in that fails is put back as
-#     it was, with no password saved; a home (WPA2) profile it turned into a
-#     sign-in one isn't.
+#     it was, with no password saved. A home (WPA2 or WPA3 Personal) profile for
+#     the same network is left as it is: the sign-in gets a profile of its own,
+#     and the home one is deleted only once that signs in.
 set -u
 
 action=${1:-}
@@ -47,6 +48,7 @@ hidden=$3 mode=$4 eap=$5 phase2=$6 identity=$7 anon=$8 domain=$9 ca=${10} ca_fil
 exec 3<&0 0</dev/null
 
 uuid=$(find_profile)
+home=""
 created=0
 modified=0
 pid=""
@@ -67,6 +69,13 @@ if [ "$mode" = credentials ]; then
     [ -n "$saved_eap" ] || exit 5
     eap=${saved_eap%%,*}
 fi
+# A home profile isn't changed: the sign-in is set up on a new one beside it.
+if [ -n "$uuid" ] && [ "$mode" = full ]; then
+    case $(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+        wpa-eap*) ;;
+        *) home=$uuid uuid="" ;;
+    esac
+fi
 
 settings=(802-1x.identity "$identity")
 if [ "$mode" = full ]; then
@@ -84,8 +93,6 @@ if [ "$mode" = full ]; then
         file) settings+=(802-1x.system-ca-certs no 802-1x.ca-cert "$ca_file") ;;
         *) settings+=(802-1x.system-ca-certs no 802-1x.ca-cert "") ;;
     esac
-    # A home-style profile saved for this name turns into a sign-in one.
-    [ -n "$uuid" ] && settings+=(wifi-sec.psk "")
 fi
 [ -n "$uuid" ] && [ "$hidden" = yes ] && settings+=(802-11-wireless.hidden yes)
 # With no saved password NetworkManager asks nmcli for the new one and saves
@@ -113,7 +120,7 @@ if [ -n "$uuid" ]; then
         wpa-eap*)
             for ((i = 0; i < ${#settings[@]}; i += 2)); do
                 key=${settings[i]}
-                case $key in wifi-sec.psk | connection.auth-retries) continue ;; esac
+                [ "$key" = connection.auth-retries ] && continue
                 # nmcli reads settings by their full names only.
                 value=$(nmcli -e no -g "${key/#wifi-sec./802-11-wireless-security.}" connection show uuid "$uuid" 2>/dev/null) || continue
                 case $key in
@@ -196,6 +203,9 @@ if [ "$code" -eq 0 ]; then
         forget_secret "$other" && nmcli connection modify uuid "$uuid" "$other-flags" "${other_flags:-0}" >/dev/null 2>&1
     fi
     [ "$mode" = full ] && remove_old_copies
+    # Last: a cancel up to here deletes the new profile and keeps the home one.
+    created=0
+    [ -n "$home" ] && nmcli connection delete uuid "$home" >/dev/null 2>&1
     exit 0
 fi
 
