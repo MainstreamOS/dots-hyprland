@@ -20,13 +20,26 @@
 #                short by a shutdown included
 #   update.pid   the session leader and its start tick while it runs, for
 #                the Stop button and the page's liveness check
+#
+# Exits 3, with the state dir left exactly as it was, when a run is already
+# under way there.
 set -u
 
 dir="$1"; shift
 [[ $# -gt 0 ]] || { echo "run-detached: no command given" >&2; exit 2; }
-sound="$(dirname "$(readlink -f "$0")")/finished-sound.sh"
+here="$(dirname "$(readlink -f "$0")")"
+sound="$here/finished-sound.sh"
 mkdir -p "$dir" || exit 2
 log="$dir/update.log"; exitf="$dir/update.exit"; pidf="$dir/update.pid"
+
+# One run per state dir, or a second launch would wipe the live run's record and pid.
+# The detached shell below keeps the lock; where it cannot be had, the pid file answers.
+if { exec 9>>"$dir/update.launch.lock"; } 2>/dev/null; then
+    flock -n 9
+    [[ $? -eq 1 ]] && exit 3
+fi
+bash "$here/update-live.sh" "$pidf" >/dev/null 2>&1 && exit 3
+
 rm -f "$exitf" "$pidf" "$dir/update.seen"
 : > "$log" || exit 2
 
@@ -50,14 +63,18 @@ printf '%s\n' "$pw" | setsid -f bash -c '
     if (( interrupted )); then
         rc=143
     else
-        "$@" >> "$log" 2>&1
+        # Not given the launch lock, which something the update leaves running
+        # would otherwise keep, shutting out every later run.
+        "$@" >> "$log" 2>&1 9>&-
         rc=$?
     fi
     printf "\n@@MAINSTREAM-UPDATE-EXIT %s\n" "$rc" >> "$log"
     # Renamed into place, so a write cut short never leaves an empty exit code.
     echo "$rc" > "$exitf.tmp" && mv -f "$exitf.tmp" "$exitf"
     rm -f "$pidf"
-    # Once the result is on disk, so the page never waits on the sound.
+    # Once the result is on disk, so neither the page nor the next run waits
+    # on the sound.
+    exec 9>&-
     (( interrupted )) || { [[ -x "$sound" ]] && "$sound" "$rc"; }
 ' bash "$log" "$exitf" "$pidf" "$sound" "$@"
 unset pw
