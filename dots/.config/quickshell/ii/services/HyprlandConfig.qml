@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 
 import qs.modules.common
 import qs.modules.common.functions
@@ -72,12 +73,38 @@ Singleton {
         ])
     }
 
+    // Whether Game mode is on. Read from the overrides file rather than from the
+    // live option, which Settings > Decorations can also turn off.
+    readonly property bool gameMode: overrides.gameMode
+    // After every read of the file, whether or not the answer changed.
+    signal gameModeRead()
+
+    FileView {
+        id: overrides
+        property bool gameMode: false
+        path: root.shellOverridesPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            overrides.gameMode = /^hl\.config\(\{animations=\{enabled=0\}\}\)\s*$/m.test(text());
+            root.gameModeRead();
+        }
+        onLoadFailed: {
+            overrides.gameMode = false;
+            root.gameModeRead();
+        }
+    }
+
     Connections {
         target: Hyprland
 
         function onRawEvent(event) {
             if (event.name == "configreloaded") {
                 root.reloaded()
+                // Every overrides edit ends in a reload, which also covers a write the
+                // file watch missed.
+                overrides.reload()
             }
         }
     }

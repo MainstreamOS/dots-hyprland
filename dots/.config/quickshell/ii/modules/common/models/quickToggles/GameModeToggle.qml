@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import Quickshell.Services.UPower
 import qs.modules.common
 import qs.services
@@ -26,9 +25,7 @@ QuickToggleModel {
     // it freezes fullscreen games, and a value left in the file would win.
     readonly property list<string> resetKeys: Object.keys(hyprlandSettings).concat(["general:allow_tearing"])
 
-    // Read from that file rather than from the live option, which Settings >
-    // Decorations can also turn off.
-    property bool applied: false
+    readonly property bool applied: HyprlandConfig.gameMode
     property bool pending: false
     property bool pendingValue: false
     toggled: pending ? pendingValue : applied
@@ -62,32 +59,13 @@ QuickToggleModel {
             PowerProfiles.profile = previous;
     }
 
-    FileView {
-        id: overrides
-        path: HyprlandConfig.shellOverridesPath
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        // An earlier write or an unrelated reload can land first; the switch
-        // keeps showing the click until the file agrees or the timeout passes.
-        onLoaded: {
-            root.applied = /^hl\.config\(\{animations=\{enabled=0\}\}\)\s*$/m.test(text());
-            if (root.applied === root.pendingValue)
-                root.pending = false;
-        }
-        onLoadFailed: {
-            root.applied = false;
-            if (!root.pendingValue)
-                root.pending = false;
-        }
-    }
-
-    // Every overrides edit ends in a reload, which also covers a write the
-    // file watch missed.
+    // An earlier write or an unrelated reload can land first; the switch keeps
+    // showing the click until the file agrees or the timeout passes.
     Connections {
         target: HyprlandConfig
-        function onReloaded() {
-            overrides.reload();
+        function onGameModeRead() {
+            if (root.applied === root.pendingValue)
+                root.pending = false;
         }
     }
 
