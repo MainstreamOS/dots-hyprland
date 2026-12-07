@@ -20,9 +20,14 @@
 #                short by a shutdown included
 #   update.pid   the session leader and its start tick while it runs, for
 #                the Stop button and the page's liveness check
+#   update.success  when a run last ended well (0 or 100), in epoch seconds
 #
 # Exits 3, with the state dir left exactly as it was, when a run is already
 # under way there.
+#
+# With MAINSTREAM_UPDATE_RESULT set to a path, auto-update-result.sh also
+# writes what the run did there once it ends; an automatic update's launcher
+# sets it, the Update page never does.
 set -u
 
 dir="$1"; shift
@@ -41,6 +46,8 @@ fi
 bash "$here/update-live.sh" "$pidf" >/dev/null 2>&1 && exit 3
 
 rm -f "$exitf" "$pidf" "$dir/update.seen"
+# A result nobody collected would be taken for this run's.
+[[ -n "${MAINSTREAM_UPDATE_RESULT:-}" ]] && rm -f "$MAINSTREAM_UPDATE_RESULT"
 : > "$log" || exit 2
 
 # Waiting for the whole line is what keeps this from racing the page: the
@@ -52,11 +59,13 @@ IFS= read -r pw || { echo "run-detached: no password on stdin" >&2; exit 2; }
 # waiting shell. The Stop button signals the child of the recorded pid.
 printf '%s\n' "$pw" | setsid -f bash -c '
     log="$1"; exitf="$2"; pidf="$3"; sound="$4"; shift 4
+    dir="${log%/*}"
     # A shutdown or restart signals this shell along with the helper. Caught, it
     # waits for the helper to stop and still records how the run ended; ignored,
     # the helper would inherit the ignore and never hear the signal.
     interrupted=0
     trap "interrupted=1" INT TERM HUP
+    printf -v started "%(%s)T" -1
     # The tick this session started at goes in beside the pid, so the page can
     # tell the run from whatever later inherits its number.
     echo "$$ $(sed "s/^[^)]*) //" /proc/$$/stat | awk "{print \$20}")" > "$pidf"
@@ -71,6 +80,13 @@ printf '%s\n' "$pw" | setsid -f bash -c '
     printf "\n@@MAINSTREAM-UPDATE-EXIT %s\n" "$rc" >> "$log"
     # Renamed into place, so a write cut short never leaves an empty exit code.
     echo "$rc" > "$exitf.tmp" && mv -f "$exitf.tmp" "$exitf"
+    # 100 counts as a success here as it does to the page and the sound.
+    if [[ "$rc" == 0 || "$rc" == 100 ]]; then
+        printf "%(%s)T\n" -1 > "$dir/update.success.tmp" && mv -f "$dir/update.success.tmp" "$dir/update.success"
+    fi
+    if [[ -n "${MAINSTREAM_UPDATE_RESULT:-}" ]]; then
+        bash "${sound%/*}/auto-update-result.sh" "$log" "$rc" "$started" </dev/null 9>&-
+    fi
     rm -f "$pidf"
     # Once the result is on disk, so neither the page nor the next run waits
     # on the sound.
