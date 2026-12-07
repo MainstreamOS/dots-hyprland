@@ -25,7 +25,19 @@ ContentPage {
         if (ReleaseUpdates.latest)
             Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "updates", "acknowledgeRelease"]);
     }
-    Component.onCompleted: root.markReleaseSeen()
+    // The same for an automatic update that did not finish: this page is where that is read.
+    function acknowledgeAutoUpdate() {
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "autoUpdate", "acknowledge"]);
+    }
+    Component.onCompleted: {
+        root.markReleaseSeen();
+        root.acknowledgeAutoUpdate();
+    }
+    // Shown again without being rebuilt, as when a notice's button brings this window forward.
+    Window.onActiveChanged: {
+        if (Window.active)
+            root.acknowledgeAutoUpdate();
+    }
     Connections {
         target: ReleaseUpdates
         function onLatestChanged() { root.markReleaseSeen(); }
