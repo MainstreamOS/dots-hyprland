@@ -14,8 +14,9 @@
 #     that signs in is saved, unless the profile asks for it each time, and the
 #     other method's secret is dropped. A saved sign-in that fails is put back as
 #     it was, with no password saved. A home (WPA2 or WPA3 Personal) profile for
-#     the same network is left as it is: the sign-in gets a profile of its own,
-#     and the home one is deleted only once that signs in.
+#     the same network is left as it is: the sign-in gets a profile of its own
+#     with the home one's network settings, and the home one is deleted only
+#     once that signs in.
 set -u
 
 action=${1:-}
@@ -162,6 +163,51 @@ remove_old_copies() {
     done
 }
 
+# What a sign-in beside a home profile keeps from it: addresses, DNS, routes,
+# metered, firewall zone, proxy, MAC address and band. Never its security.
+copy_fields=ipv4,ipv6,proxy,connection.metered,connection.autoconnect-priority,connection.zone
+copy_fields+=,802-11-wireless.cloned-mac-address,802-11-wireless.mac-address-randomization
+copy_fields+=,802-11-wireless.band,802-11-wireless.channel,802-11-wireless.bssid
+
+# One "setting.property:value" line each, in nmcli's order; a value with line
+# breaks, such as a proxy script, goes on over the lines after it.
+read_settings() {
+    local -n keys_out=$2 values_out=$3
+    local line key=""
+    while IFS= read -r line; do
+        if [[ $line =~ ^(ipv4|ipv6|proxy|connection|802-11-wireless)\.[a-z0-9-]+: ]]; then
+            key=${line%%:*}
+            keys_out+=("$key")
+            values_out[$key]=${line#*:}
+        elif [ -n "$key" ]; then
+            values_out[$key]+=$'\n'$line
+        fi
+    done < <(nmcli -e no -t -f "$copy_fields" connection show uuid "$1" 2>/dev/null)
+}
+
+copy_home_settings() {
+    local -a home_keys=() new_keys=() changes=() methods=()
+    local -A home_values=() new_values=()
+    local key i
+    read_settings "$home" home_keys home_values
+    read_settings "$uuid" new_keys new_values
+    for key in "${home_keys[@]}"; do
+        [ "${new_values[$key]-}" = "${home_values[$key]}" ] && continue
+        # A manual method is refused until its addresses are in.
+        case $key in
+            ipv4.method | ipv6.method) methods+=("$key" "${home_values[$key]}") ;;
+            *) changes+=("$key" "${home_values[$key]}") ;;
+        esac
+    done
+    changes+=("${methods[@]}")
+    [ ${#changes[@]} -gt 0 ] || return 0
+    nmcli connection modify uuid "$uuid" "${changes[@]}" >/dev/null 2>&1 && return 0
+    # A value nmcli can't take back as it printed it costs only that setting.
+    for ((i = 0; i < ${#changes[@]}; i += 2)); do
+        nmcli connection modify uuid "$uuid" "${changes[i]}" "${changes[i + 1]}" >/dev/null 2>&1
+    done
+}
+
 # NetworkManager keeps trying after nmcli is stopped, and could still connect.
 trap '[ -n "$pid" ] && { kill "$pid" 2>/dev/null; nmcli connection down uuid "$uuid" >/dev/null 2>&1; }; finish; exit 143' TERM
 
@@ -173,6 +219,7 @@ if [ -z "$uuid" ]; then
     nmcli connection add type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$uuid" \
         connection.autoconnect no 802-11-wireless.hidden "$hidden" "${settings[@]}" >/dev/null \
         || { created=0; exit 3; }
+    [ -n "$home" ] && copy_home_settings
 else
     # Set first, as with created: a cancel during the modify still puts it back.
     modified=1
