@@ -1,0 +1,239 @@
+#!/usr/bin/bash -p
+# auto-update: starts the system update for an account that turned automatic updates
+# on. Installed at /usr/lib/mainstream/auto-update and run through "sudo -n", which the
+# rule auto-update-setup wrote for that account allows without a password.
+#
+#   --check    say what a start would meet right now, changing nothing
+#   --off      turn automatic updates off for the account
+#   [flags]    start /usr/local/bin/mainstream-update-helper with these of its flags,
+#              each at most once: --skip-system --skip-aur --skip-flatpak --skip-snap
+#              --skip-dotfiles --skip-extras --skip-firmware --skip-resolve --edge
+#              --auto-rebuild-quickshell
+#
+# The account is always the one sudo names in SUDO_UID, and every path is built from
+# that number, never from a name. Every use but --off first checks that the account's
+# rule and marker are both there, that it still is the account that turned this on and
+# that it still is an administrator; if not, its rule, marker and stamp are removed.
+#
+# A start prints the line @@MAINSTREAM-AUTO-UPDATE-START before anything else, so a log
+# without it shows that sudo refused, and one with it holds this script's own answer.
+#
+# Exit codes (never 1, which is sudo's own "a password is required"):
+#   0   --check: a start would go ahead; --off: done
+#   3   an update or the package manager is already running
+#   5   could not write: after --off the rule is still there, or a start could not
+#       be recorded and so was not made
+#   64  bad usage, or a flag outside the list
+#   75  the last start was less than 30 minutes ago
+#   76  the account has no active session at this computer
+#   77  not allowed; the account's rule, marker and stamp were removed
+#   78  /usr/local/bin/mainstream-update-helper is missing
+# A start that goes ahead ends with the update helper's own exit code.
+
+set -u
+set +o posix
+umask 022
+PATH=/usr/local/sbin:/usr/local/bin:/usr/bin; export PATH
+cd / || exit 64
+
+# sudo hands over whatever its configuration lets through, and bash makes a variable
+# of each, UID and EUID among them. All but the ones read here go before anything else.
+for v in $(compgen -e); do
+    case $v in
+        PATH|SUDO_UID|LANG|MAINSTREAM_AUTO_UPDATE_TEST_ROOT) ;;
+        *) unset -v "$v" 2>/dev/null || export -n "${v?}" 2>/dev/null ;;
+    esac
+done
+uid=${SUDO_UID:-}
+caller_lang=${LANG:-}
+test_root=${MAINSTREAM_AUTO_UPDATE_TEST_ROOT:-}
+unset -v v SUDO_UID LANG MAINSTREAM_AUTO_UPDATE_TEST_ROOT
+IFS=$' \t\n'
+LC_ALL=C
+
+# bash still passes on what arrived under a name it cannot hold as a variable, so
+# every tool starts from an empty environment.
+tool() { env -i PATH="$PATH" LC_ALL=C "$@"; }
+
+die() {  # $1 = exit code, then the reason
+    local code=$1
+    shift
+    printf 'auto-update: %s\n' "$*" >&2
+    exit "$code"
+}
+
+# Tests run this unprivileged under a root of their own, with stand-ins as the only tools.
+# id says who runs this, since EUID can come from the environment: root never gets there.
+ROOT=""
+case $(tool id -u 2>/dev/null) in
+    0) ;;
+    ''|*[!0-9]*) die 64 "could not tell which account this runs as" ;;
+    *)
+        [[ $test_root == /*[!/]* && -d $test_root/bin ]] || die 64 "must run as root, through sudo"
+        ROOT=${test_root%/}
+        PATH=$ROOT/bin
+        ;;
+esac
+unset -v test_root
+
+# No leading zero, so the number is read as written, and at least four digits: 1000 up.
+[[ $uid =~ ^[1-9][0-9]{3,9}$ ]] || die 64 "SUDO_UID does not name a person's account"
+
+HELPER=$ROOT/usr/local/bin/mainstream-update-helper
+STATE_DIR=$ROOT/var/lib/mainstream/auto-update
+RULE=$ROOT/etc/sudoers.d/zz-mainstream-auto-update-$uid
+MARKER=$STATE_DIR/$uid
+STAMP=$STATE_DIR/$uid.last
+UPDATE_LOCK=$ROOT/run/lock/mainstream-update.lock
+PACMAN_LOCK=$ROOT/var/lib/pacman/db.lck
+FLAGS=(--skip-system --skip-aur --skip-flatpak --skip-snap --skip-dotfiles --skip-extras
+       --skip-firmware --skip-resolve --edge --auto-rebuild-quickshell)
+# Stops a caller that starts update after update; the schedule is the shell's.
+START_GAP_SECS=1800
+
+login=""
+gid=""
+lookup_failed=0
+
+# The account as the user database has it now, not sudo's SUDO_USER. getent exits 2
+# when the key is not there; anything else is a lookup that failed.
+lookup_account() {
+    local found="" out="" rc=0
+    out=$(tool getent passwd -- "$uid" 2>/dev/null) || rc=$?
+    (( rc == 0 || rc == 2 )) || lookup_failed=1
+    IFS=: read -r login _ found gid _ <<<"$out"
+    [[ -n $login && $found == "$uid" && $gid =~ ^[0-9]+$ ]]
+}
+
+# By group number: a list of group names cannot be split safely once a directory
+# service supplies names with spaces in them.
+in_wheel() {
+    local wheel="" g out="" rc=0
+    local -a groups=()
+    out=$(tool getent group wheel 2>/dev/null) || rc=$?
+    (( rc == 0 || rc == 2 )) || lookup_failed=1
+    IFS=: read -r _ _ wheel _ <<<"$out"
+    [[ $wheel =~ ^[0-9]+$ ]] || return 1
+    out=$(tool id -G -- "$login" 2>/dev/null) || { lookup_failed=1; return 1; }
+    read -r -a groups <<<"$out"
+    for g in "${groups[@]}"; do
+        [[ $g == "$wheel" ]] && return 0
+    done
+    return 1
+}
+
+# The rule first: without it the marker and the stamp grant nothing.
+forget() {
+    tool rm -f -- "$RULE" 2>/dev/null
+    tool rm -f -- "$MARKER" "$STAMP" 2>/dev/null
+    [[ ! -e $RULE && ! -L $RULE ]]
+}
+
+# The marker holds the login name of the account that turned this on. A number alone
+# would not do: useradd hands a deleted account's number to the next account it makes.
+still_allowed() {
+    local owner=""
+    [[ -n $login && -f $RULE && -f $MARKER && ! -L $MARKER ]] || return 1
+    { owner=$(<"$MARKER"); } 2>/dev/null || return 1
+    [[ $owner == "$login" ]] && in_wheel
+}
+
+flags_allowed() {
+    local arg f known seen=" "
+    for arg in "$@"; do
+        known=0
+        for f in "${FLAGS[@]}"; do
+            [[ $arg == "$f" ]] && known=1
+        done
+        (( known )) || return 1
+        [[ $seen != *" $arg "* ]] || return 1
+        seen+="$arg "
+    done
+    return 0
+}
+
+session_is_here() {  # $1 = session ID
+    local line owner="" active="" remote="" class=""
+    while IFS= read -r line; do
+        case $line in
+            User=*)   owner=${line#*=} ;;
+            Active=*) active=${line#*=} ;;
+            Remote=*) remote=${line#*=} ;;
+            Class=*)  class=${line#*=} ;;
+        esac
+    done < <(tool loginctl show-session "$1" -p User -p Active -p Remote -p Class 2>/dev/null)
+    [[ $owner == "$uid" && $active == yes && $remote == no && $class == user ]]
+}
+
+# A login of this account at this computer that is in the foreground. Class leaves out
+# the account's service manager, which logind lists as an active session of its own.
+has_active_session() {
+    local line id
+    local -a sessions=()
+    while IFS= read -r line; do
+        [[ $line == Sessions=* ]] && read -r -a sessions <<<"${line#Sessions=}"
+    done < <(tool loginctl show-user "$uid" -p Sessions 2>/dev/null)
+    for id in "${sessions[@]}"; do
+        [[ $id =~ ^[A-Za-z0-9]+$ ]] && session_is_here "$id" && return 0
+    done
+    return 1
+}
+
+# The helper's own lock, and a package manager started some other way. Opened for reading
+# and shared, the probe neither creates the lock nor reads as an update to another probe.
+busy() {
+    if [[ -e $UPDATE_LOCK ]] && ! tool flock -n -s 9 2>/dev/null 9<"$UPDATE_LOCK"; then
+        return 0
+    fi
+    [[ -e $PACMAN_LOCK ]] && tool pgrep -x pacman >/dev/null 2>&1
+}
+
+# A stamp dated ahead of the clock, as one written before the clock was set would be,
+# counts as none.
+too_soon() {
+    local now stamped age
+    [[ -f $STAMP && ! -L $STAMP ]] || return 1
+    stamped=$(tool stat -c %Y -- "$STAMP" 2>/dev/null) || return 1
+    [[ $stamped =~ ^[0-9]+$ ]] || return 1
+    printf -v now '%(%s)T' -1
+    age=$(( now - stamped ))
+    (( age >= 0 && age < START_GAP_SECS ))
+}
+
+mode=run
+if (( $# == 1 )); then
+    case $1 in
+        --check) mode=check ;;
+        --off)   mode=off ;;
+    esac
+fi
+[[ $mode != run ]] || printf '@@MAINSTREAM-AUTO-UPDATE-START\n'
+
+if [[ $mode == off ]]; then
+    forget || die 5 "could not remove $RULE"
+    exit 0
+fi
+
+lookup_account || login=""
+if ! still_allowed; then
+    # A user database that did not answer is no reason to take the grant away.
+    (( lookup_failed )) && die 3 "could not read the user database"
+    forget
+    die 77 "automatic updates are not on for this account, or it is no longer an administrator"
+fi
+if [[ $mode == run ]]; then
+    flags_allowed "$@" || die 64 "takes --check, --off, or flags of the update helper from its own list"
+fi
+has_active_session || die 76 "the account has no active session at this computer"
+busy && die 3 "an update or the package manager is already running"
+too_soon && die 75 "the last start was less than $(( START_GAP_SECS / 60 )) minutes ago"
+[[ -f $HELPER && -x $HELPER ]] || die 78 "$HELPER is missing"
+[[ $mode == run ]] || exit 0
+
+tool touch -- "$STAMP" 2>/dev/null || die 5 "could not record the start in $STAMP"
+lang=C.UTF-8
+[[ $caller_lang =~ ^[A-Za-z0-9_.@-]+$ ]] && lang=$caller_lang
+# The helper names its caller by SUDO_USER; nothing else of this environment is the
+# caller's, and the locale only after the check above.
+exec env -i PATH="$PATH" HOME=/root USER=root LOGNAME=root SHELL=/usr/bin/bash LANG="$lang" \
+    SUDO_USER="$login" SUDO_UID="$uid" SUDO_GID="$gid" "$HELPER" "$@"

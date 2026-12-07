@@ -1,0 +1,3 @@
+# Which accounts turned automatic updates on, and when each last started one. Settings
+# reads the markers without asking for a password.
+d /var/lib/mainstream/auto-update 0755 root root -

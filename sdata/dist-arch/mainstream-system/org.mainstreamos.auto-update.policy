@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    polkit action for the "Update automatically" switch in Settings > Update.
+    Turning it on lets the account start updates without its password from then
+    on, so the message says so and the password is asked for every time:
+    auth_admin, never kept. Inactive and remote sessions get nothing, and no
+    rules file grants this without a password.
+-->
+<policyconfig>
+  <vendor>Mainstream OS</vendor>
+  <vendor_url>https://mainstreamos.org</vendor_url>
+
+  <action id="org.mainstreamos.auto-update">
+    <description>Turn on automatic updates</description>
+    <message>Authentication is required to turn on automatic updates. After that, updates will start without asking for your password.</message>
+    <icon_name>system-software-update</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mainstream/auto-update-setup</annotate>
+  </action>
+</policyconfig>

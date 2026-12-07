@@ -1,0 +1,180 @@
+#!/usr/bin/bash -p
+# auto-update-setup: turns automatic updates on or off for the account that asks,
+# behind the "Update automatically" switch in Settings > Update. Installed at
+# /usr/lib/mainstream/auto-update-setup and run through pkexec (polkit action
+# org.mainstreamos.auto-update), which asks for an administrator's password every time.
+#
+#   on    let the account start updates without its password from now on: a sudo rule
+#         for /usr/lib/mainstream/auto-update and the marker Settings reads
+#   off   take the rule, the marker and the stamp of the last start away
+#
+# The account is always the one pkexec names in PKEXEC_UID, never an argument, and
+# every path is built from its number, never from its name.
+#
+# Exit codes:
+#   0  done
+#   2  bad usage, or not started through pkexec by a person's account
+#   3  on: the account is not an administrator
+#   4  on: the rule did not take effect and was removed again
+#   5  could not write; after off, the rule is still there
+
+set -u
+set +o posix
+umask 022
+PATH=/usr/local/sbin:/usr/local/bin:/usr/bin; export PATH
+cd / || exit 5
+
+# bash makes a variable of everything in the caller's environment, UID and EUID among
+# them. All but the two read here go before anything else.
+for v in $(compgen -e); do
+    case $v in
+        PATH|PKEXEC_UID|MAINSTREAM_AUTO_UPDATE_TEST_ROOT) ;;
+        *) unset -v "$v" 2>/dev/null || export -n "${v?}" 2>/dev/null ;;
+    esac
+done
+uid=${PKEXEC_UID:-}
+test_root=${MAINSTREAM_AUTO_UPDATE_TEST_ROOT:-}
+unset -v v PKEXEC_UID MAINSTREAM_AUTO_UPDATE_TEST_ROOT
+IFS=$' \t\n'
+LC_ALL=C
+
+# bash still passes on what arrived under a name it cannot hold as a variable, so
+# every tool starts from an empty environment.
+tool() { env -i PATH="$PATH" LC_ALL=C "$@"; }
+
+die() {  # $1 = exit code, then the reason
+    local code=$1
+    shift
+    printf 'auto-update-setup: %s\n' "$*" >&2
+    exit "$code"
+}
+
+# Tests run this unprivileged under a root of their own, with stand-ins as the only tools.
+# id says who runs this, since EUID can come from the environment: root never gets there.
+ROOT=""
+case $(tool id -u 2>/dev/null) in
+    0) ;;
+    ''|*[!0-9]*) die 2 "could not tell which account this runs as" ;;
+    *)
+        [[ $test_root == /*[!/]* && -d $test_root/bin ]] || die 2 "must run as root, through pkexec"
+        ROOT=${test_root%/}
+        PATH=$ROOT/bin
+        ;;
+esac
+unset -v test_root
+
+ENTRY=/usr/lib/mainstream/auto-update
+SUDOERS_DIR=$ROOT/etc/sudoers.d
+STATE_DIR=$ROOT/var/lib/mainstream/auto-update
+
+if (( $# != 1 )) || [[ $1 != on && $1 != off ]]; then
+    die 2 "usage: auto-update-setup on|off"
+fi
+# No leading zero, so the number is read as written, and at least four digits: 1000 up.
+[[ $uid =~ ^[1-9][0-9]{3,9}$ ]] || die 2 "PKEXEC_UID does not name a person's account"
+
+RULE=$SUDOERS_DIR/zz-mainstream-auto-update-$uid
+MARKER=$STATE_DIR/$uid
+STAMP=$STATE_DIR/$uid.last
+
+login=""
+gid=""
+check_rc=0
+TMP=""
+trap '[[ -z $TMP ]] || tool rm -f -- "$TMP"' EXIT
+
+# The account's name and group as the user database has them now.
+lookup_account() {
+    local found=""
+    IFS=: read -r login _ found gid _ < <(tool getent passwd -- "$uid" 2>/dev/null) || true
+    [[ -n $login && $found == "$uid" && $gid =~ ^[0-9]+$ ]]
+}
+
+# By group number: a list of group names cannot be split safely once a directory
+# service supplies names with spaces in them.
+in_wheel() {
+    local wheel="" g
+    local -a groups=()
+    IFS=: read -r _ _ wheel _ < <(tool getent group wheel 2>/dev/null) || true
+    [[ $wheel =~ ^[0-9]+$ ]] || return 1
+    read -r -a groups < <(tool id -G -- "$login" 2>/dev/null) || true
+    for g in "${groups[@]}"; do
+        [[ $g == "$wheel" ]] && return 0
+    done
+    return 1
+}
+
+# The rule first: without it the marker and the stamp grant nothing.
+forget() {
+    tool rm -f -- "$RULE" 2>/dev/null
+    tool rm -f -- "$MARKER" "$STAMP" 2>/dev/null
+    [[ ! -e $RULE && ! -L $RULE ]]
+}
+
+# Written under a name with a dot in it, which sudo skips, and moved to its real name
+# only once visudo has read it: sudo would otherwise meet a rule that is half written.
+write_rule() {
+    TMP=$(tool mktemp -- "$SUDOERS_DIR/.zz-mainstream-auto-update-$uid.XXXXXX") || { TMP=""; return 1; }
+    printf '#%s ALL=(root) NOPASSWD: %s\n' "$uid" "$ENTRY" >"$TMP" \
+        && tool visudo -cf "$TMP" >/dev/null \
+        && tool chmod 0440 -- "$TMP" \
+        && tool mv -fT -- "$TMP" "$RULE" \
+        && TMP="" && return 0
+    tool rm -f -- "$TMP"
+    TMP=""
+    return 1
+}
+
+write_marker() {
+    TMP=$(tool mktemp -- "$STATE_DIR/.$uid.XXXXXX") || { TMP=""; return 1; }
+    printf '%s\n' "$login" >"$TMP" \
+        && tool chmod 0644 -- "$TMP" \
+        && tool mv -fT -- "$TMP" "$MARKER" \
+        && TMP="" && return 0
+    tool rm -f -- "$TMP"
+    TMP=""
+    return 1
+}
+
+# Asked as the account, the way the shell will ask: a rule further down in sudoers can still
+# demand the password. Busy or no helper yet still shows sudo let it through.
+rule_works() {
+    check_rc=0
+    tool setpriv --reuid="$uid" --regid="$gid" --init-groups -- \
+        sudo -n "$ENTRY" --check </dev/null >/dev/null || check_rc=$?
+    case $check_rc in
+        0|3|78) return 0 ;;
+    esac
+    return 1
+}
+
+turn_on() {
+    lookup_account || die 2 "no account has the number $uid"
+    if ! in_wheel; then
+        forget
+        die 3 "the account is not an administrator"
+    fi
+    [[ -d $SUDOERS_DIR && ! -L $SUDOERS_DIR ]] || die 5 "$SUDOERS_DIR is not a directory"
+    [[ -e $STATE_DIR || -L $STATE_DIR ]] || tool mkdir -p -m 755 -- "$STATE_DIR"
+    [[ -d $STATE_DIR && ! -L $STATE_DIR ]] || die 5 "$STATE_DIR is not a directory"
+    if ! write_rule; then
+        forget
+        die 5 "could not write $RULE"
+    fi
+    if ! write_marker; then
+        forget
+        die 5 "could not write $MARKER"
+    fi
+    # Turning this on anew allows a start right away.
+    tool rm -f -- "$STAMP" 2>/dev/null
+    if ! rule_works; then
+        forget
+        die 4 "sudo did not let the account start $ENTRY (the check ended with $check_rc)"
+    fi
+}
+
+case $1 in
+    on)  turn_on ;;
+    off) forget || die 5 "could not remove $RULE" ;;
+esac
+exit 0

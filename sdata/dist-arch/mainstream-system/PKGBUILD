@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=56
+pkgrel=57
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -90,6 +90,10 @@ source=(
   org.mainstreamos.system-security.policy
   mainstream-kernels
   org.mainstreamos.kernels.policy
+  auto-update
+  auto-update-setup
+  org.mainstreamos.auto-update.policy
+  auto-update.tmpfiles
   95-mainstream-kernel-names.hook
   limine-signed-copies
   mainstream-secure-boot-restore.service
@@ -113,7 +117,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -236,4 +240,9 @@ package() {
   install -Dm755 "$srcdir/mainstream-kernels"            "$pkgdir/usr/lib/mainstream/mainstream-kernels"
   install -Dm644 "$srcdir/org.mainstreamos.kernels.policy" \
       "$pkgdir/usr/share/polkit-1/actions/org.mainstreamos.kernels.policy"
+  install -Dm755 "$srcdir/auto-update"                   "$pkgdir/usr/lib/mainstream/auto-update"
+  install -Dm755 "$srcdir/auto-update-setup"             "$pkgdir/usr/lib/mainstream/auto-update-setup"
+  install -Dm644 "$srcdir/org.mainstreamos.auto-update.policy" \
+      "$pkgdir/usr/share/polkit-1/actions/org.mainstreamos.auto-update.policy"
+  install -Dm644 "$srcdir/auto-update.tmpfiles"          "$pkgdir/usr/lib/tmpfiles.d/mainstream-auto-update.conf"
 }
