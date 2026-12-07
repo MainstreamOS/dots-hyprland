@@ -69,28 +69,36 @@ Popup {
     // Profiles are usually named after the network, but not always, so the
     // one whose stored network name matches is the one read. Each is looked
     // up by UUID, which needs no unescaping and can't match two profiles.
+    // With two for one network, the active one wins, then the one that
+    // connected last.
     Process {
         id: secretsProc
         command: ["sh", "-c",
             'target="$0";'
-            + ' nmcli -t -f UUID,TYPE connection show 2>/dev/null | while IFS=: read -r uuid type; do'
+            + ' nmcli -t -f UUID,TYPE,ACTIVE,TIMESTAMP connection show 2>/dev/null | {'
+            + ' best=""; last=-1;'
+            + ' while IFS=: read -r uuid type active ts; do'
             + '   [ "$type" = 802-11-wireless ] || continue;'
             // Read unescaped: -g escapes ':' and '\\' by default, and the QR
             // code has its own escaping on top, so a password with either
             // character would reach the phone wrong.
             + '   ssid="$(nmcli -e no -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)";'
             + '   [ "$ssid" = "$target" ] || continue;'
-            + '   km="$(nmcli -e no -s -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null)";'
-            + '   printf "keymgmt=%s\\n" "$km";'
-            + '   printf "psk=%s\\n" "$(nmcli -e no -s -g 802-11-wireless-security.psk connection show uuid "$uuid" 2>/dev/null)";'
+            + '   if [ "$active" = yes ]; then best="$uuid"; break; fi;'
+            + '   [ "${ts:-0}" -gt "$last" ] 2>/dev/null && { best="$uuid"; last="${ts:-0}"; };'
+            + ' done;'
+            + ' [ -n "$best" ] || exit 0; uuid="$best";'
+            + ' km="$(nmcli -e no -s -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null)";'
+            + ' printf "keymgmt=%s\\n" "$km";'
+            + ' printf "psk=%s\\n" "$(nmcli -e no -s -g 802-11-wireless-security.psk connection show uuid "$uuid" 2>/dev/null)";'
             // Static WEP is key-mgmt "none", with the key in the slot it sends with.
-            + '   if [ "$km" = none ]; then'
-            + '     idx="$(nmcli -e no -g 802-11-wireless-security.wep-tx-keyidx connection show uuid "$uuid" 2>/dev/null)";'
-            + '     printf "wepkey=%s\\n" "$(nmcli -e no -s -g "802-11-wireless-security.wep-key${idx:-0}" connection show uuid "$uuid" 2>/dev/null)";'
-            + '   fi;'
-            + '   printf "hidden=%s\\n" "$(nmcli -e no -g 802-11-wireless.hidden connection show uuid "$uuid" 2>/dev/null)";'
-            + '   echo found=1; exit 0;'
-            + ' done',
+            + ' if [ "$km" = none ]; then'
+            + '   idx="$(nmcli -e no -g 802-11-wireless-security.wep-tx-keyidx connection show uuid "$uuid" 2>/dev/null)";'
+            + '   printf "wepkey=%s\\n" "$(nmcli -e no -s -g "802-11-wireless-security.wep-key${idx:-0}" connection show uuid "$uuid" 2>/dev/null)";'
+            + ' fi;'
+            + ' printf "hidden=%s\\n" "$(nmcli -e no -g 802-11-wireless.hidden connection show uuid "$uuid" 2>/dev/null)";'
+            + ' echo found=1;'
+            + ' }',
             root.ssid]
         stdout: StdioCollector {
             onStreamFinished: {
