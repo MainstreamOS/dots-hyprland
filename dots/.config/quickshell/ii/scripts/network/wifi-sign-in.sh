@@ -11,9 +11,9 @@
 #     Exits 0 signed in, 3 profile refused (nmcli's reason on stderr), 4 sign-in
 #     failed (eap=cert, eap=key or eap=credentials on stdout when the journal says
 #     why), 5 no sign-in saved for credentials alone, 143 canceled. The password
-#     that signs in is saved, also on a profile set to ask for it each time, and
-#     the other method's secret is dropped. A saved sign-in that fails is put back
-#     as it was, with no password saved; a home (WPA2) profile it turned into a
+#     that signs in is saved, unless the profile asks for it each time, and the
+#     other method's secret is dropped. A saved sign-in that fails is put back as
+#     it was, with no password saved; a home (WPA2) profile it turned into a
 #     sign-in one isn't.
 set -u
 
@@ -89,10 +89,18 @@ if [ "$mode" = full ]; then
 fi
 [ -n "$uuid" ] && [ "$hidden" = yes ] && settings+=(802-11-wireless.hidden yes)
 # With no saved password NetworkManager asks nmcli for the new one and saves
-# it, and one try fails a wrong password in about 30 s instead of 90.
+# it, and one try fails a wrong password in about 30 s instead of 90. A profile
+# that asks each time (2) tries as agent-owned (1): nothing is saved, and a wrong
+# password fails as fast, where 2 retries it for a minute. Its flags go back after.
 secret=802-1x.password
 [ "$eap" = tls ] && secret=802-1x.private-key-password
-settings+=("$secret-flags" 0 connection.auth-retries 1)
+flags=0
+keep=""
+if [ -n "$uuid" ]; then
+    saved_flags=$(nmcli -g "$secret-flags" connection show uuid "$uuid" 2>/dev/null)
+    [[ $saved_flags =~ ^[0-9]+$ ]] && (( saved_flags & 2 )) && flags=1 keep=$saved_flags
+fi
+settings+=("$secret-flags" "$flags" connection.auth-retries 1)
 
 # What this try changes on a saved sign-in, to put back if it fails. The
 # password isn't: NetworkManager saves the one just tried as soon as it has it.
@@ -130,7 +138,7 @@ finish() {
         nmcli connection delete uuid "$uuid" >/dev/null 2>&1
     elif [ "$modified" = 1 ]; then
         forget_secret
-        nmcli connection modify uuid "$uuid" "$secret-flags" 0 "${restore[@]}" connection.auth-retries "$retries" >/dev/null 2>&1
+        nmcli connection modify uuid "$uuid" "$secret-flags" "${keep:-0}" "${restore[@]}" connection.auth-retries "$retries" >/dev/null 2>&1
     fi
 }
 # The form copies each picked certificate to its own file, named after the
@@ -162,7 +170,7 @@ else
     # Set first, as with created: a cancel during the modify still puts it back.
     modified=1
     nmcli connection modify uuid "$uuid" "${settings[@]}" >/dev/null || { modified=0; exit 3; }
-    forget_secret && nmcli connection modify uuid "$uuid" "$secret-flags" 0 >/dev/null 2>&1 || { finish; exit 3; }
+    forget_secret && nmcli connection modify uuid "$uuid" "$secret-flags" "$flags" >/dev/null 2>&1 || { finish; exit 3; }
 fi
 
 up=(-w 60 connection up uuid "$uuid")
@@ -179,11 +187,13 @@ exec 3<&-
 if [ "$code" -eq 0 ]; then
     after=(connection.auth-retries "$retries")
     [ "$created" = 1 ] && after+=(connection.autoconnect yes)
+    [ -n "$keep" ] && after+=("$secret-flags" "$keep")
     nmcli connection modify uuid "$uuid" "${after[@]}" >/dev/null 2>&1
     if [ "$mode" = full ] && [ "$created" = 0 ]; then
         other=802-1x.private-key-password
         [ "$eap" = tls ] && other=802-1x.password
-        forget_secret "$other" && nmcli connection modify uuid "$uuid" "$other-flags" 0 >/dev/null 2>&1
+        other_flags=$(nmcli -g "$other-flags" connection show uuid "$uuid" 2>/dev/null)
+        forget_secret "$other" && nmcli connection modify uuid "$uuid" "$other-flags" "${other_flags:-0}" >/dev/null 2>&1
     fi
     [ "$mode" = full ] && remove_old_copies
     exit 0
