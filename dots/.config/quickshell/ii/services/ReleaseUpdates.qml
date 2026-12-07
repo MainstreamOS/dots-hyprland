@@ -24,7 +24,7 @@ Singleton {
     property string installedVersion: ""
     property var pending: []
     property bool checking: false
-    // A check has finished since this shell started, so "nothing pending" is an answer.
+    // The manifest was fetched since this shell started, so "nothing pending" is an answer.
     property bool checked: false
 
     readonly property bool updateAvailable: root.pending.length > 0
@@ -61,9 +61,10 @@ Singleton {
     readonly property bool wantNotification: root.notifyMode === "both" || root.notifyMode === "notification"
     readonly property bool showIndicator: root.updateAvailable && root.wantTray
     // The Island's title says so until the Update page has been opened for this
-    // release, so a newer one raises it again.
+    // release, so a newer one raises it again. Not while updates install
+    // themselves: there is nothing to go and do.
     readonly property bool islandBanner: root.latest !== null && root.wantTray
-        && notifyState.acknowledged !== String(root.latest.version)
+        && notifyState.acknowledged !== String(root.latest.version) && AutoUpdate.probedOnce && !AutoUpdate.enabled
 
     // Red and yellow stay fixed so urgency never fades into a washed-out theme pink (the red matches
     // Discord's tray badge); blue and white are the ordinary text colors and follow the theme.
@@ -139,7 +140,7 @@ Singleton {
 
     // ---- the check -------------------------------------------------------
 
-    function settle(manifest) {
+    function settle(manifest, fetched) {
         const current = root.parseVersion(root.installedVersion);
         let found = [];
         // With no readable version to compare against we say nothing rather
@@ -167,7 +168,8 @@ Singleton {
 
         const releases = found.map(f => f.entry);
         root.pending = releases;
-        root.checked = true;
+        if (fetched)
+            root.checked = true;
         if (root._announceEnabled && root.updateAvailable && root.wantNotification) root.maybeNotify();
     }
 
@@ -187,7 +189,8 @@ Singleton {
     }
 
     function maybeNotify() {
-        if (!Updates.repoReady) {
+        // Also until automatic updates are known to be on or off, since the notice says which.
+        if (!Updates.repoReady || !AutoUpdate.probedOnce) {
             repoWait.restart();
             return;
         }
@@ -211,6 +214,8 @@ Singleton {
             body += `\n\n` + Translation.tr("%1 releases since yours, up to %2.")
                 .arg(root.pending.length).arg(String(root.latest.version));
         }
+        if (AutoUpdate.enabled)
+            body += (body.length > 0 ? "\n\n" : "") + Translation.tr("Mainstream will install it at the next automatic update.");
 
         notifier.command = ["notify-send", "-a", "Mainstream updates",
             "-i", "mainstream-update",
@@ -279,7 +284,7 @@ Singleton {
                     try {
                         const manifest = JSON.parse(text);
                         if (text !== manifestCache.text()) manifestCache.setText(text);
-                        root.settle(manifest);
+                        root.settle(manifest, true);
                         root.checking = false;
                         return;
                     } catch (e) {
@@ -288,7 +293,7 @@ Singleton {
                 }
                 // Offline, or the server returned nothing usable. The last
                 // good copy still says which release was waiting.
-                root.settle(manifestCache.parsed());
+                root.settle(manifestCache.parsed(), false);
                 root.checking = false;
             }
         }
