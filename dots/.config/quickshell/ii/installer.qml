@@ -409,8 +409,7 @@ ApplicationWindow {
                     // move the Wi-Fi list below.
                     Item {
                         id: internetNotice
-                        // Limited counts, as it does for Ethernet: NetworkManager's check can fail on a working network.
-                        readonly property bool online: Network.ethernet || Network.wifiStatus === "connected" || Network.wifiStatus === "limited"
+                        readonly property bool online: Network.online
                         Layout.fillWidth: true
                         implicitHeight: Math.max(onlineNotice.implicitHeight, offlineNotice.implicitHeight)
 

@@ -105,6 +105,8 @@ Singleton {
     }
     
     property string wifiStatus: "disconnected"
+    // Limited counts, as it does for Ethernet: NetworkManager's check can fail on a working network.
+    readonly property bool online: root.ethernet || root.wifiStatus === "connected" || root.wifiStatus === "limited"
 
     property string networkName: ""
     property int networkStrength: root.active?.strength ?? 0
