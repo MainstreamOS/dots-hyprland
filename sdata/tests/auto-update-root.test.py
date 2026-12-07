@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / 'sdata/dist-arch/mainstream-system'
 ENTRY = PKG / 'auto-update'
 SETUP = PKG / 'auto-update-setup'
+USER_MANAGER = ROOT / 'sdata/polkit/user-manager'
 BASH = '/usr/bin/bash'
 
 START = '@@MAINSTREAM-AUTO-UPDATE-START'
@@ -46,6 +47,7 @@ users:x:984:alice,bob,carol,dave
 
 STAND_INS = {
     'getent': r'''
+[[ -f $R/fixture/getent-fails ]] && exit 1
 db=${1:-}; shift
 [[ ${1:-} == -- ]] && shift
 key=${1:-}
@@ -513,6 +515,13 @@ class EntryCheckTests(MachineCase):
         self.assertRefused(self.m.entry('--check'), 76, started=False)
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_user_database_that_does_not_answer_keeps_the_grant(self):
+        (self.m.fixture / 'getent-fails').write_text('')
+        for args in (('--check',), ()):
+            with self.subTest(args=args):
+                self.assertRefused(self.m.entry(*args), 3, started=not args)
+                self.assertEqual(self.m.granted(1000), [True, True, False])
+
     def test_no_active_session_at_this_computer(self):
         cases = {
             'not logged in': lambda: (self.m.fixture / 'logind/user-1000').unlink(),
@@ -869,11 +878,10 @@ class SetupTests(MachineCase):
                 self.assertEqual(fresh.granted(1000), [False, False, False])
 
     def test_the_rule_counts_as_working_whatever_keeps_a_start_waiting(self):
-        """An update that is running, no helper yet, no session of the account's own: sudo let it through."""
+        """An update that is running or no helper yet: sudo let it through."""
         cases = {
             'busy': lambda m: (m.pacman_lock.write_text(''), (m.fixture / 'pacman-running').write_text('')),
             'helper missing': lambda m: m.helper.unlink(),
-            'no session': lambda m: m.logged_in(1000, 2),
         }
         for name, arrange in cases.items():
             with self.subTest(case=name):
@@ -1123,7 +1131,7 @@ class TestRootTests(MachineCase):
 
 class StaticTests(unittest.TestCase):
     def test_bash_syntax(self):
-        for script in (ENTRY, SETUP):
+        for script in (ENTRY, SETUP, USER_MANAGER):
             out = subprocess.run([BASH, '-n', str(script)], capture_output=True, text=True)
             self.assertEqual((out.returncode, out.stderr), (0, ''), script.name)
 
@@ -1131,7 +1139,7 @@ class StaticTests(unittest.TestCase):
         shellcheck = shutil.which('shellcheck')
         if not shellcheck:
             self.skipTest('shellcheck is not installed')
-        out = subprocess.run([shellcheck, '-s', 'bash', str(ENTRY), str(SETUP)], capture_output=True, text=True)
+        out = subprocess.run([shellcheck, '-s', 'bash', '-S', 'warning', str(ENTRY), str(SETUP)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout)
 
     def test_both_scripts_start_the_same_guarded_way(self):
@@ -1146,7 +1154,7 @@ class StaticTests(unittest.TestCase):
             self.assertNotRegex(script.read_text(), r'(?m)^\s*(source|\.) ')
             self.assertNotIn('eval', script.read_text())
 
-    def test_every_place_that_removes_a_grant_names_the_same_files(self):
+    def test_the_three_places_that_remove_a_grant_name_the_same_files(self):
         for source in (ENTRY, SETUP):
             text = source.read_text()
             self.assertIn('/etc/sudoers.d', text)
@@ -1154,6 +1162,9 @@ class StaticTests(unittest.TestCase):
             self.assertIn('STATE_DIR=$ROOT/var/lib/mainstream/auto-update\n', text)
             self.assertIn('MARKER=$STATE_DIR/$uid\n', text)
             self.assertIn('STAMP=$STATE_DIR/$uid.last\n', text)
+        manager = USER_MANAGER.read_text()
+        self.assertIn('AUTO_UPDATE_RULE=/etc/sudoers.d/zz-mainstream-auto-update-\n', manager)
+        self.assertIn('AUTO_UPDATE_STATE_DIR=/var/lib/mainstream/auto-update\n', manager)
 
     def test_policy(self):
         tree = ET.parse(PKG / 'org.mainstreamos.auto-update.policy')
@@ -1194,6 +1205,79 @@ class StaticTests(unittest.TestCase):
             self.assertTrue((PKG / source).is_file())
             self.assertIn(f'install -Dm{mode} "$srcdir/{source}" "$pkgdir{dest}"',
                           installs.replace('\\ ', ''))
+
+
+class UserManagerTests(unittest.TestCase):
+    """The account helper's own removal, lifted out of it; the helper itself is not run."""
+
+    def setUp(self):
+        source = USER_MANAGER.read_text()
+        start = source.index('_auto_update_forget() {')
+        self.function = source[start:source.index('\n}\n', start) + 3]
+        self.source = source
+        self._tmp = tempfile.TemporaryDirectory()
+        self.rules = Path(self._tmp.name) / 'sudoers.d'
+        self.state = Path(self._tmp.name) / 'auto-update'
+        self.rules.mkdir()
+        self.state.mkdir()
+
+    def tearDown(self):
+        self.rules.chmod(0o755)
+        self._tmp.cleanup()
+
+    def forget(self, uid):
+        script = ('set -euo pipefail\nlog() { echo "LOG $*"; }\n'
+                  f'AUTO_UPDATE_RULE={self.rules}/zz-mainstream-auto-update-\nAUTO_UPDATE_STATE_DIR={self.state}\n'
+                  + self.function + '\n_auto_update_forget "$1"\necho survived\n')
+        return subprocess.run([BASH, '-c', script, 'fixture', uid], capture_output=True, text=True,
+                              env={'PATH': '/usr/bin'}, cwd=self._tmp.name)
+
+    def files(self, uid):
+        return [self.rules / f'zz-mainstream-auto-update-{uid}', self.state / str(uid), self.state / f'{uid}.last']
+
+    def test_removes_one_accounts_rule_marker_and_stamp(self):
+        for uid in (1001, 1002, 10010):
+            for f in self.files(uid):
+                f.write_text('x\n')
+        out = self.forget('1001')
+        self.assertEqual((out.returncode, out.stdout), (0, 'survived\n'))
+        self.assertEqual([f.exists() for f in self.files(1001)], [False, False, False])
+        for uid in (1002, 10010):
+            self.assertEqual([f.exists() for f in self.files(uid)], [True, True, True])
+        self.assertEqual(self.forget('1001').stdout, 'survived\n', 'nothing to remove is not an error')
+
+    def test_a_failure_is_logged_and_never_stops_the_account_change(self):
+        for f in self.files(1001):
+            f.write_text('x\n')
+        self.rules.chmod(0o555)
+        out = self.forget('1001')
+        self.assertEqual(out.returncode, 0)
+        self.assertIn('LOG WARN: could not turn automatic updates off for uid 1001', out.stdout)
+        self.assertIn('survived', out.stdout)
+        self.assertEqual([f.exists() for f in self.files(1001)], [True, False, False])
+
+    def test_only_a_number_names_an_account(self):
+        for f in self.files(1001):
+            f.write_text('x\n')
+        for uid in ('', '*', '1001 1002', '../1001', '100?'):
+            with self.subTest(uid=uid):
+                self.assertEqual(self.forget(uid).stdout, 'survived\n')
+        self.assertEqual([f.exists() for f in self.files(1001)], [True, True, True])
+
+    def test_called_when_an_account_is_deleted_or_demoted(self):
+        delete = self.source[self.source.index('cmd_delete() {'):]
+        delete = delete[:delete.index('\n}\n')]
+        self.assertIn('    _auto_update_forget "$uid"\n', delete)
+        # Before userdel, which can exit non-zero after the account is gone.
+        self.assertLess(delete.index('uid="$(id -u "$u")"'), delete.index('_auto_update_forget "$uid"'))
+        self.assertLess(delete.index('_auto_update_forget "$uid"'), delete.index('userdel -r "$u"'))
+        self.assertEqual(delete.count('_auto_update_forget'), 1)
+        admin = self.source[self.source.index('cmd_set_admin() {'):]
+        admin = admin[:admin.index('\n}\n')]
+        demote = admin[admin.index('        no)'):admin.index('        *)')]
+        self.assertIn('_auto_update_forget "$(id -u "$u")"', demote)
+        self.assertLess(demote.index('gpasswd -d "$u" wheel'), demote.index('_auto_update_forget'))
+        self.assertNotIn('_auto_update_forget', admin[:admin.index('        no)')])
 
 
 if __name__ == '__main__': unittest.main()

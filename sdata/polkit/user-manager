@@ -393,6 +393,7 @@ cmd_set_admin() {  # $1 = user  $2 = yes|no
         no)
             last_admin "$u" && die "$u is the only administrator who can sign in; promote someone else first"
             gpasswd -d "$u" wheel >/dev/null 2>&1 || true
+            _auto_update_forget "$(id -u "$u")"
             log "$u is no longer an administrator" ;;
         *) die "expected yes or no, got: $want" ;;
     esac
@@ -447,6 +448,18 @@ _sharing_cleanup() {  # $1 = user  $2 = the uid it had
     rm -f -- "$SHARING_USERS_DIR/$u" || log "WARN: could not remove the sharing marker for $u"
 }
 
+# Automatic updates are granted to an account's number. Left behind, the sudo rule
+# would pass to the next account given that number, or come back with wheel.
+AUTO_UPDATE_RULE=/etc/sudoers.d/zz-mainstream-auto-update-
+AUTO_UPDATE_STATE_DIR=/var/lib/mainstream/auto-update
+
+_auto_update_forget() {  # $1 = uid
+    [[ "$1" =~ ^[0-9]+$ ]] || return 0
+    # The rule first: without it the marker and the stamp grant nothing.
+    rm -f -- "$AUTO_UPDATE_RULE$1" "$AUTO_UPDATE_STATE_DIR/$1" "$AUTO_UPDATE_STATE_DIR/$1.last" \
+        || log "WARN: could not turn automatic updates off for uid $1"
+}
+
 cmd_delete() {  # $1 = user  $2 = keep-home|remove-home
     local u="${1:-}" mode="${2:-keep-home}" uid home boot=""
     require_human_user "$u"
@@ -456,6 +469,8 @@ cmd_delete() {  # $1 = user  $2 = keep-home|remove-home
     home="$(getent passwd "$u" | cut -d: -f6)"
     # Asked first: the answer depends on the account still existing.
     [[ -x "$GAMING_SWITCH" ]] && boot="$("$GAMING_SWITCH" get boot-account 2>/dev/null || true)"
+    # Before userdel, which can fail after the account is already gone.
+    _auto_update_forget "$uid"
     case "$mode" in
         remove-home) userdel -r "$u" || die "could not delete $u" ;;
         keep-home)
