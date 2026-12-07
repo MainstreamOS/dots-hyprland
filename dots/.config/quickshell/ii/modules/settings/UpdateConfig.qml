@@ -553,15 +553,15 @@ ContentPage {
         }
     }
 
-    // Exits 1 while this page's update, a pacman transaction or a dotfiles
-    // update is running; a lock file alone may be left from a crash.
+    // Exits 1 only when nothing is installing; a check that could not answer
+    // does not restart the computer either.
     Process {
         id: rebootGuard
-        command: ["bash", "-c",
-            'bash "$0" "$1" "$2" && exit 1; [ -e /var/lib/pacman/db.lck ] && pidof pacman >/dev/null && exit 1; exit 0',
-            Quickshell.shellPath("scripts/update/update-busy.sh"), root.pidPath, Directories.dotfilesClone + "/.update-lock"]
+        // The script also says what it found, which nothing here reads.
+        command: ["bash", "-c", 'bash "$0" "$1" "$2" >/dev/null',
+            Quickshell.shellPath("scripts/update/update-blocked.sh"), root.pidPath, Directories.dotfilesClone + "/.update-lock"]
         onExited: (code) => {
-            if (code !== 0) {
+            if (code !== 1) {
                 outputBox.flush();
                 root.outputText += "\n\n" + Translation.tr("An update or package install is still running, so the computer was not restarted. Reboot once it finishes.");
                 return;
@@ -593,15 +593,15 @@ ContentPage {
     Process {
         id: leftoverCheck
         running: true
+        // The first test is the one an automatic update makes before it announces itself.
         command: ["bash", "-c",
-            'c="$HOME/.cache/dots-hyprland";'
-            + ' if [ -e "$c/.updatems-applied-tag" ] && { ! cmp -s /usr/local/bin/updatems-system "$c/sdata/update/updatems-system"'
-            + ' || ! cmp -s /usr/local/bin/mainstream-update-helper "$c/sdata/update/mainstream-update-helper"; }; then echo system; fi;'
-            + ' [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/mainstream/relogin-needed" ] && echo relogin; exit 0']
+            'bash "$0" leftover;'
+            + ' [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/mainstream/relogin-needed" ] && echo relogin; exit 0',
+            Quickshell.shellPath("scripts/update/auto-update-precheck.sh")]
         stdout: StdioCollector {
             onStreamFinished: {
                 const found = this.text.split("\n");
-                root.systemHalfPending = found.indexOf("system") !== -1;
+                root.systemHalfPending = found.indexOf("leftover=system") !== -1;
                 root.reloginNeeded = found.indexOf("relogin") !== -1;
             }
         }
