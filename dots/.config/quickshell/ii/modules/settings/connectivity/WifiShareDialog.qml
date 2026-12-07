@@ -188,6 +188,7 @@ Popup {
             Layout.maximumWidth: 300
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
+            visible: root.ready
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colSubtext
             text: Translation.tr("Point a phone's camera at this to join the network. The password stays inside the code.")
