@@ -40,7 +40,10 @@ RippleButton {
             width: 240 * button.uiScale
             height: Math.min(popUpColumnLayout.implicitHeight + 2 * todoMargin, 450 * button.uiScale)
             padding: 0
-            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            // Escape only reaches a focused popup, and a press on the day is left to the
+            // day's click, which closes it; closing on the press would let the click reopen it.
+            focus: true
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
             background: Rectangle {
                 color: Appearance.m3colors.m3background
