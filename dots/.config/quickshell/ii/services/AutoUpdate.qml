@@ -325,6 +325,7 @@ Singleton {
             root.forward(["act", "power", "0"]);
             return;
         }
+        GlobalStates.sessionRestartFirst = true;
         GlobalStates.sessionOpen = true;
     }
 

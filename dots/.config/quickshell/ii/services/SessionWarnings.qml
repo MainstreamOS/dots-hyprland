@@ -2,6 +2,7 @@ pragma Singleton
 
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,8 +12,12 @@ Singleton {
 
     property bool packageManagerRunning: false
     property bool downloadRunning: false
+    // An update started from Settings or on its own; AutoUpdate watches both.
+    readonly property bool updateRunning: AutoUpdate.running
+    readonly property bool bootBroken: AutoUpdate.bootBroken
 
     function refresh() {
+        AutoUpdate.tick();
         packageManagerRunning = false;
         downloadRunning = false;
         detectPackageManagerProc.running = false;

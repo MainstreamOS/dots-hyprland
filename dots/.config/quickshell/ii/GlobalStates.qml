@@ -166,6 +166,8 @@ Singleton {
     property bool screenUnlockFailed: false
     property bool screenTranslatorOpen: false
     property bool sessionOpen: false
+    // Set just before opening the power menu to start it on Restart; cleared when it closes.
+    property bool sessionRestartFirst: false
     property bool superDown: false
     property bool superReleaseMightTrigger: true
     property bool wallpaperSelectorOpen: false

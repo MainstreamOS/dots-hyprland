@@ -152,6 +152,28 @@ Scope {
                         color: Appearance.m3colors.m3errorContainer
                     }
                 }
+
+                Loader {
+                    Layout.alignment: Qt.AlignHCenter
+                    active: SessionWarnings.updateRunning
+                    visible: active
+                    sourceComponent: DescriptionLabel {
+                        text: Translation.tr("Mainstream is updating. Shutting down now will interrupt the update.")
+                        textColor: Appearance.m3colors.m3onErrorContainer
+                        color: Appearance.m3colors.m3errorContainer
+                    }
+                }
+
+                Loader {
+                    Layout.alignment: Qt.AlignHCenter
+                    active: SessionWarnings.bootBroken
+                    visible: active
+                    sourceComponent: DescriptionLabel {
+                        text: Translation.tr("Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.")
+                        textColor: Appearance.m3colors.m3onErrorContainer
+                        color: Appearance.m3colors.m3errorContainer
+                    }
+                }
             }
 
             Component {
@@ -168,7 +190,7 @@ Scope {
                     SessionActionButton {
                         size: fullGrid.buttonSize
                         id: sessionLock
-                        focus: sessionRoot.visible
+                        focus: sessionRoot.visible && !GlobalStates.sessionRestartFirst
                         buttonIcon: "lock"
                         buttonText: Translation.tr("Lock")
                         onClicked: {
@@ -269,6 +291,7 @@ Scope {
                     SessionActionButton {
                         size: fullGrid.buttonSize
                         id: sessionReboot
+                        focus: sessionRoot.visible && GlobalStates.sessionRestartFirst
                         buttonIcon: "restart_alt"
                         buttonText: Translation.tr("Reboot")
                         onClicked: {
@@ -313,7 +336,7 @@ Scope {
 
                     SessionActionButton {
                         id: simpleLock
-                        focus: sessionRoot.visible
+                        focus: sessionRoot.visible && !GlobalStates.sessionRestartFirst
                         size: simpleRow.buttonSize
                         buttonIcon: "lock"
                         buttonText: Translation.tr("Lock")
@@ -345,6 +368,7 @@ Scope {
                     }
                     SessionActionButton {
                         id: simpleReboot
+                        focus: sessionRoot.visible && GlobalStates.sessionRestartFirst
                         size: simpleRow.buttonSize
                         buttonIcon: "restart_alt"
                         buttonText: Translation.tr("Reboot")
@@ -398,6 +422,14 @@ Scope {
             anchors.centerIn: parent
             color: descriptionLabel.textColor
             text: descriptionLabel.text
+        }
+    }
+
+    Connections {
+        target: GlobalStates
+        function onSessionOpenChanged() {
+            if (!GlobalStates.sessionOpen)
+                GlobalStates.sessionRestartFirst = false;
         }
     }
 
