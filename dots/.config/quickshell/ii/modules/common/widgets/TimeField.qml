@@ -78,11 +78,12 @@ RowLayout {
         from: 0
         to: 59
         value: root.parsed.minute
+        textFromValue: minute => String(minute).padStart(2, "0")
         onValueChanged: root.commit(root.displayHour, value)
     }
 
+    // As wide as its text, which a fixed width cut to "P..." in larger fonts.
     StyledComboBox {
-        Layout.preferredWidth: 80
         Layout.fillWidth: false
         visible: DateTime.use12HourClock && root.meridiem === ""
         model: [DateTime.amText, DateTime.pmText]
