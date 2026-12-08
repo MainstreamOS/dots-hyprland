@@ -291,6 +291,46 @@ ContentPage {
                 link: "https://github.com/BlueManCZ/hyprmod"
             }
             ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-gloriouseggroll.png`
+                name: "GE-Proton"
+                subtitle: Translation.tr("GloriousEggroll · Base of Proton Mainstream")
+                link: "https://github.com/GloriousEggroll/proton-ge-custom"
+                donateLink: "https://www.patreon.com/gloriouseggroll"
+            }
+            ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-firelzrd.png`
+                name: "BORE"
+                subtitle: Translation.tr("Masahito Suzuki · CPU scheduler")
+                link: "https://github.com/firelzrd/bore-scheduler"
+                donateLink: "https://ko-fi.com/firelzrd"
+            }
+            ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-cachyos.png`
+                name: "CachyOS"
+                subtitle: Translation.tr("Kernel and Proton patches")
+                link: "https://cachyos.org"
+                donateLink: "https://www.patreon.com/CachyOS"
+            }
+            ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-t2linux.png`
+                name: "t2linux"
+                subtitle: Translation.tr("Patches for T2 Macs")
+                link: "https://github.com/t2linux/linux-t2-patches"
+            }
+            ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-omarchy.png`
+                name: "Omarchy"
+                subtitle: Translation.tr("Hardware fixes")
+                link: "https://github.com/omacom/omarchy-pkgs"
+            }
+            ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-asahilinux.png`
+                name: "Asahi Linux"
+                subtitle: Translation.tr("Apple hardware drivers")
+                link: "https://github.com/AsahiLinux/linux"
+                donateLink: "https://github.com/sponsors/AsahiLinux"
+            }
+            ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-archlinux.png`
                 name: "Arch Linux"
                 subtitle: Translation.tr("Base distribution")
@@ -305,9 +345,11 @@ ContentPage {
         icon: "construction"
         title: Translation.tr("Built With")
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 20
+            columns: Math.max(1, Math.min(4, Math.floor((width + columnSpacing) / (110 + columnSpacing))))
+            columnSpacing: 20
+            rowSpacing: 20
             Layout.topMargin: 10
             Layout.bottomMargin: 10
 
@@ -315,6 +357,16 @@ ContentPage {
                 image: `${Directories.home}/.local/share/icons/about-hyprwm.png`
                 name: "Hyprland"
                 link: "https://hypr.land"
+            }
+            BuiltWithCard {
+                image: `${Directories.home}/.local/share/icons/about-valve.png`
+                name: "gamescope"
+                link: "https://github.com/ValveSoftware/gamescope"
+            }
+            BuiltWithCard {
+                image: `${Directories.home}/.local/share/icons/about-kde.png`
+                name: "KDE Connect"
+                link: "https://kdeconnect.kde.org"
             }
             BuiltWithCard {
                 image: `${Directories.home}/.local/share/icons/about-iniox.png`
@@ -327,9 +379,19 @@ ContentPage {
                 link: "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme"
             }
             BuiltWithCard {
+                image: `${Directories.home}/.local/share/icons/about-limine.png`
+                name: "Limine"
+                link: "https://github.com/Limine-Bootloader/Limine"
+            }
+            BuiltWithCard {
                 image: `${Directories.home}/.local/share/icons/about-zesko.png`
                 name: Translation.tr("Limine tools")
                 link: "https://gitlab.com/Zesko/limine-entry-tool"
+            }
+            BuiltWithCard {
+                image: `${Directories.home}/.local/share/icons/about-opensuse.png`
+                name: "Snapper"
+                link: "https://github.com/openSUSE/snapper"
             }
         }
     }

@@ -3860,5 +3860,11 @@
   "Automatic updates arrive with the next update. Press Start update to get them.": "Automatic updates arrive with the next update. Press Start update to get them.",
   "Only administrators can turn on automatic updates.": "Only administrators can turn on automatic updates.",
   "Couldn't turn on automatic updates. Nothing was changed.": "Couldn't turn on automatic updates. Nothing was changed.",
-  "Couldn't turn off automatic updates. Try again.": "Couldn't turn off automatic updates. Try again."
+  "Couldn't turn off automatic updates. Try again.": "Couldn't turn off automatic updates. Try again.",
+  "GloriousEggroll · Base of Proton Mainstream": "GloriousEggroll · Base of Proton Mainstream",
+  "Masahito Suzuki · CPU scheduler": "Masahito Suzuki · CPU scheduler",
+  "Kernel and Proton patches": "Kernel and Proton patches",
+  "Patches for T2 Macs": "Patches for T2 Macs",
+  "Hardware fixes": "Hardware fixes",
+  "Apple hardware drivers": "Apple hardware drivers"
 }
