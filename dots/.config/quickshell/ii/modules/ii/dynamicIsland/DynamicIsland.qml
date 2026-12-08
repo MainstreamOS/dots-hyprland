@@ -239,6 +239,10 @@ Scope {
                     if (fileDrop.containsDrag) { restart(); return; }
                     if (content.item?.busy ?? false) { restart(); return; }
                     window.opened = false;
+                    // Once the pointer has been and gone, an alert closes as fast as any other open;
+                    // only a ringing call stays up for its full time.
+                    if (IslandState.alertOpen && IslandState.calls.length === 0)
+                        IslandState.alertOpen = false;
                 }
             }
             // Keep a small input region on the edge while the island slides
