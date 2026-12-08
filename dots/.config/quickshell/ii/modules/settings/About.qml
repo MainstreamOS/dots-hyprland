@@ -237,7 +237,7 @@ ContentPage {
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/illogical-impulse.svg`
                 name: Translation.tr("illogical-impulse")
-                subtitle: Translation.tr("end-4 — Dotfiles")
+                subtitle: Translation.tr("end-4 · Desktop shell")
                 link: "https://github.com/end-4/dots-hyprland"
                 donateLink: "https://github.com/sponsors/end-4"
             }
