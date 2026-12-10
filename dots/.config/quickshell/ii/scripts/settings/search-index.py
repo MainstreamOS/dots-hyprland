@@ -24,7 +24,7 @@ CLEANUP_ROWS = re.compile(r"^    readonly property var cleanupRows: \[(.*?)^    
 SECTION_TYPES = {"ContentSection", "ContentSubsection"}
 # Sections Settings doesn't show yet, by the switch that turns each on.
 UNOFFERED_TYPES = set() if re.search(r"property bool antiCheatOffered: true\b",
-                                     (SHELL / "services/SystemSecurity.qml").read_text(encoding="utf-8")) else {"AntiCheatSection"}
+                                     (SHELL / "services/SystemSecurity.qml").read_text(encoding="utf-8")) else {"AntiCheatSection", "SecureBootSection"}
 DESCRIPTION_FIELDS = {"tooltipText", "tooltip", "description"}
 NON_NAVIGABLE_TYPES = {"Window", "ApplicationWindow", "QtObject", "ContextMenuItem", "MenuItem", "WifiSignInForm"}
 TEXT_TYPES = {"StyledText", "Text", "Label", "Caption", "NoticeBox", "SubtleNoticeBox"}

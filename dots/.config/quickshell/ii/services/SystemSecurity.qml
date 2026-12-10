@@ -91,8 +91,9 @@ Singleton {
     // Kept here so it survives the page being rebuilt on a theme change.
     readonly property alias busyAction: core.busyAction
     readonly property alias busy: core.busy
-    // Off until Epic recognizes Mainstream's signing key for Easy Anti-Cheat on Linux. It shows the
-    // Anti-Cheat Games section, its search results and the Anti-Cheat kernel in Settings.
+    // Off until Epic recognizes Mainstream's signing key for Easy Anti-Cheat on Linux, which is all
+    // they are for. It shows the Anti-Cheat Games and Secure Boot sections, their search results and
+    // the Anti-Cheat kernel in Settings.
     readonly property bool antiCheatOffered: false
     // The section the running change reports to.
     property string busyScope: ""
