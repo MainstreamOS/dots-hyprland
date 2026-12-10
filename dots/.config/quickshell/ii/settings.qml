@@ -159,7 +159,7 @@ ApplicationWindow {
         },
         {
             group: 4,
-            name: Translation.tr("Update"),
+            name: Translation.tr("Update@@page"),
             icon: "system_update_alt",
             component: "modules/settings/UpdateConfig.qml"
         },

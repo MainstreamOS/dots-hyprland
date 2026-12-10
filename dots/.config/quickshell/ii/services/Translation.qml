@@ -77,15 +77,19 @@ Singleton {
         }
     }
 
+    // A key may carry a context after "@@" ("Update@@page") to translate apart from the same English
+    // elsewhere; untranslated, it shows the text before the marker.
     function tr(text) {
         // Special cases
         if (!text) return "";
         var key = text.toString();
+        var marker = key.indexOf("@@");
+        var source = marker >= 0 ? key.substring(0, marker) : key;
         if (root.isLoading || (!root?.translations?.hasOwnProperty(key) && !root?.generatedTranslations?.hasOwnProperty(key)))
-            return key;
-        
+            return source;
+
         // Normal cases
-        var translation = root.translations[key] || root.generatedTranslations[key] || key;
+        var translation = root.translations[key] || root.generatedTranslations[key] || source;
         // print(key, "-> [", root.translations[key], root.generatedTranslations[key], key, "] ->", translation);
         if (translation.endsWith(root.translationKeepSuffix)) {
             translation = translation.substring(0, translation.length - root.translationKeepSuffix.length).trim();
