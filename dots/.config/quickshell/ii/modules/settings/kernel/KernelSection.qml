@@ -85,7 +85,9 @@ ContentSection {
     }
 
     Repeater {
-        model: root.cards
+        // An installed Anti-Cheat kernel stays listed so it can be removed.
+        model: root.cards.filter(card => card.name !== SystemKernels.eacKernel || SystemSecurity.antiCheatOffered
+            || SystemKernels.info(card.name).installed)
 
         SecurityCard {
             id: card

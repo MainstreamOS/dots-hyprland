@@ -3928,5 +3928,6 @@
   "Technical checks Easy Anti-Cheat runs at game launch. Five of them only activate in Anti-Cheat mode.": "Technical checks Easy Anti-Cheat runs at game launch. Five of them only activate in Anti-Cheat mode.",
   "Hide checks": "Hide checks",
   "Show checks": "Show checks",
-  "Checked in Anti-Cheat mode.": "Checked in Anti-Cheat mode."
+  "Checked in Anti-Cheat mode.": "Checked in Anti-Cheat mode.",
+  "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working."
 }

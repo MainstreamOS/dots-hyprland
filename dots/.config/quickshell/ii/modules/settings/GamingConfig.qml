@@ -265,7 +265,12 @@ ContentPage {
 
     KernelSection {}
 
-    AntiCheatSection {}
+    Loader {
+        Layout.fillWidth: true
+        active: SystemSecurity.antiCheatOffered
+        visible: active
+        sourceComponent: AntiCheatSection {}
+    }
 
     SecureBootSection {}
 }

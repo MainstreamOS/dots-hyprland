@@ -22,6 +22,9 @@ OPTION_LABEL = re.compile(rf"\bdisplayName:\s*{TRANSLATION_CALL}")
 CLEANUP_LABEL = re.compile(rf"\bname:\s*{TRANSLATION_CALL}")
 CLEANUP_ROWS = re.compile(r"^    readonly property var cleanupRows: \[(.*?)^    \]", re.MULTILINE | re.DOTALL)
 SECTION_TYPES = {"ContentSection", "ContentSubsection"}
+# Sections Settings doesn't show yet, by the switch that turns each on.
+UNOFFERED_TYPES = set() if re.search(r"property bool antiCheatOffered: true\b",
+                                     (SHELL / "services/SystemSecurity.qml").read_text(encoding="utf-8")) else {"AntiCheatSection"}
 DESCRIPTION_FIELDS = {"tooltipText", "tooltip", "description"}
 NON_NAVIGABLE_TYPES = {"Window", "ApplicationWindow", "QtObject", "ContextMenuItem", "MenuItem", "WifiSignInForm"}
 TEXT_TYPES = {"StyledText", "Text", "Label", "Caption", "NoticeBox", "SubtleNoticeBox"}
@@ -131,7 +134,8 @@ def labels_in(file):
 def hidden(obj):
     # Dialogs, popups and action-only editors. Results point to settings that
     # a normal page visit can reveal directly.
-    return any(parent["definition"] or parent["type"] in NON_NAVIGABLE_TYPES or parent["type"].endswith(("Dialog", "Popup", "Menu"))
+    return any(parent["definition"] or parent["type"] in NON_NAVIGABLE_TYPES | UNOFFERED_TYPES
+               or parent["type"].endswith(("Dialog", "Popup", "Menu"))
                for parent in [*obj["parents"], obj])
 
 

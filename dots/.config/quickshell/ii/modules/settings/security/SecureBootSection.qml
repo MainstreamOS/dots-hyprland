@@ -59,7 +59,9 @@ ContentSection {
 
     Caption {
         Layout.bottomMargin: 4
-        text: Translation.tr("Anti-cheat games require Secure Boot. Setting it up here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.")
+        text: SystemSecurity.antiCheatOffered
+            ? Translation.tr("Anti-cheat games require Secure Boot. Setting it up here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.")
+            : Translation.tr("Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.")
     }
 
     ServiceNotices {
