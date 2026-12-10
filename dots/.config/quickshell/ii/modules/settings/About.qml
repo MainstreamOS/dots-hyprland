@@ -237,70 +237,70 @@ ContentPage {
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/illogical-impulse.svg`
                 name: Translation.tr("illogical-impulse")
-                subtitle: Translation.tr("end-4 · Desktop shell")
+                subtitle: Translation.tr("end-4 - Desktop shell")
                 link: "https://github.com/end-4/dots-hyprland"
                 donateLink: "https://github.com/sponsors/end-4"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-pctrade.png`
                 name: "end4-pC"
-                subtitle: Translation.tr("pctrade · Widgets, Media tab")
+                subtitle: Translation.tr("pctrade - Widgets, Media tab")
                 link: "https://github.com/pctrade/end4-pC"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-georgeglarson.jpg`
                 name: "Rust Connect"
-                subtitle: Translation.tr("George Larson — Phone integration")
+                subtitle: Translation.tr("George Larson - Phone integration")
                 link: "https://github.com/georgeglarson/rust-connect"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-yayuuu.png`
                 name: Translation.tr("Scroll Overview")
-                subtitle: Translation.tr("yayuuu — Hyprland plugin")
+                subtitle: Translation.tr("yayuuu - Hyprland plugin")
                 link: "https://github.com/yayuuu/hyprland-scroll-overview"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-outfoxxed.png`
                 name: "Quickshell"
-                subtitle: Translation.tr("outfoxxed — Shell framework")
+                subtitle: Translation.tr("outfoxxed - Shell framework")
                 link: "https://git.outfoxxed.me/quickshell/quickshell"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-calamares.png`
                 name: "Calamares"
-                subtitle: Translation.tr("Calamares Team — Installer")
+                subtitle: Translation.tr("Calamares Team - Installer")
                 link: "https://calamares.io"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-ful1e5.png`
                 name: "Bibata Cursor"
-                subtitle: Translation.tr("ful1e5 — Cursor theme")
+                subtitle: Translation.tr("ful1e5 - Cursor theme")
                 link: "https://github.com/ful1e5/Bibata_Cursor"
                 donateLink: "https://github.com/sponsors/ful1e5"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/xcaptain09.png`
                 name: "Pixie"
-                subtitle: Translation.tr("xCaptaiN09 · SDDM theme")
+                subtitle: Translation.tr("xCaptaiN09 - SDDM theme")
                 link: "https://github.com/xCaptaiN09/pixie-sddm"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-bluemancz.png`
                 name: "hyprmod"
-                subtitle: Translation.tr("BlueManCZ — Keybinds Settings")
+                subtitle: Translation.tr("BlueManCZ - Keybinds Settings")
                 link: "https://github.com/BlueManCZ/hyprmod"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-gloriouseggroll.png`
                 name: "GE-Proton"
-                subtitle: Translation.tr("GloriousEggroll · Base of Proton Mainstream")
+                subtitle: Translation.tr("GloriousEggroll - Base of Proton Mainstream")
                 link: "https://github.com/GloriousEggroll/proton-ge-custom"
                 donateLink: "https://www.patreon.com/gloriouseggroll"
             }
             ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-firelzrd.png`
                 name: "BORE"
-                subtitle: Translation.tr("Masahito Suzuki · CPU scheduler")
+                subtitle: Translation.tr("Masahito Suzuki - CPU scheduler")
                 link: "https://github.com/firelzrd/bore-scheduler"
                 donateLink: "https://ko-fi.com/firelzrd"
             }
