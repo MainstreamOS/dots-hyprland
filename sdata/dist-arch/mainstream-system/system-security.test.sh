@@ -117,10 +117,10 @@ PROBE_SHAPE='
         | all(type == "boolean")) and
     (.unsupportedReason | IN("", "snapshot", "boot-tools")) and
     (.antiCheat | type == "object") and
-    (.antiCheat | keys == (["tpm2", "measuredBoot", "iommu", "iommuPassthrough",
+    (.antiCheat | keys == (["tpm2", "measuredBoot", "iommu", "iommuPassthrough", "iommuFirmware",
                             "lockdown", "kexecDisabled", "bpfLsm", "kernelInstalled",
                             "startReady", "certificateEnrolled", "startedThroughIt", "startSkipped"] | sort)) and
-    (.antiCheat | [.tpm2, .measuredBoot, .iommu, .iommuPassthrough, .kexecDisabled, .bpfLsm,
+    (.antiCheat | [.tpm2, .measuredBoot, .iommu, .iommuPassthrough, .iommuFirmware, .kexecDisabled, .bpfLsm,
                    .kernelInstalled, .startReady, .certificateEnrolled, .startedThroughIt, .startSkipped]
         | all(type == "boolean")) and
     (.antiCheat.lockdown | IN("none", "integrity", "confidentiality", "unknown"))
@@ -207,6 +207,7 @@ probe() {  # the arguments are this run's settings, as NAME=value
         TPM_PCR_DIR="$S_NONE/pcr-sha256" \
         SYS_IOMMU_CLASS="$S_NONE/iommu" \
         SYS_IOMMU_GROUPS="$S_NONE/iommu_groups" \
+        ACPI_TABLES_DIR="$S_NONE/acpi-tables" \
         SYS_LOCKDOWN="$S_NONE/lockdown" \
         SYS_LSM="$S_NONE/lsm" \
         PROC_KEXEC_LOAD_DISABLED="$S_NONE/kexec_load_disabled" \
@@ -345,7 +346,7 @@ anticheat() {  # prints one antiCheat field for the given settings
 
 json_3e=$(probe)
 assert_jq "$json_3e" '.antiCheat == {
-    tpm2: false, measuredBoot: false, iommu: false, iommuPassthrough: false,
+    tpm2: false, measuredBoot: false, iommu: false, iommuPassthrough: false, iommuFirmware: false,
     lockdown: "unknown", kexecDisabled: false, bpfLsm: false,
     kernelInstalled: false, startReady: false, certificateEnrolled: false, startedThroughIt: false,
     startSkipped: false
@@ -410,6 +411,14 @@ assert_eq "$(iommu_pair SYS_IOMMU_CLASS="$AC/iommu" SYS_IOMMU_GROUPS="$AC/groups
 printf 'identity\n' >"$AC/groups/1/type"
 assert_eq "$(iommu_pair SYS_IOMMU_CLASS="$AC/iommu" SYS_IOMMU_GROUPS="$AC/groups")" "true true" \
     "iommu: one group passed through"
+mkdir -p "$AC/acpi-none" "$AC/acpi-intel" "$AC/acpi-amd"
+: >"$AC/acpi-intel/DMAR"
+: >"$AC/acpi-amd/IVRS"
+assert_eq "$(anticheat iommuFirmware ACPI_TABLES_DIR="$AC/acpi-none")" "false" "iommuFirmware: no DMAR or IVRS table"
+assert_eq "$(anticheat iommuFirmware ACPI_TABLES_DIR="$AC/acpi-intel")" "true" "iommuFirmware: Intel VT-d (DMAR)"
+assert_eq "$(anticheat iommuFirmware ACPI_TABLES_DIR="$AC/acpi-amd")" "true" "iommuFirmware: AMD-Vi (IVRS)"
+assert_eq "$(iommu_pair SYS_IOMMU_CLASS="$AC/iommu-empty" SYS_IOMMU_GROUPS="$AC/groups-empty" ACPI_TABLES_DIR="$AC/acpi-intel")" "false false" \
+    "iommu: on in the firmware but unused by the kernel still reads inactive"
 
 for word in none integrity confidentiality; do
     line='none integrity confidentiality'
@@ -455,7 +464,7 @@ printf 'capability,landlock,lockdown,yama,bpf' >"$AC/lsm"
 json_3e=$(probe TPM_VERSION_FILE="$AC/tpm_version_major" TPM_PCR_DIR="$AC/pcr-sha256" SYS_LOCKDOWN="$AC/lockdown" \
                 PROC_KEXEC_LOAD_DISABLED="$AC/kexec_load_disabled" SYS_LSM="$AC/lsm")
 assert_jq "$json_3e" '.antiCheat == {
-    tpm2: true, measuredBoot: true, iommu: false, iommuPassthrough: false,
+    tpm2: true, measuredBoot: true, iommu: false, iommuPassthrough: false, iommuFirmware: false,
     lockdown: "none", kexecDisabled: false, bpfLsm: true,
     kernelInstalled: false, startReady: false, certificateEnrolled: false, startedThroughIt: false,
     startSkipped: false

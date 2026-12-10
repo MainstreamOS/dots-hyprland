@@ -4,78 +4,64 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-// What Easy Anti-Cheat on Linux checks before a protected game starts, and
-// how each item stands in this session.
+// Setting up a PC for games that use Easy Anti-Cheat on Linux, as steps that
+// tick themselves off from what the PC reports. The step to do now holds the
+// button, and an undone step comes back when something regresses.
 ContentSection {
     id: root
     objectName: "antiCheat"
     icon: "sports_esports"
     title: Translation.tr("Anti-Cheat Games")
 
-    // Epic's published list for Easy Anti-Cheat on Linux, in the order a
-    // person can act on it: what Settings and the firmware menu can turn on
-    // first, then what a start sets.
-    readonly property var checks: [
-        {
-            met: SystemSecurity.secureBoot,
-            what: Translation.tr("Secure Boot is on"),
-            fix: Translation.tr("Set it up in the Secure Boot section.")
-        },
-        {
-            met: SystemSecurity.tpm2,
-            what: Translation.tr("Security chip is on (TPM 2.0)"),
-            fix: Translation.tr("Turn on the TPM in UEFI setup. It may be called fTPM, PTT or Security Device.")
-        },
-        {
-            met: SystemSecurity.iommu && !SystemSecurity.iommuPassthrough,
-            what: Translation.tr("Devices cannot read game memory (IOMMU)"),
-            fix: SystemSecurity.iommu
-                ? Translation.tr("IOMMU is currently in passthrough mode.")
-                : Translation.tr("Turn on IOMMU in UEFI setup. It may be called AMD-Vi, VT-d, or DMA protection.")
-        },
-        {
-            met: SystemSecurity.measuredBoot,
-            what: Translation.tr("Startup is recorded by the security chip (measured boot)"),
-            fix: Translation.tr("Not recorded during this boot.")
-        },
-        {
-            met: SystemSecurity.bpfLsm,
-            what: Translation.tr("Games can guard their own memory (BPF)"),
-            fix: Translation.tr("Not active in this session.")
-        },
-        {
-            met: SystemSecurity.lockedDown,
-            what: Translation.tr("Kernel is locked against changes (lockdown)"),
-            fix: Translation.tr("Not active in this session.")
-        },
-        {
-            met: SystemSecurity.kexecDisabled,
-            what: Translation.tr("Kernel cannot be swapped while running (kexec off)"),
-            fix: Translation.tr("Not active in this session.")
-        },
-        {
-            // Met once Epic lists Mainstream's key.
-            met: false,
-            what: Translation.tr("Kernel is signed by a trusted publisher"),
-            fix: SystemSecurity.acStartedThroughIt
-                ? Translation.tr("This session is signed by Mainstream. Protected games will accept it once Epic approves Mainstream's signing key.")
-                : Translation.tr("Boot into Anti-Cheat mode below. Protected games will accept it once Epic approves Mainstream's signing key.")
-        }
+    readonly property string eacKernel: SystemKernels.eacKernel
+    readonly property var kernelInfo: SystemKernels.info(root.eacKernel)
+    readonly property bool driverMissing: SystemKernels.loaded && root.kernelInfo.driverMissing
+    readonly property bool driverUnsupported: SystemKernels.loaded && root.kernelInfo.driverUnsupported
+
+    // Why no step can be acted on, or nothing.
+    readonly property string blocked: {
+        if (!SystemSecurity.loaded)
+            return "loading";
+        if (!SystemSecurity.uefi)
+            return "legacy";
+        if (!SystemSecurity.helper)
+            return "update";
+        if (SystemSecurity.unsupportedReason === "snapshot")
+            return "snapshot";
+        return "";
+    }
+
+    // Mainstream's keys are in the firmware and on this system.
+    readonly property bool keysEnrolled: SystemSecurity.sbctlKeysExist && !SystemSecurity.firmwareLacksKeys
+    // Intel kernels leave the IOMMU unused outside Anti-Cheat mode, so the firmware's table says it's on.
+    readonly property bool iommuOn: SystemSecurity.iommuFirmware || SystemSecurity.iommu
+
+    readonly property var done: [
+        (root.kernelInfo.installed || SystemSecurity.acKernelInstalled) && !root.driverMissing,
+        SystemSecurity.setupMode
+            || ((SystemSecurity.sbctlKeysExist || SystemSecurity.signingKeysKept) && !SystemSecurity.firmwareLacksKeys),
+        root.keysEnrolled && SystemSecurity.sbctlVerified,
+        root.keysEnrolled && SystemSecurity.secureBoot && SystemSecurity.tpm2 && root.iommuOn,
+        SystemSecurity.acStartReady,
+        SystemSecurity.acStartedThroughIt
     ]
-    readonly property int metCount: root.checks.filter(check => check.met).length
+    readonly property int doneCount: root.done.filter(d => d).length
+    readonly property bool setupDone: root.done.slice(0, 5).every(d => d)
+    // The one step to do now, or -1.
+    readonly property int currentStep: root.blocked.length > 0 ? -1 : root.done.indexOf(false)
 
-    // One confirmation is open at a time.
-    property string openPanel: ""
+    // Only true while running in Anti-Cheat mode, whose kernel options set them.
+    readonly property bool iommuActive: SystemSecurity.iommu && !SystemSecurity.iommuPassthrough
+    readonly property bool sessionPassed: root.iommuActive && SystemSecurity.measuredBoot && SystemSecurity.bpfLsm
+        && SystemSecurity.lockedDown && SystemSecurity.kexecDisabled
 
-    function togglePanel(name) {
-        root.openPanel = root.openPanel === name ? "" : name;
-    }
+    readonly property bool showRemove: SystemSecurity.loaded && SystemSecurity.acStartReady
+    readonly property int rowCount: 7 + (root.showRemove ? 1 : 0)
 
-    function closePanel() {
-        root.openPanel = "";
-    }
+    readonly property bool canRestartToFirmware: !SystemSecurity.busy && !SystemSecurity.restarting
+        && !SystemKernels.busy && !GamingTuning.busy
 
-    // Why the anti-cheat start cannot be set up here, or nothing.
+    // Why Anti-Cheat mode can't be set up yet, or nothing.
     readonly property string startBlocked: {
         if (!SystemSecurity.uefi)
             return Translation.tr("Anti-Cheat mode requires UEFI firmware.");
@@ -88,6 +74,36 @@ ContentSection {
         return "";
     }
 
+    // Why the Anti-Cheat kernel can't be installed here, or nothing.
+    readonly property string installBlocked: {
+        if (!SystemKernels.loaded)
+            return "";
+        if (SystemKernels.helper && !SystemKernels.canUseEac)
+            return Translation.tr("Update Mainstream to install or remove this kernel.");
+        if (!root.kernelInfo.cpuSupported)
+            return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
+        if (!root.kernelInfo.available)
+            return Translation.tr("Not available in the repositories yet.");
+        if (root.kernelInfo.driverUnsupported)
+            return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
+        if (SystemKernels.roomShort)
+            return Translation.tr("Not enough free space on the boot partition for another kernel.");
+        if (SystemKernels.busy && SystemKernels.busyKernel !== root.eacKernel)
+            return Translation.tr("Wait for the other kernel change to finish.");
+        return "";
+    }
+
+    // One confirmation is open at a time.
+    property string openPanel: ""
+
+    function togglePanel(name) {
+        root.openPanel = root.openPanel === name ? "" : name;
+    }
+
+    function closePanel() {
+        root.openPanel = "";
+    }
+
     Connections {
         target: SystemSecurity
         function onBusyChanged() {
@@ -96,102 +112,512 @@ ContentSection {
         }
     }
 
-    Component.onCompleted: SystemSecurity.watch()
-    Component.onDestruction: SystemSecurity.unwatch()
-
-    Caption {
-        Layout.bottomMargin: 4
-        text: Translation.tr("Some online games verify how your PC booted before letting you play. These checks follow Epic's Easy Anti-Cheat requirements for Linux, though each game makes the final check at launch.")
+    Connections {
+        target: SystemKernels
+        function onBusyChanged() {
+            if (SystemKernels.busy)
+                root.closePanel();
+        }
     }
 
-    NoticeBox {
+    Component.onCompleted: {
+        SystemSecurity.watch();
+        SystemKernels.watch();
+    }
+    Component.onDestruction: {
+        SystemSecurity.unwatch();
+        SystemKernels.unwatch();
+    }
+
+    // One step of the setup, joined to the rows around it. Its body shows while it's the step to do now.
+    component StepRow: GroupedRowBackground {
+        id: stepRow
+        required property int step
+        property string title: ""
+        // What has to happen first, shown while the step waits its turn.
+        property string waitsFor: ""
+        default property alias body: bodyColumn.data
+        readonly property bool isDone: root.done[stepRow.step] === true
+        readonly property bool isCurrent: root.currentStep === stepRow.step
+
+        index: stepRow.step + 1
+        count: root.rowCount
+        outerRadius: Appearance.rounding.normal
+        innerRadius: Appearance.rounding.unsharpenmore
         Layout.fillWidth: true
-        visible: SystemSecurity.closeRefused && SystemSecurity.busyAction.startsWith("ac-")
-        materialIcon: "lock"
-        text: Translation.tr("Settings will stay open until this finishes.")
-    }
+        implicitHeight: stepLayout.implicitHeight + Appearance.rounding.small * 2
+        color: Appearance.colors.colLayer1
 
-    SecurityCard {
-        available: SystemSecurity.loaded
-        icon: "shield"
-        title: Translation.tr("Easy Anti-Cheat")
-        pillText: SystemSecurity.loaded
-            ? Translation.tr("%1 of %2 met").arg(root.metCount).arg(root.checks.length)
-            : SystemSecurity.pendingPill
-        description: Translation.tr("Protected games require all of these checks to pass in the same session.")
+        RowLayout {
+            id: stepLayout
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                margins: Appearance.rounding.small
+            }
+            spacing: 10
 
-        Repeater {
-            model: SystemSecurity.loaded ? root.checks : []
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignTop
+                text: stepRow.isDone ? "check_circle" : `counter_${stepRow.step + 1}`
+                iconSize: Appearance.font.pixelSize.larger
+                color: stepRow.isDone ? Appearance.m3colors.m3success
+                    : stepRow.isCurrent ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+            }
 
-            RowLayout {
-                id: checkRow
-                required property var modelData
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 6
 
-                MaterialSymbol {
-                    Layout.alignment: Qt.AlignTop
-                    text: checkRow.modelData.met ? "check_circle" : "radio_button_unchecked"
-                    iconSize: Appearance.font.pixelSize.larger
-                    color: checkRow.modelData.met ? Appearance.m3colors.m3success : Appearance.colors.colSubtext
-                }
-                ColumnLayout {
+                StyledText {
                     Layout.fillWidth: true
-                    spacing: 0
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: stepRow.isCurrent ? Font.Medium : Font.Normal
+                    color: stepRow.isDone || stepRow.isCurrent ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
+                    text: stepRow.title
+                }
 
-                    StyledText {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colOnLayer1
-                        text: checkRow.modelData.what
-                    }
-                    Caption {
-                        visible: !checkRow.modelData.met
-                        text: checkRow.modelData.fix
-                    }
+                Caption {
+                    visible: !stepRow.isDone && !stepRow.isCurrent && root.currentStep >= 0 && stepRow.waitsFor.length > 0
+                    text: stepRow.waitsFor
+                }
+
+                ColumnLayout {
+                    id: bodyColumn
+                    visible: stepRow.isCurrent
+                    Layout.fillWidth: true
+                    spacing: 8
                 }
             }
         }
     }
 
-    SecurityCard {
-        id: startCard
-        readonly property bool confirmingStart: root.openPanel === "ac-start"
-        readonly property bool confirmingRemove: root.openPanel === "ac-remove"
+    Caption {
+        Layout.bottomMargin: 4
+        text: Translation.tr("Prepare your PC for Easy Anti-Cheat on Linux. Each game still runs its own check at launch.")
+    }
 
-        available: SystemSecurity.loaded
-        icon: "rocket_launch"
-        title: Translation.tr("Anti-Cheat mode")
-        pillText: {
-            if (!SystemSecurity.loaded)
-                return SystemSecurity.pendingPill;
-            if (SystemSecurity.acStartedThroughIt)
-                return Translation.tr("In use");
-            return SystemSecurity.acStartReady ? Translation.tr("Ready") : Translation.tr("Not set up");
-        }
-        pillTone: SystemSecurity.acStartedThroughIt ? "success" : SystemSecurity.acStartReady ? "accent" : "neutral"
-        description: Translation.tr("A dedicated boot mode for protected games, using the Anti-Cheat kernel and a Mainstream-signed boot manager with Epic's required settings. Your normal setup stays untouched, and your next restart returns to it automatically.")
-        detailVisible: startCard.confirmingStart || startCard.confirmingRemove
+    NoticeBox {
+        Layout.fillWidth: true
+        materialIcon: "schedule"
+        text: Translation.tr("Mainstream's signing key is awaiting approval from Epic Games. Protected games won't accept Anti-Cheat mode yet, though setting up now prepares your PC.")
+    }
 
-        NoticeBox {
+    NoticeBox {
+        Layout.fillWidth: true
+        visible: SystemSecurity.closeRefused && SystemSecurity.busyScope === "antiCheat"
+        materialIcon: "lock"
+        text: Translation.tr("Settings will stay open until this finishes.")
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 2
+
+        // The header: what this is and how far along the PC is.
+        GroupedRowBackground {
+            index: 0
+            count: root.rowCount
+            outerRadius: Appearance.rounding.normal
+            innerRadius: Appearance.rounding.unsharpenmore
             Layout.fillWidth: true
-            visible: SystemSecurity.acStartSkipped && !SystemSecurity.restarting
-            materialIcon: "info"
-            text: Translation.tr("Your PC booted into your normal system instead. Turn off Fast Boot in UEFI setup and try again, or choose \"Mainstream OS (Anti-Cheat)\" from your UEFI boot menu at startup (F12 on Gigabyte, F8 on ASUS, F11 on MSI/ASRock).")
+            implicitHeight: headerColumn.implicitHeight + Appearance.rounding.small * 2
+            color: Appearance.colors.colLayer1
+
+            ColumnLayout {
+                id: headerColumn
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                    margins: Appearance.rounding.small
+                }
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    MaterialSymbol {
+                        text: "shield"
+                        iconSize: Appearance.font.pixelSize.hugeass
+                        color: SystemSecurity.acStartedThroughIt && root.sessionPassed ? Appearance.m3colors.m3success
+                            : root.setupDone ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            StyledText {
+                                text: Translation.tr("Anti-Cheat setup")
+                                elide: Text.ElideRight
+                                font.pixelSize: Appearance.font.pixelSize.normal
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnLayer1
+                            }
+
+                            StatusPill {
+                                caption: {
+                                    if (!SystemSecurity.loaded)
+                                        return SystemSecurity.pendingPill;
+                                    if (!SystemSecurity.uefi)
+                                        return Translation.tr("Legacy BIOS");
+                                    if (!SystemSecurity.helper)
+                                        return Translation.tr("Update needed");
+                                    if (SystemSecurity.unsupportedReason === "snapshot")
+                                        return Translation.tr("Snapshot");
+                                    if (!root.done[0] && SystemKernels.loaded && !root.kernelInfo.cpuSupported)
+                                        return Translation.tr("Unavailable");
+                                    if (SystemSecurity.acStartedThroughIt)
+                                        return root.doneCount === 6 && root.sessionPassed ? Translation.tr("In use") : Translation.tr("Attention needed");
+                                    if (root.setupDone)
+                                        return root.driverUnsupported ? Translation.tr("Attention needed") : Translation.tr("Ready");
+                                    return Translation.tr("%1 of %2 done").arg(root.doneCount).arg(6);
+                                }
+                                tone: {
+                                    if (root.blocked.length > 0)
+                                        return "neutral";
+                                    if (SystemSecurity.acStartedThroughIt)
+                                        return root.doneCount === 6 && root.sessionPassed ? "success" : "neutral";
+                                    return root.setupDone && !root.driverUnsupported ? "accent" : "neutral";
+                                }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        Caption {
+                            text: Translation.tr("Follow these steps to set up Anti-Cheat mode. Normal startup stays untouched, and restarting returns to normal mode.")
+                        }
+                    }
+                }
+
+                NoticeBox {
+                    Layout.fillWidth: true
+                    visible: SystemSecurity.probeFailed
+                    materialIcon: "error"
+                    text: Translation.tr("Couldn't read security status. Try refreshing.")
+                }
+
+                NoticeBox {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    materialIcon: SystemSecurity.acStartedThroughIt && root.doneCount === 6 && root.sessionPassed ? "verified_user" : "info"
+                    text: {
+                        switch (root.blocked) {
+                        case "legacy":
+                            return Translation.tr("Anti-Cheat mode requires UEFI firmware and isn't available in Legacy BIOS mode.");
+                        case "update":
+                            return Translation.tr("Update Mainstream to set up Anti-Cheat mode.");
+                        case "snapshot":
+                            return Translation.tr("Boot and security setup can't change while running from a snapshot. Restart into the main system first.");
+                        case "loading":
+                            return "";
+                        }
+                        if (SystemSecurity.acStartedThroughIt) {
+                            if (root.doneCount < 6)
+                                return Translation.tr("Anti-Cheat mode is running, but some setup steps still need attention.");
+                            return root.sessionPassed
+                                ? Translation.tr("Anti-Cheat mode is active and all local checks passed. Restarting your PC returns to normal mode automatically.")
+                                : Translation.tr("Anti-Cheat mode is running, but some session protections didn't activate. See Easy Anti-Cheat checks below.");
+                        }
+                        // The step that carries this notice is not the one to do now.
+                        if (SystemSecurity.acStartSkipped && !SystemSecurity.restarting && root.currentStep !== 5)
+                            return Translation.tr("Your PC booted normally instead. Turn off Fast Boot in UEFI setup, or pick \"Mainstream OS (Anti-Cheat)\" in the boot menu (F12 Gigabyte, F8 ASUS, F11 MSI/ASRock).");
+                        return "";
+                    }
+                }
+            }
         }
 
-        Caption {
-            visible: !SystemSecurity.acStartReady && root.startBlocked.length > 0
-            text: root.startBlocked
-        }
+        StepRow {
+            step: 0
+            title: Translation.tr("Install Anti-Cheat kernel")
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: 8
+            Caption {
+                text: {
+                    if (SystemKernels.busyKernel === root.eacKernel && SystemKernels.busy)
+                        return Translation.tr("Downloading and installing. This can take several minutes.");
+                    if (root.driverMissing)
+                        return Translation.tr("The Anti-Cheat kernel is missing its NVIDIA modules. Remove and reinstall it in the Kernel section above.");
+                    return Translation.tr("Mainstream installs a locked-down kernel alongside current kernels. Normal startup stays untouched.");
+                }
+            }
+
+            Caption {
+                visible: !root.kernelInfo.installed && root.installBlocked.length > 0
+                text: root.installBlocked
+            }
 
             ActionButton {
-                visible: !SystemSecurity.acStartReady
+                visible: !root.kernelInfo.installed && root.openPanel !== "ac-install"
+                variant: "primary"
+                materialIcon: "download"
+                caption: Translation.tr("Install")
+                busyCaption: Translation.tr("Installing…")
+                busy: SystemKernels.busy && SystemKernels.busyKernel === root.eacKernel
+                enabled: SystemKernels.loaded && SystemKernels.canChange && !SystemSecurity.busy && !SystemSecurity.restarting
+                    && root.installBlocked.length === 0
+                onClicked: root.togglePanel("ac-install")
+            }
+
+            ConfirmRow {
+                visible: root.openPanel === "ac-install"
+                prompt: root.kernelInfo.downloadBytes > 0
+                    ? Translation.tr("Install the Anti-Cheat kernel (~%1 MB download)? Normal startup won't change.")
+                        .arg(Math.max(1, Math.round(root.kernelInfo.downloadBytes / 1048576)))
+                    : Translation.tr("Install the Anti-Cheat kernel? Normal startup won't change.")
+                actionVariant: "primary"
+                actionIcon: "download"
+                actionText: Translation.tr("Install")
+                actionEnabled: SystemKernels.canChange && root.installBlocked.length === 0
+                onCanceled: root.closePanel()
+                onConfirmed: {
+                    root.closePanel();
+                    SystemKernels.install(root.eacKernel);
+                }
+            }
+
+            ScopeMessage {
+                forScope: SystemKernels.messageScope
+            }
+        }
+
+        StepRow {
+            step: 1
+            title: Translation.tr("Prepare UEFI for signing keys")
+            waitsFor: Translation.tr("Install the Anti-Cheat kernel first.")
+
+            Caption {
+                text: {
+                    if (SystemSecurity.firmwareKeysReset)
+                        return Translation.tr("A BIOS update reset your PC's Secure Boot keys. Open Secure Boot settings in UEFI setup and clear the keys to enter Setup Mode.");
+                    if (SystemSecurity.secureBoot && !SystemSecurity.sbctlKeysExist && !SystemSecurity.signingKeysKept)
+                        return Translation.tr("Secure Boot is on, but Mainstream has no signing keys for your PC. Clear the Secure Boot keys in UEFI setup to enter Setup Mode.");
+                    return Translation.tr("Open Secure Boot settings in UEFI setup, then clear or delete the Secure Boot keys to enter Setup Mode.");
+                }
+            }
+
+            Caption {
+                visible: SystemSecurity.windowsDetected
+                text: Translation.tr("Windows or BitLocker was found on your PC. Pause BitLocker in Windows or keep the 48-digit recovery key ready before clearing Secure Boot keys.")
+            }
+
+            ActionButton {
+                visible: root.openPanel !== "ac-clear"
+                variant: "primary"
+                materialIcon: "restart_alt"
+                caption: Translation.tr("Restart to UEFI setup")
+                enabled: root.canRestartToFirmware
+                onClicked: root.togglePanel("ac-clear")
+            }
+
+            ConfirmRow {
+                visible: root.openPanel === "ac-clear"
+                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
+                actionVariant: "primary"
+                actionIcon: "restart_alt"
+                actionText: Translation.tr("Restart now")
+                actionEnabled: root.canRestartToFirmware
+                onCanceled: root.closePanel()
+                onConfirmed: {
+                    root.closePanel();
+                    Session.rebootToFirmware();
+                }
+            }
+        }
+
+        StepRow {
+            id: keysStep
+            // Keys are made, or the saved ones go back in.
+            readonly property bool enrolling: SystemSecurity.setupMode
+            readonly property bool restoring: !SystemSecurity.setupMode && !SystemSecurity.sbctlKeysExist
+                && SystemSecurity.signingKeysKept && !SystemSecurity.firmwareLacksKeys
+            readonly property bool resigning: !SystemSecurity.setupMode && root.keysEnrolled && !SystemSecurity.sbctlVerified
+
+            step: 2
+            title: Translation.tr("Enroll signing keys")
+            waitsFor: Translation.tr("Prepare UEFI for signing keys first.")
+
+            Caption {
+                text: {
+                    if (keysStep.enrolling)
+                        return SystemSecurity.sbctlKeysExist
+                            ? Translation.tr("Setup Mode is ready. Mainstream enrolls saved signing keys with Microsoft's keys and signs boot files.")
+                            : Translation.tr("Setup Mode is ready. Mainstream creates signing keys, enrolls them with Microsoft's keys, and signs boot files.");
+                    if (keysStep.restoring)
+                        return Translation.tr("Your PC was restored from an older snapshot, and saved signing keys are still on disk. Restore signing to continue.");
+                    if (keysStep.resigning)
+                        return SystemSecurity.secureBoot
+                            ? Translation.tr("Signing keys are enrolled, but boot files aren't verified. Re-sign them before restarting your PC.")
+                            : Translation.tr("Signing keys are enrolled, but boot files aren't verified. Re-sign them before turning on Secure Boot.");
+                    return "";
+                }
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: keysStep.enrolling && SystemSecurity.windowsDetected
+                materialIcon: "warning"
+                text: Translation.tr("Windows or BitLocker was found on this computer. Enrolling Secure Boot keys changes what BitLocker checks at startup (PCR 7) once: pause BitLocker in Windows or have your 48-digit BitLocker recovery key ready first. Microsoft's certificates stay enrolled, so Windows 11 and anti-cheat games on Windows keep working.")
+            }
+
+            Caption {
+                visible: keysStep.enrolling
+                text: Translation.tr("Snapshots taken before Secure Boot was enabled can't boot while Secure Boot is turned on.")
+            }
+
+            ActionButton {
+                visible: keysStep.enrolling && root.openPanel !== "ac-enroll"
+                variant: "primary"
+                materialIcon: "key"
+                caption: SystemSecurity.sbctlKeysExist ? Translation.tr("Enroll keys") : Translation.tr("Create and enroll keys")
+                busyCaption: SystemSecurity.sbctlKeysExist ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
+                busy: SystemSecurity.busyAction === "sb-enable"
+                enabled: SystemSecurity.canChangeBoot
+                onClicked: root.togglePanel("ac-enroll")
+            }
+
+            ConfirmRow {
+                visible: keysStep.enrolling && root.openPanel === "ac-enroll"
+                prompt: {
+                    if (SystemSecurity.sbctlKeysExist) {
+                        return SystemSecurity.windowsDetected
+                            ? Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                            : Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                    }
+                    return SystemSecurity.windowsDetected
+                        ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                        : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                }
+                actionVariant: "primary"
+                actionIcon: "key"
+                actionText: SystemSecurity.sbctlKeysExist ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
+                actionEnabled: SystemSecurity.canChangeBoot
+                onCanceled: root.closePanel()
+                onConfirmed: {
+                    root.closePanel();
+                    SystemSecurity.enableSecureBoot("antiCheat");
+                }
+            }
+
+            ActionButton {
+                visible: keysStep.restoring
+                variant: "primary"
+                materialIcon: "key"
+                caption: Translation.tr("Restore signing")
+                busyCaption: Translation.tr("Restoring signing…")
+                busy: SystemSecurity.busyAction === "sb-restore"
+                enabled: SystemSecurity.canChangeBoot
+                onClicked: SystemSecurity.restoreSigning("antiCheat")
+            }
+
+            ActionButton {
+                visible: keysStep.resigning
+                variant: "primary"
+                materialIcon: "verified"
+                caption: Translation.tr("Re-sign boot files")
+                busyCaption: Translation.tr("Re-signing…")
+                busy: SystemSecurity.busyAction === "sb-sign"
+                enabled: SystemSecurity.canChangeBoot
+                onClicked: SystemSecurity.resignBoot("antiCheat")
+            }
+        }
+
+        StepRow {
+            id: firmwareStep
+            readonly property var missing: [
+                !SystemSecurity.secureBoot ? Translation.tr("Secure Boot") : "",
+                !SystemSecurity.tpm2 ? Translation.tr("Security chip (TPM 2.0, also called fTPM, PTT, or Security Device)") : "",
+                !root.iommuOn ? Translation.tr("Memory protection (IOMMU, also called AMD-Vi, VT-d, or DMA protection)") : ""
+            ].filter(item => item.length > 0)
+
+            step: 3
+            title: Translation.tr("Turn on UEFI security features")
+            waitsFor: Translation.tr("Enroll signing keys first.")
+
+            Caption {
+                text: {
+                    if (firmwareStep.missing.length > 1)
+                        return Translation.tr("Restart into UEFI setup and turn on these features:");
+                    if (!SystemSecurity.secureBoot)
+                        return Translation.tr("Restart into UEFI setup, open Secure Boot settings, and turn on Secure Boot.");
+                    if (!SystemSecurity.tpm2)
+                        return Translation.tr("Restart into UEFI setup and turn on the security chip (TPM 2.0). It may be called fTPM, PTT, or Security Device.");
+                    return Translation.tr("Restart into UEFI setup and turn on memory protection (IOMMU). It may be called AMD-Vi, VT-d, or DMA protection.");
+                }
+            }
+
+            Repeater {
+                model: firmwareStep.missing.length > 1 ? firmwareStep.missing : []
+
+                RowLayout {
+                    id: missingRow
+                    required property string modelData
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    MaterialSymbol {
+                        Layout.alignment: Qt.AlignTop
+                        text: "toggle_off"
+                        iconSize: Appearance.font.pixelSize.normal
+                        color: Appearance.colors.colSubtext
+                    }
+                    Caption {
+                        color: Appearance.colors.colOnLayer1
+                        text: missingRow.modelData
+                    }
+                }
+            }
+
+            ActionButton {
+                visible: root.openPanel !== "ac-uefi"
+                variant: "primary"
+                materialIcon: "restart_alt"
+                caption: Translation.tr("Restart to UEFI setup")
+                enabled: root.canRestartToFirmware
+                onClicked: root.togglePanel("ac-uefi")
+            }
+
+            ConfirmRow {
+                visible: root.openPanel === "ac-uefi"
+                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
+                actionVariant: "primary"
+                actionIcon: "restart_alt"
+                actionText: Translation.tr("Restart now")
+                actionEnabled: root.canRestartToFirmware
+                onCanceled: root.closePanel()
+                onConfirmed: {
+                    root.closePanel();
+                    Session.rebootToFirmware();
+                }
+            }
+        }
+
+        StepRow {
+            step: 4
+            title: Translation.tr("Set up Anti-Cheat mode")
+            waitsFor: Translation.tr("Turn on UEFI security features first.")
+
+            Caption {
+                text: Translation.tr("Mainstream adds a separate Anti-Cheat boot entry using the Anti-Cheat kernel. Normal startup stays untouched.")
+            }
+
+            Caption {
+                visible: root.startBlocked.length > 0
+                text: root.startBlocked
+            }
+
+            ActionButton {
                 variant: "primary"
                 materialIcon: "rocket_launch"
                 caption: Translation.tr("Set up")
@@ -200,30 +626,64 @@ ContentSection {
                 enabled: SystemSecurity.canChangeBoot && root.startBlocked.length === 0
                 onClicked: SystemSecurity.setUpAntiCheat()
             }
-
-            ActionButton {
-                visible: SystemSecurity.acStartReady && !SystemSecurity.acStartedThroughIt
-                variant: "primary"
-                materialIcon: "restart_alt"
-                caption: Translation.tr("Restart into Anti-Cheat")
-                enabled: SystemSecurity.canChangeBoot
-                onClicked: root.togglePanel("ac-start")
-            }
-
-            ActionButton {
-                visible: SystemSecurity.acStartReady
-                materialIcon: "delete"
-                caption: Translation.tr("Remove")
-                busyCaption: Translation.tr("Removing…")
-                busy: SystemSecurity.busyAction === "ac-remove"
-                enabled: SystemSecurity.canChangeBoot && !SystemSecurity.acStartedThroughIt
-                onClicked: root.togglePanel("ac-remove")
-            }
         }
 
-        detail: [
+        StepRow {
+            // Why the Anti-Cheat kernel can't start with this graphics driver, or nothing.
+            readonly property string driverBlocked: {
+                if (root.driverUnsupported)
+                    return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
+                if (root.driverMissing)
+                    return Translation.tr("NVIDIA modules for this kernel aren't installed. Remove and reinstall this kernel to add them.");
+                return "";
+            }
+            readonly property bool skipped: SystemSecurity.acStartSkipped && !SystemSecurity.restarting
+
+            id: startStep
+            step: 5
+            title: Translation.tr("Restart into Anti-Cheat mode")
+            waitsFor: Translation.tr("Set up Anti-Cheat mode first.")
+
+            Caption {
+                text: Translation.tr("Starts your PC once in Anti-Cheat mode with session protections on. The next restart returns to normal mode.")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: startStep.skipped
+                materialIcon: "info"
+                text: Translation.tr("Your PC booted normally instead. Turn off Fast Boot in UEFI setup, or pick \"Mainstream OS (Anti-Cheat)\" in the boot menu (F12 Gigabyte, F8 ASUS, F11 MSI/ASRock).")
+            }
+
+            Caption {
+                visible: startStep.driverBlocked.length > 0
+                text: startStep.driverBlocked
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: root.openPanel !== "ac-start" && root.openPanel !== "ac-fastboot"
+
+                ActionButton {
+                    variant: "primary"
+                    materialIcon: "restart_alt"
+                    caption: Translation.tr("Restart into Anti-Cheat")
+                    enabled: SystemSecurity.canChangeBoot && startStep.driverBlocked.length === 0
+                    onClicked: root.togglePanel("ac-start")
+                }
+
+                ActionButton {
+                    visible: startStep.skipped
+                    materialIcon: "settings_power"
+                    caption: Translation.tr("Restart to UEFI setup")
+                    enabled: root.canRestartToFirmware
+                    onClicked: root.togglePanel("ac-fastboot")
+                }
+            }
+
             ConfirmRow {
-                visible: startCard.confirmingStart
+                visible: root.openPanel === "ac-start"
                 prompt: Translation.tr("Restart into Anti-Cheat mode now? Save any open work first.")
                 actionVariant: "primary"
                 actionIcon: "restart_alt"
@@ -234,23 +694,220 @@ ContentSection {
                     root.closePanel();
                     SystemSecurity.startAntiCheat();
                 }
-            },
+            }
+
             ConfirmRow {
-                visible: startCard.confirmingRemove
-                prompt: Translation.tr("Remove Anti-Cheat mode? The Anti-Cheat kernel will stay installed, and your normal boot setup won't change.")
-                actionIcon: "delete"
-                actionText: Translation.tr("Remove")
-                actionEnabled: SystemSecurity.canChangeBoot
+                visible: root.openPanel === "ac-fastboot"
+                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
+                actionVariant: "primary"
+                actionIcon: "restart_alt"
+                actionText: Translation.tr("Restart now")
+                actionEnabled: root.canRestartToFirmware
                 onCanceled: root.closePanel()
                 onConfirmed: {
                     root.closePanel();
-                    SystemSecurity.removeAntiCheat();
+                    Session.rebootToFirmware();
                 }
             }
-        ]
+        }
+
+        // Kept within reach even when an earlier step has come undone.
+        GroupedRowBackground {
+            visible: root.showRemove
+            index: 7
+            count: root.rowCount
+            outerRadius: Appearance.rounding.normal
+            innerRadius: Appearance.rounding.unsharpenmore
+            Layout.fillWidth: true
+            implicitHeight: removeColumn.implicitHeight + Appearance.rounding.small * 2
+            color: Appearance.colors.colLayer1
+
+            RowLayout {
+                id: removeColumn
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                    margins: Appearance.rounding.small
+                }
+                spacing: 10
+
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignTop
+                    text: "delete"
+                    iconSize: Appearance.font.pixelSize.larger
+                    color: Appearance.colors.colSubtext
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnLayer1
+                        text: Translation.tr("Remove Anti-Cheat mode")
+                    }
+
+                    Caption {
+                        text: SystemSecurity.acStartedThroughIt
+                            ? Translation.tr("Restart into normal mode to remove Anti-Cheat mode.")
+                            : Translation.tr("Removes the Anti-Cheat boot entry. Keeps the Anti-Cheat kernel and leaves normal startup untouched.")
+                    }
+
+                    ActionButton {
+                        visible: root.openPanel !== "ac-remove"
+                        materialIcon: "delete"
+                        caption: Translation.tr("Remove")
+                        busyCaption: Translation.tr("Removing…")
+                        busy: SystemSecurity.busyAction === "ac-remove"
+                        enabled: SystemSecurity.canChangeBoot && !SystemSecurity.acStartedThroughIt
+                        onClicked: root.togglePanel("ac-remove")
+                    }
+
+                    ConfirmRow {
+                        visible: root.openPanel === "ac-remove"
+                        prompt: Translation.tr("Remove Anti-Cheat mode? The Anti-Cheat kernel will stay installed, and your normal boot setup won't change.")
+                        actionIcon: "delete"
+                        actionText: Translation.tr("Remove")
+                        actionEnabled: SystemSecurity.canChangeBoot
+                        onCanceled: root.closePanel()
+                        onConfirmed: {
+                            root.closePanel();
+                            SystemSecurity.removeAntiCheat();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     ScopeMessage {
         forScope: "antiCheat"
+    }
+
+    // What Easy Anti-Cheat itself checks at launch, for troubleshooting.
+    SecurityCard {
+        id: checksCard
+        // "met" | "unmet" | "later" (checked in Anti-Cheat mode) | "pending" (waits on Epic)
+        readonly property bool inMode: SystemSecurity.acStartedThroughIt
+        readonly property string iommuNote: {
+            if (SystemSecurity.iommu && SystemSecurity.iommuPassthrough)
+                return Translation.tr("IOMMU is currently in passthrough mode.");
+            if (!root.iommuOn)
+                return Translation.tr("Turn on IOMMU in UEFI setup. It may be called AMD-Vi, VT-d, or DMA protection.");
+            return checksCard.inMode
+                ? Translation.tr("Didn't activate during this boot.")
+                : Translation.tr("Turned on in UEFI setup. Checked in Anti-Cheat mode.");
+        }
+        readonly property var checks: [
+            {
+                state: SystemSecurity.secureBoot ? "met" : "unmet",
+                what: Translation.tr("Secure Boot is on"),
+                note: Translation.tr("Turn on Secure Boot in UEFI setup.")
+            },
+            {
+                state: SystemSecurity.tpm2 ? "met" : "unmet",
+                what: Translation.tr("Security chip is on (TPM 2.0)"),
+                note: Translation.tr("Turn on the TPM in UEFI setup. It may be called fTPM, PTT or Security Device.")
+            },
+            {
+                state: checksCard.inMode ? (root.iommuActive ? "met" : "unmet") : (root.iommuOn ? "later" : "unmet"),
+                what: Translation.tr("Devices cannot read game memory (IOMMU)"),
+                note: checksCard.iommuNote
+            },
+            {
+                state: checksCard.inMode ? (SystemSecurity.measuredBoot ? "met" : "unmet") : "later",
+                what: Translation.tr("Startup is recorded by the security chip (measured boot)")
+            },
+            {
+                state: checksCard.inMode ? (SystemSecurity.bpfLsm ? "met" : "unmet") : "later",
+                what: Translation.tr("Games can guard their own memory (BPF)")
+            },
+            {
+                state: checksCard.inMode ? (SystemSecurity.lockedDown ? "met" : "unmet") : "later",
+                what: Translation.tr("Kernel is locked against changes (lockdown)")
+            },
+            {
+                state: checksCard.inMode ? (SystemSecurity.kexecDisabled ? "met" : "unmet") : "later",
+                what: Translation.tr("Kernel cannot be swapped while running (kexec off)")
+            },
+            {
+                state: "pending",
+                what: Translation.tr("Kernel is signed by a trusted publisher"),
+                note: checksCard.inMode
+                    ? Translation.tr("This session is signed by Mainstream. Protected games will accept it once Epic approves Mainstream's signing key.")
+                    : Translation.tr("Anti-Cheat mode uses a Mainstream-signed kernel. Protected games will accept it once Epic approves Mainstream's signing key.")
+            }
+        ]
+        // The seven a PC can pass by itself, all but the publisher's signature.
+        readonly property int localMet: checksCard.checks.filter(check => check.state === "met").length
+        property bool open: checksCard.inMode && checksCard.localMet < 7
+
+        available: SystemSecurity.loaded
+        icon: "fact_check"
+        title: Translation.tr("Easy Anti-Cheat checks")
+        pillText: {
+            if (!SystemSecurity.loaded)
+                return SystemSecurity.pendingPill;
+            return checksCard.inMode ? Translation.tr("%1 of %2 passing").arg(checksCard.localMet).arg(7) : Translation.tr("Normal mode");
+        }
+        pillTone: checksCard.inMode && checksCard.localMet === 7 ? "success" : "neutral"
+        description: Translation.tr("Technical checks Easy Anti-Cheat runs at game launch. Five of them only activate in Anti-Cheat mode.")
+        detailVisible: checksCard.open && SystemSecurity.loaded
+
+        ActionButton {
+            materialIcon: checksCard.open ? "expand_less" : "expand_more"
+            caption: checksCard.open ? Translation.tr("Hide checks") : Translation.tr("Show checks")
+            onClicked: checksCard.open = !checksCard.open
+        }
+
+        detail: [
+            Repeater {
+                model: checksCard.checks
+
+                RowLayout {
+                    id: checkRow
+                    required property var modelData
+                    readonly property string note: checkRow.modelData.note
+                        ?? (checkRow.modelData.state === "later" ? Translation.tr("Checked in Anti-Cheat mode.") : Translation.tr("Didn't activate during this boot."))
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    MaterialSymbol {
+                        Layout.alignment: Qt.AlignTop
+                        text: {
+                            switch (checkRow.modelData.state) {
+                            case "met":
+                                return "check_circle";
+                            case "unmet":
+                                return "radio_button_unchecked";
+                            default:
+                                return "schedule";
+                            }
+                        }
+                        iconSize: Appearance.font.pixelSize.larger
+                        color: checkRow.modelData.state === "met" ? Appearance.m3colors.m3success : Appearance.colors.colSubtext
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: Appearance.colors.colOnLayer1
+                            text: checkRow.modelData.what
+                        }
+                        Caption {
+                            visible: checkRow.modelData.state !== "met"
+                            text: checkRow.note
+                        }
+                    }
+                }
+            }
+        ]
     }
 }

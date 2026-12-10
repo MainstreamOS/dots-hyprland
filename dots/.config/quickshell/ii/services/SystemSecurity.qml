@@ -28,7 +28,10 @@ Singleton {
         unsupportedReason: root.unsupportedReason
         applyFields: s => root.applyFields(s)
         onHelperFinished: (action, scope, code, detail) => root.helperFinished(action, scope, code, detail)
-        onHelperMissing: scope => root.fail(scope, Translation.tr("Update Mainstream to manage security settings."))
+        onHelperMissing: scope => {
+            root.busyScope = "";
+            root.fail(scope, Translation.tr("Update Mainstream to manage security settings."));
+        }
         onWatchAdded: leaveTimer.stop()
         onWatchRemoved: {
             if (core.watchers === 0)
@@ -63,6 +66,8 @@ Singleton {
     property bool measuredBoot: false
     property bool iommu: false
     property bool iommuPassthrough: false
+    // On in the firmware, even where this session's kernel leaves it unused.
+    property bool iommuFirmware: false
     property string lockdown: "unknown"
     property bool kexecDisabled: false
     property bool bpfLsm: false
@@ -86,6 +91,8 @@ Singleton {
     // Kept here so it survives the page being rebuilt on a theme change.
     readonly property alias busyAction: core.busyAction
     readonly property alias busy: core.busy
+    // The section the running change reports to.
+    property string busyScope: ""
     property string errorScope: ""
     property string lastError: ""
     property string statusScope: ""
@@ -165,6 +172,7 @@ Singleton {
         root.measuredBoot = ac.measuredBoot === true;
         root.iommu = ac.iommu === true;
         root.iommuPassthrough = ac.iommuPassthrough === true;
+        root.iommuFirmware = ac.iommuFirmware === true;
         root.lockdown = typeof ac.lockdown === "string" ? ac.lockdown : "unknown";
         root.kexecDisabled = ac.kexecDisabled === true;
         root.bpfLsm = ac.bpfLsm === true;
@@ -182,6 +190,7 @@ Singleton {
             return;
         root.clearError();
         root.clearStatus();
+        root.busyScope = scope;
         core.runHelper(action, scope, [action]);
     }
 
@@ -239,6 +248,7 @@ Singleton {
     }
 
     function helperFinished(action, scope, code, detail) {
+        root.busyScope = "";
         if (code === 0) {
             const summary = root.successSummary(action);
             if (summary.length > 0)
@@ -252,16 +262,16 @@ Singleton {
         }
     }
 
-    function enableSecureBoot() {
-        root.runHelper("sb-enable", "secureBoot");
+    function enableSecureBoot(scope) {
+        root.runHelper("sb-enable", scope ?? "secureBoot");
     }
 
-    function resignBoot() {
-        root.runHelper("sb-sign", "secureBoot");
+    function resignBoot(scope) {
+        root.runHelper("sb-sign", scope ?? "secureBoot");
     }
 
-    function restoreSigning() {
-        root.runHelper("sb-restore", "secureBoot");
+    function restoreSigning(scope) {
+        root.runHelper("sb-restore", scope ?? "secureBoot");
     }
 
     function setUpAntiCheat() {

@@ -65,8 +65,8 @@ ContentSection {
     ServiceNotices {
         service: SystemSecurity
         probeFailedText: Translation.tr("Couldn't read security status. Try refreshing.")
-        // An Anti-Cheat change shows its own notice in that section.
-        lockVisible: SystemSecurity.closeRefused && !SystemSecurity.busyAction.startsWith("ac-")
+        // A change started in the Anti-Cheat section shows its notice there.
+        lockVisible: SystemSecurity.closeRefused && SystemSecurity.busyScope !== "antiCheat"
     }
 
     NoticeBox {

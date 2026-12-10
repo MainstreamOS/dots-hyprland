@@ -17,6 +17,7 @@ TPM_VERSION_FILE="${TPM_VERSION_FILE:-/sys/class/tpm/tpm0/tpm_version_major}"
 TPM_PCR_DIR="${TPM_PCR_DIR:-/sys/class/tpm/tpm0/pcr-sha256}"
 SYS_IOMMU_CLASS="${SYS_IOMMU_CLASS:-/sys/class/iommu}"
 SYS_IOMMU_GROUPS="${SYS_IOMMU_GROUPS:-/sys/kernel/iommu_groups}"
+ACPI_TABLES_DIR="${ACPI_TABLES_DIR:-/sys/firmware/acpi/tables}"
 SYS_LOCKDOWN="${SYS_LOCKDOWN:-/sys/kernel/security/lockdown}"
 SYS_LSM="${SYS_LSM:-/sys/kernel/security/lsm}"
 PROC_KEXEC_LOAD_DISABLED="${PROC_KEXEC_LOAD_DISABLED:-/proc/sys/kernel/kexec_load_disabled}"
@@ -102,6 +103,7 @@ tpm2=false
 measured_boot=false
 iommu=false
 iommu_passthrough=false
+iommu_firmware=false
 lockdown=unknown
 kexec_disabled=false
 bpf_lsm=false
@@ -197,6 +199,11 @@ done
 if dir_has_entries "$SYS_IOMMU_CLASS" && dir_has_entries "$SYS_IOMMU_GROUPS"; then
     iommu=true
 fi
+# The firmware lists its IOMMU (DMAR for Intel VT-d, IVRS for AMD-Vi) when it is turned on, even where
+# the running kernel leaves it unused, as Intel kernels do without intel_iommu=on.
+if [[ -e $ACPI_TABLES_DIR/DMAR || -e $ACPI_TABLES_DIR/IVRS ]]; then
+    iommu_firmware=true
+fi
 for group_type in "$SYS_IOMMU_GROUPS"/*/type; do
     read_line "$group_type"
     if [[ $REPLY == identity ]]; then
@@ -253,6 +260,7 @@ exec jq -nc \
     --argjson measuredBoot "$measured_boot" \
     --argjson iommu "$iommu" \
     --argjson iommuPassthrough "$iommu_passthrough" \
+    --argjson iommuFirmware "$iommu_firmware" \
     --arg lockdown "$lockdown" \
     --argjson kexecDisabled "$kexec_disabled" \
     --argjson bpfLsm "$bpf_lsm" \
@@ -277,6 +285,7 @@ exec jq -nc \
             measuredBoot: $measuredBoot,
             iommu: $iommu,
             iommuPassthrough: $iommuPassthrough,
+            iommuFirmware: $iommuFirmware,
             lockdown: $lockdown,
             kexecDisabled: $kexecDisabled,
             bpfLsm: $bpfLsm,
