@@ -272,11 +272,10 @@ ContentPage {
         sourceComponent: AntiCheatSection {}
     }
 
-    // A PC that already has Mainstream's keys keeps the section, whose re-sign and restore
-    // actions keep it booting.
+    // With Secure Boot on, the section stays: its re-sign and restore actions keep the PC booting.
     Loader {
         Layout.fillWidth: true
-        active: SystemSecurity.antiCheatOffered || SystemSecurity.sbctlKeysExist || SystemSecurity.signingKeysKept
+        active: SystemSecurity.antiCheatOffered || SystemSecurity.secureBoot
         visible: active
         sourceComponent: SecureBootSection {}
     }
