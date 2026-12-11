@@ -85,9 +85,11 @@ ContentSection {
     }
 
     Repeater {
-        // An installed Anti-Cheat kernel stays listed so it can be removed.
-        model: root.cards.filter(card => card.name !== SystemKernels.eacKernel || SystemSecurity.antiCheatOffered
-            || SystemKernels.info(card.name).installed)
+        // Arch's own kernel can't start some PCs, such as Intel Macs with the T2 chip, so it is never
+        // offered, and the Anti-Cheat kernel waits on Epic. Either stays listed while installed, so it
+        // can be removed.
+        model: root.cards.filter(card => SystemKernels.info(card.name).installed
+            || (card.name !== SystemKernels.standardKernel && (card.name !== SystemKernels.eacKernel || SystemSecurity.antiCheatOffered)))
 
         SecurityCard {
             id: card
