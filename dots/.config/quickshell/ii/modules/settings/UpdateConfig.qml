@@ -1271,9 +1271,15 @@ ContentPage {
             Translation.tr("Friday and Monday"),
             Translation.tr("Saturday and Tuesday")
         ]
+        // The rows show the schedule updates go by, or a change still on its way to the system.
+        property var pendingPlan: null
+        readonly property var plan: autoUpdateSection.pendingPlan ?? AutoUpdate.plan
+        // Once the system keeps the schedule, changing it takes the password, like the switch.
+        readonly property bool planNeedsPassword: AutoUpdate.schedulesKept && AutoUpdate.rootSchedule !== null
+
         readonly property var dayChoices: {
             const locale = Qt.locale();
-            const twice = Config.options.updates.automatic.frequency !== "once";
+            const twice = autoUpdateSection.plan.frequency !== "once";
             let choices = [];
             for (let i = 0; i < 7; i++) {
                 const day = (locale.firstDayOfWeek + i) % 7;
@@ -1301,16 +1307,90 @@ ContentPage {
         // Written out rather than taken from Directories: the polkit action and the sudo rule
         // name these exact paths.
         function setup(mode) {
+            let command = ["pkexec", "/usr/lib/mainstream/auto-update-setup", mode];
+            autoUpdateSetup.plan = autoUpdateSection.plan;
+            if (mode === "schedule" || (mode === "on" && AutoUpdate.schedulesKept))
+                command = command.concat(AutoUpdate.scheduleArgs(autoUpdateSetup.plan));
             autoUpdateSetup.mode = mode;
-            autoUpdateSetup.command = ["pkexec", "/usr/lib/mainstream/auto-update-setup", mode];
+            autoUpdateSetup.command = command;
             autoUpdateSetup.running = true;
         }
 
-        function failure(code, on) {
-            if (on && code === 3)
+        function failure(code, mode) {
+            if (code === 3 && mode === "on")
                 return Translation.tr("Only administrators can turn on automatic updates.");
-            return HelperUtils.pkexecRefusal(code) || (on ? Translation.tr("Couldn't turn on automatic updates. Nothing was changed.")
+            if (code === 3 && mode === "schedule")
+                return Translation.tr("Only an administrator can change the update schedule.");
+            return HelperUtils.pkexecRefusal(code) || (mode === "schedule" ? Translation.tr("Mainstream couldn't save the new schedule. The previous one is still active.")
+                : mode === "on" ? Translation.tr("Couldn't turn on automatic updates. Nothing was changed.")
                 : Translation.tr("Couldn't turn off automatic updates. Try again."));
+        }
+
+        function samePlan(a, b) {
+            return a !== null && b !== null && a.frequency === b.frequency && a.day === b.day && a.time === b.time;
+        }
+
+        function changePlan(key, value) {
+            let next = { frequency: autoUpdateSection.plan.frequency, day: autoUpdateSection.plan.day, time: autoUpdateSection.plan.time };
+            next[key] = value;
+            autoUpdateSection.problem = "";
+            if (!autoUpdateSection.planNeedsPassword) {
+                Config.options.updates.automatic[key] = value;
+                return;
+            }
+            autoUpdateSection.pendingPlan = next;
+            planDelay.restart();
+        }
+
+        // A few edits in a row, such as stepping the time, ask for the password once.
+        Timer {
+            id: planDelay
+            interval: 1200
+            onTriggered: {
+                if (autoUpdateSetup.running)
+                    planDelay.restart();
+                else if (autoUpdateSection.pendingPlan !== null && !autoUpdateSection.samePlan(autoUpdateSection.pendingPlan, AutoUpdate.plan))
+                    autoUpdateSection.setup("schedule");
+                else
+                    autoUpdateSection.pendingPlan = null;
+            }
+        }
+
+        function planSent(code) {
+            const sent = autoUpdateSetup.plan;
+            const latest = autoUpdateSection.samePlan(autoUpdateSection.pendingPlan, sent);
+            if (code === 0) {
+                Config.options.updates.automatic.frequency = sent.frequency;
+                Config.options.updates.automatic.day = sent.day;
+                Config.options.updates.automatic.time = sent.time;
+                if (latest)
+                    planTimeout.restart();
+                AutoUpdate.refresh();
+            } else {
+                autoUpdateSection.problem = autoUpdateSection.failure(code, "schedule");
+                if (latest)
+                    autoUpdateSection.pendingPlan = null;
+            }
+            // An edit made while the password was asked for goes next.
+            if (autoUpdateSection.pendingPlan !== null && !latest)
+                planDelay.restart();
+        }
+
+        // Held until the service reads the system's schedule back, so the rows do not flick back.
+        Timer {
+            id: planTimeout
+            interval: 5000
+            onTriggered: {
+                if (!planDelay.running && !autoUpdateSetup.running)
+                    autoUpdateSection.pendingPlan = null;
+            }
+        }
+        Connections {
+            target: AutoUpdate
+            function onPlanChanged() {
+                if (!planDelay.running && !autoUpdateSetup.running && autoUpdateSection.samePlan(autoUpdateSection.pendingPlan, AutoUpdate.plan))
+                    autoUpdateSection.pendingPlan = null;
+            }
         }
 
         // What a change that went through set, held until the service reads it back,
@@ -1340,9 +1420,14 @@ ContentPage {
         Process {
             id: autoUpdateSetup
             property string mode: ""
+            property var plan: null
             onExited: code => {
+                if (autoUpdateSetup.mode === "schedule") {
+                    autoUpdateSection.planSent(code);
+                    return;
+                }
                 if (code !== 0)
-                    autoUpdateSection.problem = autoUpdateSection.failure(code, autoUpdateSetup.mode === "on");
+                    autoUpdateSection.problem = autoUpdateSection.failure(code, autoUpdateSetup.mode);
                 autoUpdateSection.settle(code === 0 ? autoUpdateSetup.mode === "on" : null);
             }
         }
@@ -1431,8 +1516,8 @@ ContentPage {
             ConfigSelectionArray {
                 Layout.fillWidth: false
                 Layout.alignment: Qt.AlignVCenter
-                currentValue: Config.options.updates.automatic.frequency
-                onSelected: newValue => Config.options.updates.automatic.frequency = newValue
+                currentValue: autoUpdateSection.plan.frequency
+                onSelected: newValue => autoUpdateSection.changePlan("frequency", newValue)
                 options: [
                     { displayName: Translation.tr("Twice a week"), value: "twice" },
                     { displayName: Translation.tr("Once a week"), value: "once" }
@@ -1446,8 +1531,8 @@ ContentPage {
             enabled: AutoUpdate.active
             opacity: enabled ? 1 : 0.5
             model: autoUpdateSection.dayChoices
-            currentIndex: autoUpdateSection.dayChoices.findIndex(choice => choice.value === Config.options.updates.automatic.day)
-            onActivated: index => Config.options.updates.automatic.day = autoUpdateSection.dayChoices[index].value
+            currentIndex: autoUpdateSection.dayChoices.findIndex(choice => choice.value === autoUpdateSection.plan.day)
+            onActivated: index => autoUpdateSection.changePlan("day", autoUpdateSection.dayChoices[index].value)
         }
 
         ConfigRow {
@@ -1468,8 +1553,8 @@ ContentPage {
                 color: Appearance.colors.colOnSecondaryContainer
             }
             TimeField {
-                value: Config.options.updates.automatic.time
-                onEdited: next => Config.options.updates.automatic.time = next
+                value: autoUpdateSection.plan.time
+                onEdited: next => autoUpdateSection.changePlan("time", next)
             }
         }
 

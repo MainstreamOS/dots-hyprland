@@ -33,6 +33,7 @@ QS = shutil.which('qs', path='/usr/bin:/usr/local/bin')
 
 SETUP_ON = '/usr/lib/mainstream/auto-update-setup on'
 SETUP_OFF = '/usr/lib/mainstream/auto-update-setup off'
+SETUP_SCHEDULE = '/usr/lib/mainstream/auto-update-setup schedule'
 QUICK_OFF = '-n /usr/lib/mainstream/auto-update --off'
 
 # Plain tools the page, the service's facts script and the stand-ins use.
@@ -62,6 +63,11 @@ STUBS = {
               'next pkexec\n'
               'case "$*" in\n'
               f'    "{SETUP_ON}") [[ $code == 0 ]] && printf \'tester\\n\' > "$PAGE_SYS/markers/1000" ;;\n'
+              # With a schedule, as auto-update-setup from 5.0 on takes it, it is kept beside the marker.
+              f'    "{SETUP_ON} "*) [[ $code == 0 ]] && printf \'tester\\n\' > "$PAGE_SYS/markers/1000" \\\n'
+              '        && printf \'frequency=%s\\nday=%s\\ntime=%s\\n\' "$3" "$4" "$5" > "$PAGE_SYS/markers/1000.schedule" ;;\n'
+              f'    "{SETUP_SCHEDULE} "*) [[ $code == 0 ]] \\\n'
+              '        && printf \'frequency=%s\\nday=%s\\ntime=%s\\n\' "$3" "$4" "$5" > "$PAGE_SYS/markers/1000.schedule" ;;\n'
               f'    "{SETUP_OFF}") [[ $code == 0 ]] && rm -f "$PAGE_SYS/markers/1000" ;;\n'
               '    *) echo "pkexec $*" >> "$PAGE_CTL/refused.log"; exit 97 ;;\n'
               'esac\n'
@@ -191,6 +197,12 @@ class AutomaticUpdatesSectionTests(unittest.TestCase):
     def turned_on(self):
         (self.sys / 'markers/1000').write_text('tester\n')
 
+    def schedules_kept(self, frequency=None, day=None, time_of_day=None):
+        """An installed auto-update-setup that keeps the schedule, and its copy when given."""
+        (self.sys / 'auto-update-setup').write_text('usage: auto-update-setup schedule FREQUENCY DAY TIME\n')
+        if frequency:
+            (self.sys / 'markers/1000.schedule').write_text(f'frequency={frequency}\nday={day}\ntime={time_of_day}\n')
+
     def record(self, **fields):
         (self.state / 'auto-update.json').write_text(json.dumps(fields))
 
@@ -278,6 +290,28 @@ class AutomaticUpdatesSectionTests(unittest.TestCase):
         self.assertEqual(self.read('pkexec.log'), (SETUP_OFF + '\n') * 2)
         self.assertTrue((self.sys / 'markers/1000').exists())
         self.assert_refreshed(2)
+
+    def test_turning_on_hands_the_schedule_to_the_system(self):
+        self.schedules_kept()
+        self.run_case('turn-on')
+        self.assertEqual(self.read('pkexec.log'), SETUP_ON + ' twice 1 03:00\n')
+        self.assertEqual((self.sys / 'markers/1000.schedule').read_text(), 'frequency=twice\nday=1\ntime=03:00\n')
+
+    def test_schedule_changes_go_through_the_system_once_it_keeps_them(self):
+        self.turned_on()
+        self.schedules_kept('twice', 2, '04:00')
+        self.run_case('choices-root')
+        self.assertEqual(self.read('pkexec.log'), f'{SETUP_SCHEDULE} once 2 04:00\n{SETUP_SCHEDULE} once 2 08:00\n')
+        saved = json.loads((self.home / '.config/illogical-impulse/config.json').read_text())
+        self.assertEqual(saved['updates']['automatic'], {'frequency': 'once', 'day': 2, 'time': '08:00'})
+
+    def test_a_schedule_change_without_the_password_goes_back(self):
+        self.turned_on()
+        self.schedules_kept('twice', 2, '04:00')
+        self.codes('pkexec', 126)
+        self.run_case('choices-root-refused')
+        self.assertEqual(self.read('pkexec.log'), f'{SETUP_SCHEDULE} once 2 04:00\n')
+        self.assertEqual((self.sys / 'markers/1000.schedule').read_text(), 'frequency=twice\nday=2\ntime=04:00\n')
 
     def test_schedule_choices_write_the_config(self):
         self.turned_on()

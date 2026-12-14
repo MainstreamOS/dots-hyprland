@@ -12,6 +12,7 @@
 #   2    could not be launched
 #   3    an update is already running, or something else is installing
 #   70   automatic updates are not set up for this account
+#   74   no update is due on the account's schedule, or one already started for this slot
 #   75   one was started too recently
 #   76   the account has no active local session
 #   77   the account may no longer do this

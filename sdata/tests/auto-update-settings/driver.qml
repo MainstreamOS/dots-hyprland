@@ -406,6 +406,49 @@ ShellRoot {
             })
         ]),
 
+        // Once the system keeps the schedule, the rows show its copy, and a change goes through
+        // auto-update-setup and its password: a few quick edits ask once, for the last value.
+        "choices-root": () => t.loaded.concat([
+            wait("the system's schedule to be read", () => AutoUpdate.rootSchedule !== null),
+            then(() => {
+                t.check(t.section.planNeedsPassword, "the rows do not ask for the password");
+                t.eq([AutoUpdate.plan.frequency, AutoUpdate.plan.day, AutoUpdate.plan.time], ["twice", 2, "04:00"], "the system's schedule");
+                t.eq(t.combo().currentText, "Tuesday and Friday", "the pair shown is the system's");
+                t.choice("Once a week").clicked();
+            }),
+            then(() => {
+                t.check(t.choice("Once a week").toggled, "the choice is not shown while its password is asked for");
+                t.eq(Config.options.updates.automatic.frequency, "twice", "the config before the system took it");
+            }),
+            wait("the change to reach the system and be read back", () => t.section.pendingPlan === null && AutoUpdate.plan.frequency === "once", 8),
+            then(() => {
+                t.eq(Config.options.updates.automatic.frequency, "once", "the config once the system took it");
+                t.eq(t.section.problem, "", "a message after a change that went through");
+                t.spins()[0].value = 7;
+            }),
+            pause(300),
+            then(() => { t.spins()[0].value = 8; }),
+            wait("the hour to reach the system", () => t.section.pendingPlan === null && AutoUpdate.plan.time === "08:00", 8),
+            then(() => {
+                t.eq(Config.options.updates.automatic.time, "08:00", "the hour in the config");
+                const next = new Date(AutoUpdate.nextSlot);
+                t.eq([next.getDay(), next.getHours()], [2, 8], "the next update follows the system's schedule");
+            })
+        ]),
+
+        // A change the password was not given for goes back to the system's schedule.
+        "choices-root-refused": () => t.loaded.concat([
+            wait("the system's schedule to be read", () => AutoUpdate.rootSchedule !== null),
+            then(() => t.choice("Once a week").clicked()),
+            wait("the refusal", () => t.section.problem !== "" && t.section.pendingPlan === null, 8),
+            then(() => {
+                t.eq(t.section.problem, "The change was not made: authentication was canceled.", "the line under the switch");
+                t.check(t.choice("Twice a week").toggled && !t.choice("Once a week").toggled, "the rows went back");
+                t.eq([Config.options.updates.automatic.frequency, AutoUpdate.plan.frequency], ["twice", "twice"], "nothing changed");
+                t.check(t.toggle.checked, "the switch went off");
+            })
+        ]),
+
         // Idle: when the next one is, and how the last one went.
         "status-idle": () => t.loaded.concat([
             then(() => {

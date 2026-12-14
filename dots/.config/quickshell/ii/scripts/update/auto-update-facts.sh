@@ -19,6 +19,9 @@
 #   available=0|1  the entry script is installed
 #   marker=0|1     the system's marker holds this account's login name
 #   markerAt=<s>   when that marker was written
+#   schedule.frequency= schedule.day= schedule.time=
+#                  the schedule the system starts updates on, with the marker
+#   schedules=0|1  the installed auto-update-setup keeps a schedule of its own
 #   result.<key>=  each line of auto-update.result, when one is waiting
 #   done=1         last, so a cut-off answer is never acted on; left out when the
 #                  account could not be named, which would read as switched off
@@ -102,8 +105,13 @@ held=""
 if [[ -n "$user" && "$held" == "$user" ]]; then
     marker=1
     echo "markerAt=$(stat -c %Y "$markers/$uid" 2>/dev/null)"
+    [[ -r "$markers/$uid.schedule" ]] \
+        && awk -F= '$1 == "frequency" || $1 == "day" || $1 == "time" { print "schedule." $1 "=" $2 }' "$markers/$uid.schedule" 2>/dev/null
 fi
 echo "marker=$marker"
+schedules=0
+grep -qsF 'schedule FREQUENCY DAY TIME' "$(dirname "$entry")/auto-update-setup" && schedules=1
+echo "schedules=$schedules"
 
 # awk ends every line, so a last line without a newline cannot swallow the one below.
 [[ -f "$dir/auto-update.result" ]] && awk '{ print "result." $0 }' "$dir/auto-update.result" 2>/dev/null

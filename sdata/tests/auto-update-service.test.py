@@ -275,6 +275,21 @@ class AutoUpdateFactsTests(unittest.TestCase):
         self.assertNotIn('step', facts)
         self.assertFalse([key for key in facts if key.startswith('result.')])
 
+    def test_the_schedule_the_system_keeps(self):
+        facts = self.facts()
+        self.assertEqual(facts['schedules'], '0', 'an installed setup that takes no schedule')
+        self.assertFalse([key for key in facts if key.startswith('schedule.')])
+        setup = Path(__file__).resolve().parents[2] / 'sdata/dist-arch/mainstream-system/auto-update-setup'
+        self.assertIn('schedule FREQUENCY DAY TIME', setup.read_text(), 'what the facts look for in the real one')
+        (self.base / 'auto-update-setup').write_text('usage: auto-update-setup schedule FREQUENCY DAY TIME\n')
+        (self.base / 'markers/1000.schedule').write_text('frequency=once\nday=4\ntime=18:45\nother=x\n')
+        facts = self.facts()
+        self.assertEqual(facts['schedules'], '1')
+        self.assertEqual({key: value for key, value in facts.items() if key.startswith('schedule.')},
+                         {'schedule.frequency': 'once', 'schedule.day': '4', 'schedule.time': '18:45'})
+        self.marker.write_text('someone-else\n')
+        self.assertFalse([key for key in self.facts() if key.startswith('schedule.')], "only with this account's marker")
+
     def test_blocked_is_only_answered_when_asked(self):
         (self.ctl / 'blocked').touch()
         self.assertEqual(self.facts()['blocked'], '1')

@@ -18,12 +18,18 @@
 # A start prints the line @@MAINSTREAM-AUTO-UPDATE-START before anything else, so a log
 # without it shows that sudo refused, and one with it holds this script's own answer.
 #
+# A start is only made for the slot that is due on the account's schedule, which
+# auto-update-setup keeps where only root can write it: the newest slot whose notice
+# hour has begun, not yet started, and whose notice came after the schedule was set.
+# So an app in the account can start no update that wasn't going to run anyway.
+#
 # Exit codes (never 1, which is sudo's own "a password is required"):
 #   0   --check: a start would go ahead; --off: done
 #   3   an update or the package manager is already running
 #   5   could not write: after --off the rule is still there, or a start could not
 #       be recorded and so was not made
 #   64  bad usage, or a flag outside the list
+#   74  no update is due on the account's schedule
 #   75  the last start was less than 30 minutes ago
 #   76  the account has no active session at this computer
 #   77  not allowed; the account's rule, marker and stamp were removed
@@ -84,6 +90,7 @@ STATE_DIR=$ROOT/var/lib/mainstream/auto-update
 RULE=$ROOT/etc/sudoers.d/zz-mainstream-auto-update-$uid
 MARKER=$STATE_DIR/$uid
 STAMP=$STATE_DIR/$uid.last
+SCHEDULE=$STATE_DIR/$uid.schedule
 UPDATE_LOCK=$ROOT/run/lock/mainstream-update.lock
 PACMAN_LOCK=$ROOT/var/lib/pacman/db.lck
 FLAGS=(--skip-system --skip-aur --skip-flatpak --skip-snap --skip-dotfiles --skip-extras
@@ -93,6 +100,7 @@ START_GAP_SECS=1800
 
 login=""
 gid=""
+home=""
 lookup_failed=0
 
 # The account as the user database has it now, not sudo's SUDO_USER. getent exits 2
@@ -101,7 +109,7 @@ lookup_account() {
     local found="" out="" rc=0
     out=$(tool getent passwd -- "$uid" 2>/dev/null) || rc=$?
     (( rc == 0 || rc == 2 )) || lookup_failed=1
-    IFS=: read -r login _ found gid _ <<<"$out"
+    IFS=: read -r login _ found gid _ home _ <<<"$out"
     [[ -n $login && $found == "$uid" && $gid =~ ^[0-9]+$ ]]
 }
 
@@ -125,7 +133,7 @@ in_wheel() {
 # The rule first: without it the marker and the stamp grant nothing.
 forget() {
     tool rm -f -- "$RULE" 2>/dev/null
-    tool rm -f -- "$MARKER" "$STAMP" 2>/dev/null
+    tool rm -f -- "$MARKER" "$STAMP" "$SCHEDULE" 2>/dev/null
     [[ ! -e $RULE && ! -L $RULE ]]
 }
 
@@ -200,6 +208,95 @@ too_soon() {
     (( age >= 0 && age < START_GAP_SECS ))
 }
 
+frequency="" day="" time="" set_at=0
+
+valid_schedule() {
+    [[ $frequency == twice || $frequency == once ]] && [[ $day =~ ^[0-6]$ ]] \
+        && [[ $time =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]
+}
+
+read_schedule() {
+    local line
+    frequency="" day="" time=""
+    [[ -f $SCHEDULE && ! -L $SCHEDULE ]] || return 1
+    while IFS= read -r line; do
+        case $line in
+            frequency=*) frequency=${line#*=} ;;
+            day=*)       day=${line#*=} ;;
+            time=*)      time=${line#*=} ;;
+        esac
+    done <"$SCHEDULE"
+    set_at=$(tool stat -c %Y -- "$SCHEDULE" 2>/dev/null) || return 1
+    [[ $set_at =~ ^[0-9]+$ ]] && valid_schedule
+}
+
+# An account that turned this on before the schedule was root's keeps the one its Settings
+# shows: read once from its settings file, as plain values, and from then on root's.
+adopt_schedule() {
+    local conf=$home/.config/illogical-impulse/config.json tmp="" f="" d="" t=""
+    frequency=twice day=1 time=03:00
+    if [[ $home == /* && -f $conf && ! -L $conf ]] && [[ $(tool stat -c %u -- "$conf" 2>/dev/null) == "$uid" ]]; then
+        IFS=$'\t' read -r f d t < <(tool jq -r '.updates.automatic | if type == "object" then [.frequency, .day, .time] | map(tostring) else [] end | @tsv' \
+            -- "$conf" 2>/dev/null) || true
+        [[ $f == once ]] && frequency=once
+        [[ $d =~ ^[0-6]$ ]] && day=$d
+        [[ $t =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] && time=$t
+    fi
+    tmp=$(tool mktemp -- "$STATE_DIR/.$uid.schedule.XXXXXX") || return 1
+    # Dated when automatic updates were turned on, which is when the shell's own schedule
+    # began: the slot that brought this account here still counts.
+    if printf 'frequency=%s\nday=%s\ntime=%s\n' "$frequency" "$day" "$time" >"$tmp" \
+        && tool chmod 0644 -- "$tmp" && tool touch -r "$MARKER" -- "$tmp" \
+        && tool mv -fT -- "$tmp" "$SCHEDULE"; then
+        read_schedule
+        return
+    fi
+    tool rm -f -- "$tmp"
+    return 1
+}
+
+# The slot on the calendar day $1 days from today, or nothing when that weekday is not one
+# of the schedule's. Noon names the day; a time the clock skips on a daylight saving change
+# lands an hour later, as the shell's own schedule has it.
+slot_on_day() {
+    local offset=$1 ymd wd first second at midnight
+    read -r ymd wd < <(tool date -d "@$(( noon + offset * 86400 ))" '+%F %w' 2>/dev/null) || return 1
+    first=$day second=$(( (day + 3) % 7 ))
+    [[ $wd == "$first" ]] || { [[ $frequency == twice && $wd == "$second" ]] || return 1; }
+    if ! at=$(tool date -d "$ymd $time" +%s 2>/dev/null); then
+        midnight=$(tool date -d "$ymd 00:00" +%s 2>/dev/null) || return 1
+        at=$(( midnight + 10#${time%%:*} * 3600 + 10#${time#*:} * 60 ))
+    fi
+    printf '%s' "$at"
+}
+
+# The newest slot whose notice hour (the hour before it) has begun, as the shell's dueSlot.
+due_slot() {
+    local offset at
+    for (( offset = 1; offset >= -8; offset-- )); do
+        at=$(slot_on_day "$offset") || continue
+        (( at - 3600 <= now )) && { printf '%s' "$at"; return 0; }
+    done
+    return 1
+}
+
+# Due: that slot's notice came after the schedule was set, and no start was made from its
+# notice hour on.
+is_due() {
+    local slot last=0
+    printf -v now '%(%s)T' -1
+    today=$(tool date -d "@$now" +%F 2>/dev/null) || return 1
+    noon=$(tool date -d "$today 12:00" +%s 2>/dev/null) || return 1
+    slot=$(due_slot) || return 1
+    (( slot - 3600 > set_at )) || return 1
+    if [[ -f $STAMP && ! -L $STAMP ]]; then
+        last=$(tool stat -c %Y -- "$STAMP" 2>/dev/null) || last=0
+        [[ $last =~ ^[0-9]+$ ]] || last=0
+        (( last > now )) && last=0
+    fi
+    (( last < slot - 3600 ))
+}
+
 mode=run
 if (( $# == 1 )); then
     case $1 in
@@ -227,6 +324,8 @@ fi
 has_active_session || die 76 "the account has no active session at this computer"
 busy && die 3 "an update or the package manager is already running"
 too_soon && die 75 "the last start was less than $(( START_GAP_SECS / 60 )) minutes ago"
+read_schedule || adopt_schedule || die 5 "could not record the account's schedule in $SCHEDULE"
+is_due || die 74 "no update is due on this account's schedule"
 [[ -f $HELPER && -x $HELPER ]] || die 78 "$HELPER is missing"
 [[ $mode == run ]] || exit 0
 

@@ -3850,6 +3850,8 @@
   "Automatic updates": "Automatic updates",
   "Update automatically": "Update automatically",
   "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream couldn't save the new schedule. The previous one is still active.",
+  "Only an administrator can change the update schedule.": "Only an administrator can change the update schedule.",
   "How often": "How often",
   "Twice a week": "Twice a week",
   "Once a week": "Once a week",

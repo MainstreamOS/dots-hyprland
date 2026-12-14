@@ -976,6 +976,24 @@ cases["the launcher says another update is running (3)"] = refusedLaunch(3, "bus
 cases["the launcher says one started too recently (75)"] = refusedLaunch(75, "busy");
 cases["the launcher says there is no active session (76)"] = refusedLaunch(76, "inactive");
 
+// The system has a start on record for this slot already: nothing is owed until the next one.
+cases["the launcher says no update is due on the system's schedule (74)"] = [function (t) {
+    noticed(t);
+    t.sh('echo 74 > "$CTL/launch.rc"');
+    t.awake("Mon 12:00");
+    t.check(() => {
+        t.eq(t.fresh("launch"), [launching(t, "Mon 12:00")], "the launcher was asked");
+        t.eq(t.fresh("notify"), [closing(t)], "the heads-up was closed, and nothing else is said");
+        const s = t.state();
+        t.eq([s.runSlot, s.pendingSlot, s.noticeAt, s.waitReason, s.handledSlot, s.lastOutcome ?? ""],
+            [0, 0, 0, "", t.time("Mon 12:00"), ""], "the slot is handled and nothing waits");
+        t.ok(AutoUpdate.indicator !== "waiting" && AutoUpdate.indicator !== "pending", "nothing shows as owed");
+    });
+    t.sh('rm "$CTL/launch.rc"');
+    t.awake("Mon 14:00");
+    t.check(() => t.quietSince("and the slot is not taken up again"));
+}];
+
 function lostPermission(code) {
     return [function (t) {
         noticed(t);

@@ -5,6 +5,7 @@ find there. Nothing here reaches sudo, pkexec, the system's sudo rules, logind o
 helper; the one real question a script asks is "id -u", before it takes the test root."""
 from pathlib import Path
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -30,7 +31,7 @@ STAND_IN_MARK = '# auto-update test stand-in'
 # Never the real ones, whatever a script under test does.
 MUST_BE_STAND_INS = ('getent', 'id', 'visudo', 'setpriv', 'sudo', 'loginctl', 'pgrep')
 # Harmless on files under the test root, so the real ones are linked in.
-REAL_TOOLS = ('rm', 'mv', 'chmod', 'mkdir', 'mktemp', 'touch', 'stat', 'flock', 'env')
+REAL_TOOLS = ('rm', 'mv', 'chmod', 'mkdir', 'mktemp', 'touch', 'stat', 'flock', 'env', 'date', 'jq')
 
 PASSWD = '''root:x:0:0::/root:/usr/bin/bash
 alice:x:1000:1000:Alice:/home/alice:/usr/bin/bash
@@ -181,7 +182,10 @@ class Machine:
         for d in (self.bin, self.fixture / 'logind', self.sudoers, self.state, self.lock.parent,
                   self.pacman_lock.parent, self.helper.parent, self.calls.parent):
             d.mkdir(parents=True)
-        (self.fixture / 'passwd').write_text(PASSWD)
+        # alice's home is under the root, where auto-update looks for the schedule it adopts.
+        self.home = self.root / 'home/alice'
+        (self.home / '.config/illogical-impulse').mkdir(parents=True)
+        (self.fixture / 'passwd').write_text(PASSWD.replace('/home/alice', str(self.home)))
         (self.fixture / 'group').write_text(GROUP)
         for name, body in STAND_INS.items():
             self.write_tool(self.bin / name, RECORDS.replace('NAME', name) + body)
@@ -214,10 +218,26 @@ class Machine:
         return self.state / f'{uid}.last'
 
     def grant(self, uid=1000, name='alice'):
-        """The state auto-update-setup on leaves behind."""
+        """The state auto-update-setup on leaves behind, with a slot whose notice hour has begun."""
         self.rule(uid).write_text(f'#{uid} ALL=(root) NOPASSWD: {INSTALLED_ENTRY}\n')
         self.rule(uid).chmod(0o440)
         self.marker(uid).write_text(name + '\n')
+        self.slot_in(uid)
+
+    def schedule_file(self, uid):
+        return self.state / f'{uid}.schedule'
+
+    def schedule(self, uid=1000, frequency='once', day=1, hhmm='03:00', set_ago=3 * 86400):
+        """The schedule auto-update-setup writes, as if written `set_ago` seconds ago."""
+        f = self.schedule_file(uid)
+        f.write_text(f'frequency={frequency}\nday={day}\ntime={hhmm}\n')
+        when = time.time() - set_ago
+        os.utime(f, (when, when))
+
+    def slot_in(self, uid=1000, seconds=3000, set_ago=3 * 86400):
+        """A weekly slot `seconds` from now by the local clock (negative: ago)."""
+        at = time.localtime(time.time() + seconds)
+        self.schedule(uid, 'once', (at.tm_wday + 1) % 7, time.strftime('%H:%M', at), set_ago)
 
     def stamp_aged(self, uid, seconds):
         when = time.time() - seconds
@@ -453,6 +473,8 @@ class EntryStartTests(MachineCase):
             'HELPER': str(evil / 'mainstream-update-helper'), 'STATE_DIR': '/x', 'UPDATE_LOCK': '/x',
             'PACMAN_LOCK': '/x', 'mode': 'check', 'lang': 'x', 'caller_lang': 'x', 'test_root': str(evil),
             'FLAGS': '--evil', 'START_GAP_SECS': '0', 'v': 'x',
+            'SCHEDULE': '/x', 'frequency': 'once', 'day': '9', 'time': '99:99', 'set_at': '0', 'now': '0',
+            'today': 'x', 'noon': '0', 'home': str(evil),
         })
         for args in ([], ['--check']):
             with self.subTest(args=args):
@@ -789,7 +811,9 @@ class SetupTests(MachineCase):
         self.assertEqual(self.m.called('sudo'), [f'sudo -n {INSTALLED_ENTRY} --check'])
         # The stand-in sudo ran the real entry, which agreed.
         self.assertIn('loginctl show-user 1000 -p Sessions', self.m.called('loginctl'))
-        self.assertEqual(self.m.entry('--check').returncode, 0)
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=twice\nday=1\ntime=03:00\n')
+        self.assertEqual(stat.S_IMODE(self.m.schedule_file(1000).stat().st_mode), 0o644)
+        self.assertEqual(self.m.entry('--check').returncode, 74, 'no slot is due right after turning it on')
 
     def test_sudo_never_sees_the_rule_before_visudo_has(self):
         self.m.grant(1001, 'bob')
@@ -1002,6 +1026,155 @@ class SetupTests(MachineCase):
         self.assertEqual(sorted(p.name for p in evil.iterdir()), sorted(
             ['id', 'getent', 'rm', 'mv', 'chmod', 'mkdir', 'mktemp', 'visudo', 'setpriv', 'sudo']),
             'nothing of the caller\'s ran, and nothing was written beside it')
+
+
+class ScheduleTests(MachineCase):
+    """Root keeps each account's schedule, and the entry starts only the slot that is due on it."""
+
+    def setUp(self):
+        super().setUp()
+        self.m.grant()
+
+    def week_day(self, seconds):
+        """The schedule's weekday (0 Sunday) of the local time `seconds` from now."""
+        return (time.localtime(time.time() + seconds).tm_wday + 1) % 7
+
+    def due(self):
+        return self.m.entry('--check').returncode
+
+    def test_the_slot_whose_notice_hour_has_begun_is_due_and_started_once(self):
+        self.assertEqual(self.due(), 0)
+        out = self.m.entry()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.m.stamp_aged(1000, 1810)
+        self.assertEqual(self.due(), 0, 'a start before the notice hour began does not cover the slot')
+        self.m.slot_in(seconds=1200)
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.assertRefused(self.m.entry(), 74, started=True)
+
+    def test_a_slot_more_than_an_hour_away_is_not_due(self):
+        self.m.slot_in(seconds=3600 + 180)
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.assertFalse(self.m.stamp(1000).exists())
+
+    def test_a_missed_slot_is_still_due_days_later(self):
+        self.m.slot_in(seconds=-2 * 86400, set_ago=5 * 86400)
+        self.assertEqual(self.due(), 0)
+
+    def test_a_schedule_set_after_the_notice_hour_began_waits_for_the_next_slot(self):
+        self.m.slot_in(seconds=-1800, set_ago=60)
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.m.slot_in(seconds=-1800, set_ago=3 * 3600)
+        self.assertEqual(self.due(), 0)
+
+    def test_twice_a_week_is_the_day_and_the_one_three_days_after(self):
+        slot_day = self.week_day(1800)
+        at = time.strftime('%H:%M', time.localtime(time.time() + 1800))
+        self.m.schedule(1000, 'twice', (slot_day - 3) % 7, at)
+        self.assertEqual(self.due(), 0)
+        self.m.schedule(1000, 'once', (slot_day - 3) % 7, at)
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+
+    def test_a_schedule_it_cannot_read_is_replaced_by_one_from_settings_or_the_default(self):
+        for text in ('frequency=daily\nday=1\ntime=03:00\n', 'frequency=once\nday=7\ntime=03:00\n',
+                     'frequency=once\nday=1\ntime=3:00\n', '', 'garbage'):
+            with self.subTest(text=text):
+                self.m.schedule_file(1000).write_text(text)
+                self.m.entry('--check')
+                self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=twice\nday=1\ntime=03:00\n')
+        self.m.schedule_file(1000).unlink()
+        target = self.m.root / 'elsewhere'
+        target.write_text('frequency=once\nday=1\ntime=03:00\n')
+        self.m.schedule_file(1000).symlink_to(target)
+        self.m.entry('--check')
+        self.assertFalse(self.m.schedule_file(1000).is_symlink())
+        self.assertEqual(target.read_text(), 'frequency=once\nday=1\ntime=03:00\n', 'a link is replaced, never written through')
+
+    @unittest.skipUnless(os.getuid() == 1000, 'the fixture account alice is uid 1000, and her settings must be the runner\'s own')
+    def test_adopts_the_schedule_settings_shows_once_dated_by_the_marker(self):
+        self.m.schedule_file(1000).unlink()
+        when = time.time() - 4 * 86400
+        os.utime(self.m.marker(1000), (when, when))
+        conf = self.m.home / '.config/illogical-impulse/config.json'
+        conf.write_text(json.dumps({'updates': {'automatic': {'frequency': 'once', 'day': 5, 'time': '22:30'}}}))
+        self.m.entry('--check')
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=once\nday=5\ntime=22:30\n')
+        self.assertEqual(int(self.m.schedule_file(1000).stat().st_mtime), int(when))
+        conf.write_text(json.dumps({'updates': {'automatic': {'frequency': 'twice', 'day': 2, 'time': '01:00'}}}))
+        self.m.entry('--check')
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=once\nday=5\ntime=22:30\n',
+                         "from then on root's copy rules")
+
+    def test_adoption_takes_only_plain_values(self):
+        conf = self.m.home / '.config/illogical-impulse/config.json'
+        for automatic in ({'frequency': 'weekly', 'day': 9, 'time': '3:00'}, {'frequency': ['once'], 'day': '1; id'},
+                          'nonsense', None):
+            with self.subTest(automatic=automatic):
+                self.m.schedule_file(1000).unlink(missing_ok=True)
+                conf.write_text(json.dumps({'updates': {'automatic': automatic}}))
+                self.m.entry('--check')
+                self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=twice\nday=1\ntime=03:00\n')
+        self.m.schedule_file(1000).unlink()
+        conf.unlink()
+        real = self.m.root / 'real-config.json'
+        real.write_text(json.dumps({'updates': {'automatic': {'frequency': 'once', 'day': 4, 'time': '05:00'}}}))
+        conf.symlink_to(real)
+        self.m.entry('--check')
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=twice\nday=1\ntime=03:00\n',
+                         'a settings file that is a link is not read')
+
+
+class SetupScheduleTests(MachineCase):
+    def test_on_takes_the_schedule_it_is_given(self):
+        out = self.m.setup('on', 'once', '6', '23:59')
+        self.assertEqual((out.returncode, out.stderr), (0, ''))
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=once\nday=6\ntime=23:59\n')
+
+    def test_schedule_changes_only_the_schedule(self):
+        self.m.grant()
+        rule, marker = self.m.rule(1000).read_text(), self.m.marker(1000).read_text()
+        out = self.m.setup('schedule', 'once', '4', '18:45', umask=0o077)
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, '', ''))
+        self.assertEqual(self.m.schedule_file(1000).read_text(), 'frequency=once\nday=4\ntime=18:45\n')
+        self.assertEqual(stat.S_IMODE(self.m.schedule_file(1000).stat().st_mode), 0o644)
+        self.assertLess(abs(self.m.schedule_file(1000).stat().st_mtime - time.time()), 30)
+        self.assertEqual((self.m.rule(1000).read_text(), self.m.marker(1000).read_text()), (rule, marker))
+        self.assertEqual(self.m.called('sudo'), [], 'nothing is started to prove the rule again')
+        self.assertEqual([p.name for p in self.m.state.iterdir() if p.name.startswith('.')], [])
+
+    def test_schedule_needs_automatic_updates_on_for_this_account(self):
+        self.assertRefused(self.m.setup('schedule', 'once', '4', '18:45'), 7)
+        self.m.grant()
+        before = self.m.schedule_file(1000).read_text()
+        self.m.marker(1000).write_text('someone-else\n')
+        self.assertRefused(self.m.setup('schedule', 'once', '4', '18:45'), 7)
+        self.m.marker(1000).write_text('alice\n')
+        self.m.rule(1000).unlink()
+        self.assertRefused(self.m.setup('schedule', 'once', '4', '18:45'), 7)
+        self.assertEqual(self.m.schedule_file(1000).read_text(), before)
+
+    def test_schedule_from_an_account_no_longer_an_administrator_turns_it_off(self):
+        self.m.grant()
+        (self.m.fixture / 'group').write_text(GROUP.replace('wheel:x:998:alice,bob', 'wheel:x:998:bob'))
+        self.assertRefused(self.m.setup('schedule', 'once', '4', '18:45'), 3)
+        self.assertEqual(self.m.granted(1000), [False, False, False])
+        self.assertFalse(self.m.schedule_file(1000).exists())
+
+    def test_schedule_values_are_checked(self):
+        self.m.grant()
+        before = self.m.schedule_file(1000).read_text()
+        for args in (['schedule', 'daily', '1', '03:00'], ['schedule', 'once', '7', '03:00'], ['schedule', 'once', '-1', '03:00'],
+                     ['schedule', 'once', '1', '3:00'], ['schedule', 'once', '1', '24:00'], ['schedule', 'once', '1', '03:60'],
+                     ['schedule', 'once', '1', '03:00 '], ['schedule', 'once', '1'], ['schedule'], ['off', 'once', '1', '03:00'],
+                     ['on', 'once', '1'], ['schedule', 'once', '01', '03:00']):
+            with self.subTest(args=args):
+                self.assertRefused(self.m.setup(*args), 2)
+        self.assertEqual(self.m.schedule_file(1000).read_text(), before)
+
+    def test_off_removes_the_schedule(self):
+        self.m.grant()
+        self.assertEqual(self.m.setup('off').returncode, 0)
+        self.assertFalse(self.m.schedule_file(1000).exists())
 
 
 class TestRootTests(MachineCase):
@@ -1233,7 +1406,8 @@ class UserManagerTests(unittest.TestCase):
                               env={'PATH': '/usr/bin'}, cwd=self._tmp.name)
 
     def files(self, uid):
-        return [self.rules / f'zz-mainstream-auto-update-{uid}', self.state / str(uid), self.state / f'{uid}.last']
+        return [self.rules / f'zz-mainstream-auto-update-{uid}', self.state / str(uid), self.state / f'{uid}.last',
+                self.state / f'{uid}.schedule']
 
     def test_removes_one_accounts_rule_marker_and_stamp(self):
         for uid in (1001, 1002, 10010):
@@ -1241,9 +1415,9 @@ class UserManagerTests(unittest.TestCase):
                 f.write_text('x\n')
         out = self.forget('1001')
         self.assertEqual((out.returncode, out.stdout), (0, 'survived\n'))
-        self.assertEqual([f.exists() for f in self.files(1001)], [False, False, False])
+        self.assertEqual([f.exists() for f in self.files(1001)], [False, False, False, False])
         for uid in (1002, 10010):
-            self.assertEqual([f.exists() for f in self.files(uid)], [True, True, True])
+            self.assertEqual([f.exists() for f in self.files(uid)], [True, True, True, True])
         self.assertEqual(self.forget('1001').stdout, 'survived\n', 'nothing to remove is not an error')
 
     def test_a_failure_is_logged_and_never_stops_the_account_change(self):
@@ -1254,7 +1428,7 @@ class UserManagerTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
         self.assertIn('LOG WARN: could not turn automatic updates off for uid 1001', out.stdout)
         self.assertIn('survived', out.stdout)
-        self.assertEqual([f.exists() for f in self.files(1001)], [True, False, False])
+        self.assertEqual([f.exists() for f in self.files(1001)], [True, False, False, False])
 
     def test_only_a_number_names_an_account(self):
         for f in self.files(1001):
@@ -1262,7 +1436,7 @@ class UserManagerTests(unittest.TestCase):
         for uid in ('', '*', '1001 1002', '../1001', '100?'):
             with self.subTest(uid=uid):
                 self.assertEqual(self.forget(uid).stdout, 'survived\n')
-        self.assertEqual([f.exists() for f in self.files(1001)], [True, True, True])
+        self.assertEqual([f.exists() for f in self.files(1001)], [True, True, True, True])
 
     def test_called_when_an_account_is_deleted_or_demoted(self):
         delete = self.source[self.source.index('cmd_delete() {'):]

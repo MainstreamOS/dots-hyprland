@@ -96,6 +96,10 @@ Singleton {
     property real lastSuccessAt: 0
     property string bootId: ""
     property string uid: ""
+    // The schedule the system starts updates on, kept by auto-update-setup, or null before
+    // it has one; and whether the installed auto-update-setup keeps one at all.
+    property var rootSchedule: null
+    property bool schedulesKept: false
 
     // ---- what the surfaces read ----
 
@@ -111,11 +115,11 @@ Singleton {
     readonly property bool lastAcknowledged: record.lastAcknowledged
     // The title the last result was announced under; empty for one that had nothing to announce.
     readonly property string lastTitle: root.resultTitle(record.lastOutcome, record.lastRelease, false)
-    readonly property string scheduleKey: Schedule.key(Config.options.updates.automatic.frequency,
-        Config.options.updates.automatic.day, Config.options.updates.automatic.time)
+    // What updates go by: the system's schedule once it keeps one, Settings' own until then.
+    readonly property var plan: root.rootSchedule ?? Config.options.updates.automatic
+    readonly property string scheduleKey: Schedule.key(root.plan.frequency, root.plan.day, root.plan.time)
     // The next slot nothing has been said about yet.
-    readonly property real nextSlot: Schedule.nextSlot(root.clockNow, Config.options.updates.automatic.frequency,
-        Config.options.updates.automatic.day, Config.options.updates.automatic.time)
+    readonly property real nextSlot: Schedule.nextSlot(root.clockNow, root.plan.frequency, root.plan.day, root.plan.time)
     property real clockNow: Date.now()
 
     readonly property bool doneDue: (record.lastOutcome === "ok" || record.lastOutcome === "partial") && !record.lastAcknowledged
@@ -595,6 +599,9 @@ Singleton {
             root.entryPresent = out.available === "1";
             root.markerPresent = out.marker === "1";
             root.markerAt = root.markerPresent ? (parseInt(out.markerAt, 10) || 0) * 1000 : 0;
+            root.schedulesKept = out.schedules === "1";
+            root.rootSchedule = root.markerPresent
+                ? Schedule.parse(out["schedule.frequency"], out["schedule.day"], out["schedule.time"]) : null;
             root.probedOnce = true;
             root.clockNow = root.nowFn();
             if (root.main && root.ready)
@@ -660,8 +667,12 @@ Singleton {
             root.save();
     }
 
+    function scheduleArgs(p) {
+        return Schedule.args(p.frequency, p.day, p.time);
+    }
+
     function schedule(now, facts) {
-        const automatic = Config.options.updates.automatic;
+        const automatic = root.plan;
         const due = Schedule.dueSlot(now, automatic.frequency, automatic.day, automatic.time);
         // A new schedule, or the switch turned on: slots whose notice time has already passed are
         // let go, so the first automatic update is the first one that gets its full hour.
@@ -1051,6 +1062,12 @@ Singleton {
             root.running = true;
         } else if (code === 3 || code === 75) {
             root.notStarted("busy");
+        } else if (code === 74) {
+            // The system has this slot as started already: nothing is owed until the next one.
+            record.handledSlot = Math.max(record.handledSlot, slot);
+            root.clearRun();
+            root.endPending();
+            root.save();
         } else if (code === 76) {
             root.notStarted("inactive");
         } else if (code === 78) {
@@ -1141,7 +1158,7 @@ Singleton {
             return "interrupted";
         // The entry script answers these before it prints its own line, so they hold with or without it.
         if (!result.helper && !stopped) {
-            if (code === 3 || code === 75 || code === 76)
+            if (code === 3 || code === 74 || code === 75 || code === 76)
                 return "notStarted";
             if (code === 77)
                 return "off";

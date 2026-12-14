@@ -457,7 +457,7 @@ _auto_update_forget() {  # $1 = uid
     [[ "$1" =~ ^[0-9]+$ ]] || return 0
     # The rule first: without it the marker and the stamp grant nothing.
     rm -f -- "$AUTO_UPDATE_RULE$1" "$AUTO_UPDATE_STATE_DIR/$1" "$AUTO_UPDATE_STATE_DIR/$1.last" \
-        || log "WARN: could not turn automatic updates off for uid $1"
+        "$AUTO_UPDATE_STATE_DIR/$1.schedule" || log "WARN: could not turn automatic updates off for uid $1"
 }
 
 cmd_delete() {  # $1 = user  $2 = keep-home|remove-home

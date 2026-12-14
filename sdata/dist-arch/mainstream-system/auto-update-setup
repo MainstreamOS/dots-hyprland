@@ -4,9 +4,18 @@
 # /usr/lib/mainstream/auto-update-setup and run through pkexec (polkit action
 # org.mainstreamos.auto-update), which asks for an administrator's password every time.
 #
-#   on    let the account start updates without its password from now on: a sudo rule
-#         for /usr/lib/mainstream/auto-update and the marker Settings reads
-#   off   take the rule, the marker and the stamp of the last start away
+#   on [FREQUENCY DAY TIME]
+#         let the account start its due updates without its password from now on: a sudo
+#         rule for /usr/lib/mainstream/auto-update, the marker Settings reads, and the
+#         schedule auto-update holds every start to (twice a week from Monday at 03:00
+#         when none is given)
+#   schedule FREQUENCY DAY TIME
+#         change when the account's automatic updates run; only root can write it, so an
+#         app in the account can't move an update to a time of its choosing
+#   off   take the rule, the marker, the schedule and the stamp of the last start away
+#
+# FREQUENCY is twice or once, DAY 0 to 6 with 0 Sunday (twice a week adds the day three
+# days later), TIME HH:MM in local time.
 #
 # The account is always the one pkexec names in PKEXEC_UID, never an argument, and
 # every path is built from its number, never from its name.
@@ -17,6 +26,7 @@
 #   3  on: the account is not an administrator
 #   4  on: the rule did not take effect and was removed again
 #   5  could not write; after off, the rule is still there
+#   7  schedule: automatic updates are not on for this account
 
 set -u
 set +o posix
@@ -67,8 +77,19 @@ ENTRY=/usr/lib/mainstream/auto-update
 SUDOERS_DIR=$ROOT/etc/sudoers.d
 STATE_DIR=$ROOT/var/lib/mainstream/auto-update
 
-if (( $# != 1 )) || [[ $1 != on && $1 != off ]]; then
-    die 2 "usage: auto-update-setup on|off"
+usage="usage: auto-update-setup on [FREQUENCY DAY TIME] | schedule FREQUENCY DAY TIME | off"
+case $# in
+    1) [[ $1 == on || $1 == off ]] || die 2 "$usage" ;;
+    4) [[ $1 == on || $1 == schedule ]] || die 2 "$usage" ;;
+    *) die 2 "$usage" ;;
+esac
+mode=$1
+frequency=twice day=1 time=03:00
+if (( $# == 4 )); then
+    frequency=$2 day=$3 time=$4
+    [[ $frequency == twice || $frequency == once ]] || die 2 "FREQUENCY is twice or once"
+    [[ $day =~ ^[0-6]$ ]] || die 2 "DAY is 0 to 6"
+    [[ $time =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die 2 "TIME is HH:MM"
 fi
 # No leading zero, so the number is read as written, and at least four digits: 1000 up.
 [[ $uid =~ ^[1-9][0-9]{3,9}$ ]] || die 2 "PKEXEC_UID does not name a person's account"
@@ -76,6 +97,7 @@ fi
 RULE=$SUDOERS_DIR/zz-mainstream-auto-update-$uid
 MARKER=$STATE_DIR/$uid
 STAMP=$STATE_DIR/$uid.last
+SCHEDULE=$STATE_DIR/$uid.schedule
 
 login=""
 gid=""
@@ -107,7 +129,7 @@ in_wheel() {
 # The rule first: without it the marker and the stamp grant nothing.
 forget() {
     tool rm -f -- "$RULE" 2>/dev/null
-    tool rm -f -- "$MARKER" "$STAMP" 2>/dev/null
+    tool rm -f -- "$MARKER" "$STAMP" "$SCHEDULE" 2>/dev/null
     [[ ! -e $RULE && ! -L $RULE ]]
 }
 
@@ -136,15 +158,30 @@ write_marker() {
     return 1
 }
 
+# Its time of writing is when it took effect: auto-update lets go of slots whose notice
+# came before that, as the shell does when its schedule changes.
+write_schedule() {
+    TMP=$(tool mktemp -- "$STATE_DIR/.$uid.schedule.XXXXXX") || { TMP=""; return 1; }
+    printf 'frequency=%s\nday=%s\ntime=%s\n' "$frequency" "$day" "$time" >"$TMP" \
+        && tool chmod 0644 -- "$TMP" \
+        && tool mv -fT -- "$TMP" "$SCHEDULE" \
+        && TMP="" && return 0
+    tool rm -f -- "$TMP"
+    TMP=""
+    return 1
+}
+
 # Asked as the account, the way the shell will ask: a rule further down in sudoers can still
 # demand the password. Busy or no helper yet still shows sudo let it through.
 rule_works() {
+    local said
     check_rc=0
-    tool setpriv --reuid="$uid" --regid="$gid" --init-groups -- \
-        sudo -n "$ENTRY" --check </dev/null >/dev/null || check_rc=$?
+    said=$(tool setpriv --reuid="$uid" --regid="$gid" --init-groups -- \
+        sudo -n "$ENTRY" --check </dev/null 2>&1 >/dev/null) || check_rc=$?
     case $check_rc in
-        0|3|78) return 0 ;;
+        0|3|74|78) return 0 ;;
     esac
+    [[ -n $said ]] && printf '%s\n' "$said" >&2
     return 1
 }
 
@@ -165,6 +202,10 @@ turn_on() {
         forget
         die 5 "could not write $MARKER"
     fi
+    if ! write_schedule; then
+        forget
+        die 5 "could not write $SCHEDULE"
+    fi
     # Turning this on anew allows a start right away.
     tool rm -f -- "$STAMP" 2>/dev/null
     if ! rule_works; then
@@ -173,8 +214,22 @@ turn_on() {
     fi
 }
 
-case $1 in
-    on)  turn_on ;;
-    off) forget || die 5 "could not remove $RULE" ;;
+change_schedule() {
+    local owner=""
+    lookup_account || die 2 "no account has the number $uid"
+    [[ -f $RULE && -f $MARKER && ! -L $MARKER ]] || die 7 "automatic updates are not on for this account"
+    { owner=$(<"$MARKER"); } 2>/dev/null || die 7 "automatic updates are not on for this account"
+    [[ $owner == "$login" ]] || die 7 "automatic updates are not on for this account"
+    if ! in_wheel; then
+        forget
+        die 3 "the account is not an administrator"
+    fi
+    write_schedule || die 5 "could not write $SCHEDULE"
+}
+
+case $mode in
+    on)       turn_on ;;
+    schedule) change_schedule ;;
+    off)      forget || die 5 "could not remove $RULE" ;;
 esac
 exit 0

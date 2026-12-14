@@ -32,6 +32,21 @@ function days(frequency, day) {
     return frequencyOf(frequency) === "once" ? [first] : [first, (first + 3) % 7];
 }
 
+// A schedule as auto-update-setup keeps it, or null when a part is missing or malformed.
+function parse(frequency, day, time) {
+    if ((frequency !== "twice" && frequency !== "once") || !/^[0-6]$/.test(String(day))
+            || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(time)))
+        return null;
+    return { frequency: frequency, day: parseInt(day, 10), time: time };
+}
+
+// The arguments auto-update-setup takes for a schedule: FREQUENCY DAY HH:MM.
+function args(frequency, day, time) {
+    const at = timeOf(time);
+    return [frequencyOf(frequency), String(dayOf(day)),
+        String(at.hour).padStart(2, "0") + ":" + String(at.minute).padStart(2, "0")];
+}
+
 // Names a schedule, so a change to it can be told from a restart of the shell.
 function key(frequency, day, time) {
     const at = timeOf(time);
