@@ -1039,7 +1039,8 @@ TOPGRADE_TIMEOUT_SECS=7200
 # ProtonPlus refuses Proton updates unless flatpak-spawn --host reaches the
 # session bus, which runuser does not set up.
 topgrade_session_env() {
-    TOPGRADE_USER_ENV=("HOME=$ORIG_HOME" "SUDO_ASKPASS=/bin/false")
+    # topgrade 18 asks about its breaking changes once, on the terminal, and fails without one.
+    TOPGRADE_USER_ENV=("HOME=$ORIG_HOME" "SUDO_ASKPASS=/bin/false" "TOPGRADE_SKIP_BRKC_NOTIFY=true")
     local uid rtd
     uid=$(id -u "$ORIG_USER" 2>/dev/null) || return 0
     rtd="/run/user/$uid"
