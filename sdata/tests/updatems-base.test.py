@@ -28,7 +28,7 @@ class Fixture:
     """An origin with commits A, B and C (A tagged 1.0.2 and 2.0.0, B tagged 2.1.0 annotated),
     and a clone parked on the commit its marker says was applied."""
 
-    def __init__(self, tmp):
+    def __init__(self, tmp, levels=()):
         self.tmp = Path(tmp)
         self.log = self.tmp / 'setup.log'
         home = self.tmp / 'home'
@@ -54,6 +54,13 @@ class Fixture:
         self.commits = {}
         for name, change in (('A', 'a1'), ('B', 'a2'), ('C', 'a3')):
             (work / 'dots/.config/a.conf').write_text(change + '\n')
+            # The commits named in levels carry an updatems-system with the own-copy safeguards.
+            script = work / 'sdata/update/updatems-system'
+            if name in levels:
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text('#!/usr/bin/env bash\nUPDATE_SOURCE_LEVEL=1\n')
+            elif script.exists():
+                script.unlink()
             self.git('-C', str(work), 'add', '-A')
             self.git('-C', str(work), 'commit', '-q', '-m', name)
             self.commits[name] = self.git('-C', str(work), 'rev-parse', 'HEAD').strip()
@@ -89,6 +96,22 @@ class Fixture:
                 out.stderr, (clone / '.updatems-applied-tag').read_text().strip())
 
 
+class EdgeOffBeforeSafeguardsTests(unittest.TestCase):
+    def test_turning_edge_off_waits_when_the_newest_release_predates_the_own_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp, levels=('C',))
+            args, _, head, _, marker = f.run('C', f'edge-{f.short("C")}')
+            self.assertEqual((args, head), ([], None), 'the system half would refuse 2.1.0')
+            self.assertEqual(marker, f'edge-{f.short("C")}')
+
+    def test_turning_edge_off_goes_back_when_the_newest_release_has_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp, levels=('B', 'C'))
+            args, _, head, _, marker = f.run('C', f'edge-{f.short("C")}')
+            self.assertEqual(head, 'B')
+            self.assertEqual(marker, '2.1.0')
+
+
 class UpdatemsBaseTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -121,6 +144,14 @@ class UpdatemsBaseTests(unittest.TestCase):
         args, prev, head, warned, marker = self.f.run('C', f'edge-{self.f.short("C")}')
         self.assertEqual((args, prev, head, marker), (self.base_args, 'C', 'B', '2.1.0'))
         self.assertNotIn('No usable base ref', warned)
+
+    def test_an_automatic_update_holds_an_edge_commit_that_has_the_newest_release(self):
+        args, prev, head, _, marker = self.f.run('C', f'edge-{self.f.short("C")}', '--keep-ahead')
+        self.assertEqual((args, prev, head, marker), ([], None, None, f'edge-{self.f.short("C")}'))
+
+    def test_an_automatic_update_moves_an_edge_commit_on_to_a_newer_release(self):
+        args, prev, head, _, marker = self.f.run('A', f'edge-{self.f.short("A")}', '--keep-ahead')
+        self.assertEqual((args, prev, head, marker), (self.base_args, 'A', 'B', '2.1.0'))
 
     def test_release_hop_starts_at_the_applied_tag(self):
         args, prev, head, _, marker = self.f.run('A', '2.0.0')

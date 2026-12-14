@@ -365,6 +365,7 @@ class EntryStartTests(MachineCase):
         self.assertEqual(env, {
             'PATH': str(self.m.bin), 'HOME': '/root', 'USER': 'root', 'LOGNAME': 'root', 'SHELL': '/usr/bin/bash',
             'LANG': 'en_US.UTF-8', 'SUDO_USER': 'alice', 'SUDO_UID': '1000', 'SUDO_GID': '1000',
+            'MAINSTREAM_AUTO_UPDATE': '1',
         })
         self.assertEqual(rest, {'cwd': ['/'], 'umask': ['0022']})
 
@@ -488,8 +489,8 @@ class EntryStartTests(MachineCase):
                 if not args:
                     args_seen, env, rest = helper_report(out.stdout)
                     self.assertEqual(args_seen, [])
-                    self.assertEqual(sorted(env), ['HOME', 'LANG', 'LOGNAME', 'PATH', 'SHELL', 'SUDO_GID', 'SUDO_UID',
-                                                   'SUDO_USER', 'USER'])
+                    self.assertEqual(sorted(env), ['HOME', 'LANG', 'LOGNAME', 'MAINSTREAM_AUTO_UPDATE', 'PATH', 'SHELL',
+                                                   'SUDO_GID', 'SUDO_UID', 'SUDO_USER', 'USER'])
                     self.assertEqual(env['PATH'], str(self.m.bin))
                     self.assertEqual(rest, {'cwd': ['/'], 'umask': ['0022']})
                     self.assertEqual(stat.S_IMODE(self.m.stamp(1000).stat().st_mode), 0o644)

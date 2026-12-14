@@ -291,7 +291,9 @@ wait_for_package_manager() {
 
 repair_runtime_directories() {
   local owner d
-  owner=$(id -un)
+  # An automatic update builds as its own account and names the person who runs Resolve.
+  owner=${MAINSTREAM_RESOLVE_OWNER:-$(id -un)}
+  id -u -- "$owner" >/dev/null 2>&1 || die "no account is named $owner."
   info "Setting runtime directory ownership…"
   for d in configs DolbyVision easyDCP Fairlight GPUCache logs Media "Resolve Disk Database" .crashreport .license .LUT Immersive Extras "Apple Immersive"; do
     if [[ ! -d "/opt/resolve/$d" ]]; then

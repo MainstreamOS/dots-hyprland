@@ -53,6 +53,11 @@ fi
 # Lets the page tell a run that got this far from one sudo refused, in any locale.
 echo "@@MAINSTREAM-UPDATE-HELPER-START"
 
+# Started by /usr/lib/mainstream/auto-update, with no one at the computer: nothing in this
+# run may lend the account root. Only that script sets this, in an environment of its own.
+AUTO_RUN=0
+[[ "${MAINSTREAM_AUTO_UPDATE:-}" == 1 ]] && AUTO_RUN=1
+
 # The caller's language, picked before LC_ALL is forced below for pacman.
 if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
     # shellcheck source=/dev/null
@@ -81,10 +86,12 @@ fi
 # g_wheel: sudoers is last-match-wins, and its password rule must not win.
 TEMP_SUDOERS="/etc/sudoers.d/99-mainstream-update-active"
 LEGACY_SUDOERS="/etc/sudoers.d/00-mainstream-update-active"
-rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS"
+# The build account's rule, for an automatic run (see "The build account" below).
+BUILD_SUDOERS="/etc/sudoers.d/99-mainstream-update-build"
+rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
 
 cleanup() {
-    rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS"
+    rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
     [[ -n "${TOPGRADE_SHIM:-}" ]] && rm -rf "$TOPGRADE_SHIM"
     # A stopped update can leave pacman's lock behind. Clear it only when nothing
     # holds it open, since libalpm keeps it open while a transaction owns it.
@@ -105,23 +112,26 @@ STEP_PACMAN_WAIT_SECS=1800
 STEP_PID=""
 STEP_TIMER=""
 STEP_LEAD=""
+STEP_USER=""
 STEP_TIMED_OUT=0
 STOPPING=0
 
 # Unattended, a user step waits in the background so a stop trap fires at once.
 # $1 is a time limit in seconds, 0 for none; reaching it stops the step like Stop.
+# It runs as the person, or as STEP_AS when that is set.
 user_step() {
     local limit="$1" rc done_pid="" stop_asked=0; shift
     STEP_TIMED_OUT=0
     STEP_LEAD=""
+    STEP_USER="${STEP_AS:-$ORIG_USER}"
     if (( ! UNATTENDED )); then
-        runuser -u "$ORIG_USER" -- "$@" 8>&- 9>&-
+        runuser -u "$STEP_USER" -- "$@" 8>&- 9>&-
         return
     fi
     # A stop is held until both pids are known.
     trap 'stop_asked=1' INT TERM HUP
     # timeout sets no limit here; it gives the step a process group of its own.
-    runuser -u "$ORIG_USER" -- timeout 0 "$@" 8>&- 9>&- &
+    runuser -u "$STEP_USER" -- timeout 0 "$@" 8>&- 9>&- &
     STEP_PID=$!
     if (( limit > 0 )); then
         sleep "$limit" 8>&- 9>&- &
@@ -171,7 +181,7 @@ stop_user_step() {
     done
     [[ -n "$lead" ]] || return 0
     STEP_LEAD=$lead
-    end_group "$lead" -u "$ORIG_USER"
+    end_group "$lead" -u "$STEP_USER"
     for (( n = 0; n < STEP_PACMAN_WAIT_SECS; n++ )); do
         pgrep -g "$lead" -u root -x pacman >/dev/null || break
         sleep 1
@@ -204,7 +214,7 @@ trap on_stop INT TERM HUP
 # the NOPASSWD rule once this process is gone.
 if command -v systemd-run >/dev/null 2>&1; then
     systemd-run --quiet --collect --unit="mainstream-update-sudoers-sweep-$$" \
-        /bin/bash -c "while kill -0 $$ 2>/dev/null; do sleep 2; done; rm -f '$TEMP_SUDOERS' '$LEGACY_SUDOERS'" \
+        /bin/bash -c "while kill -0 $$ 2>/dev/null; do sleep 2; done; rm -f '$TEMP_SUDOERS' '$LEGACY_SUDOERS' '$BUILD_SUDOERS'" \
         2>/dev/null || true
 fi
 
@@ -401,11 +411,15 @@ fi
 # NOPASSWD: ALL, not just pacman and makepkg: topgrade's extras sudo many tools,
 # and a prompt with no TTY hangs. The rule exists only while the helper runs.
 # verifypw=any: yay's `sudo -v` skips the prompt when any matching rule is NOPASSWD.
-cat > "$TEMP_SUDOERS" << EOF
+# An automatic run writes none: while it lasted, any app in the account could use it.
+# What that run builds, it builds as its own account (see "The build account" below).
+if (( ! AUTO_RUN )); then
+    cat > "$TEMP_SUDOERS" << EOF
 Defaults:$ORIG_USER verifypw = any
 $ORIG_USER ALL=(ALL) NOPASSWD: ALL
 EOF
-chmod 0440 "$TEMP_SUDOERS"
+    chmod 0440 "$TEMP_SUDOERS"
+fi
 
 # In pacman.log's format, so the verdict can pick out what this run installed.
 # The check runs as the caller: it reads that user's own processes.
@@ -470,6 +484,86 @@ for arg in "$@"; do
         *)                          TOPGRADE_EXTRA_ARGS+=("$arg") ;;
     esac
 done
+# ── The build account ──────────────────────────────────────────────────────
+# An automatic run has no sudo rule for the person's account. What root installs after
+# building it (AUR packages, DaVinci Resolve, a Quickshell rebuild) is built as
+# mainstream-build instead: an account only root can start, whose home no other account
+# can reach, so nothing running in the person's account can change what it builds. Its
+# own sudo rule lasts as long as this run.
+BUILD_USER=mainstream-build
+BUILD_HOME=/var/lib/mainstream/build
+BUILD_ENV=(env -i HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" SHELL=/bin/bash
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" SUDO_ASKPASS=/bin/false SUDO_PROMPT=)
+BUILD_AS_ACCOUNT=0
+BUILD_UNAVAILABLE=0
+# The build account has no paru.conf to skip the review that waits for an answer.
+PARU_REVIEW=()
+
+# As mainstream-system's sysusers and tmpfiles entries make them, here too for a system
+# whose package predates them.
+ensure_build_account() {
+    local uid
+    if ! uid=$(id -u "$BUILD_USER" 2>/dev/null); then
+        systemd-sysusers --inline "u $BUILD_USER - \"Mainstream update builds\" $BUILD_HOME /usr/bin/nologin" >/dev/null 2>&1
+        uid=$(id -u "$BUILD_USER" 2>/dev/null) || return 1
+    fi
+    (( uid > 0 && uid < 1000 )) || return 1
+    printf 'd %s 0700 %s %s -\n' "$BUILD_HOME" "$BUILD_USER" "$BUILD_USER" \
+        | systemd-tmpfiles --create - >/dev/null 2>&1
+    [[ -d "$BUILD_HOME" && ! -L "$BUILD_HOME" && "$(stat -c '%u %a' "$BUILD_HOME" 2>/dev/null)" == "$uid 700" ]]
+}
+
+# A command as the build account, from its home and in an environment of its own.
+as_build() {
+    runuser -u "$BUILD_USER" -- "${BUILD_ENV[@]}" /bin/bash -c 'cd -- "$HOME" || exit 1; exec "$@"' build "$@" 8>&- 9>&-
+}
+
+# The same as a step: $1 is its time limit, as for user_step.
+build_step() {
+    local limit="$1"; shift
+    STEP_AS="$BUILD_USER" user_step "$limit" "${BUILD_ENV[@]}" /bin/bash -c 'cd -- "$HOME" || exit 1; exec "$@"' build "$@"
+}
+
+# The AUR helper's own steps: as the build account in an automatic run, else as the person.
+aur_step() {
+    if (( BUILD_AS_ACCOUNT )); then
+        build_step 0 "$@"
+    else
+        user_step 0 env HOME="$ORIG_HOME" "$@"
+    fi
+}
+
+# What the AUR helpers leave behind once a package is installed (downloads, work trees and
+# packages that run to gigabytes) sits where Settings > Storage cannot show it, so it goes.
+# Each package's clone stays, so the next build only fetches what changed.
+clean_build_trees() {
+    as_build /bin/bash -c '
+        for d in .cache/yay/*/ .cache/paru/clone/*/; do
+            [[ -d "$d.git" ]] && git -C "$d" clean -ffdxq
+        done
+        exit 0' >/dev/null 2>&1
+}
+
+if (( AUTO_RUN )); then
+    # It installs numbered releases only.
+    EDGE=0
+    if ensure_build_account; then
+        BUILD_AS_ACCOUNT=1
+        PARU_REVIEW=(--skipreview)
+        cat > "$BUILD_SUDOERS" << EOF
+Defaults:$BUILD_USER verifypw = any
+$BUILD_USER ALL=(root) NOPASSWD: ALL
+EOF
+        chmod 0440 "$BUILD_SUDOERS"
+    else
+        BUILD_UNAVAILABLE=1
+        SKIP_AUR=1
+        SKIP_RESOLVE=1
+        AUTO_REBUILD_QS=0
+        echo ""
+        echo ">>> $(t "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.")"
+    fi
+fi
 # updatems-system installs the branch head only for a run that asked for Edge.
 SYSTEM_HALF_ARGS=()
 (( EDGE )) && SYSTEM_HALF_ARGS=(--edge)
@@ -783,19 +877,20 @@ elif [[ "$SKIP_AUR" -eq 0 ]]; then
     if command -v yay >/dev/null 2>&1; then
         echo "  $(t "AUR packages — yay -Sua")"
         echo "═══════════════════════════════════════════════════════════"
-        user_step 0 env HOME="$ORIG_HOME" yay -Sua --noconfirm --ignore "$_resolve_pkgs"
+        aur_step yay -Sua --noconfirm --ignore "$_resolve_pkgs"
         AUR_RC=$?
     elif command -v paru >/dev/null 2>&1; then
         echo "  $(t "AUR packages — paru -Sua")"
         echo "═══════════════════════════════════════════════════════════"
-        user_step 0 env HOME="$ORIG_HOME" paru -Sua --noconfirm --ignore "$_resolve_pkgs"
+        aur_step paru -Sua --noconfirm "${PARU_REVIEW[@]}" --ignore "$_resolve_pkgs"
         AUR_RC=$?
     else
         echo "  $(t "AUR: no helper (yay/paru) installed — skipping")"
         echo "═══════════════════════════════════════════════════════════"
         AUR_NOTE=absent
     fi
-else
+    (( BUILD_AS_ACCOUNT )) && clean_build_trees
+elif (( ! BUILD_UNAVAILABLE )); then
     echo ""
     echo "── $(t "AUR: skipped (per --skip-aur)")"
 fi
@@ -899,7 +994,7 @@ if [[ "$SKIP_DOTFILES" -eq 0 && "$QT_PIN_HELD" -eq 1 ]]; then
         BOOT_TOUCHED=1
         echo ""
         echo "── $(t "Mainstream system bits — updatems-system")"
-        updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
+        SUDO_USER="$ORIG_USER" updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
         DOTFILES_SYS_RC=$?
     fi
 elif [[ "$SKIP_DOTFILES" -eq 0 && "$BOOT_HELD" -eq 1 ]]; then
@@ -919,6 +1014,8 @@ elif [[ "$SKIP_DOTFILES" -eq 0 ]] && command -v updatems >/dev/null 2>&1; then
     echo "═══════════════════════════════════════════════════════════"
     _ums_args=()
     [[ "$EDGE" -eq 1 ]] && _ums_args+=(--edge)
+    # An automatic run follows releases only, and never takes an Edge PC back to one.
+    (( AUTO_RUN )) && _ums_args+=(--keep-ahead)
     runuser -u "$ORIG_USER" -- env HOME="$ORIG_HOME" updatems "${_ums_args[@]}" 8>&- 9>&-
     DOTFILES_RC=$?
 
@@ -930,7 +1027,8 @@ elif [[ "$SKIP_DOTFILES" -eq 0 ]] && command -v updatems >/dev/null 2>&1; then
     elif command -v updatems-system >/dev/null 2>&1; then
         echo ""
         echo "── $(t "Mainstream system bits — updatems-system")"
-        updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
+        # It names the person from this, never from who owns a path in their home.
+        SUDO_USER="$ORIG_USER" updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
         DOTFILES_SYS_RC=$?
     fi
 elif [[ "$SKIP_DOTFILES" -ne 0 ]]; then
@@ -939,6 +1037,22 @@ elif [[ "$SKIP_DOTFILES" -ne 0 ]]; then
 fi
 
 # ── 5c. DaVinci Resolve ─────────────────────────────────────────────────────
+# The package the build account kept for a rollback goes where the person's own installs
+# keep theirs, so Settings > Storage lists it and a reinstall finds it. It is read as the
+# build account and written as the person, so neither can point root at another file.
+hand_over_resolve_package() {
+    local kept dest="$ORIG_HOME/.cache/mainstream-resolve/packages"
+    kept=$(as_build /bin/bash -c 'find .cache/mainstream-resolve/packages -maxdepth 1 -type f -name "*.pkg.tar.zst" \
+        -printf "%T@ %f\n" 2>/dev/null | sort -rn | head -n1 | cut -d" " -f2-')
+    [[ -n "$kept" && "$kept" != */* ]] || return 0
+    as_build cat -- ".cache/mainstream-resolve/packages/$kept" \
+        | runuser -u "$ORIG_USER" -- /bin/bash -c 'mkdir -p -- "$1" && cat > "$1/.$2.part" && mv -f -- "$1/.$2.part" "$1/$2"' \
+            _ "$dest" "$kept" 8>&- 9>&- || return 1
+    # Two generations, as the installer keeps them.
+    runuser -u "$ORIG_USER" -- /bin/bash -c 'find "$1" -maxdepth 1 -type f -name "*.pkg.tar.zst" -printf "%T@ %p\0" \
+        | sort -zrn | tail -zn +3 | cut -zd" " -f2- | xargs -0r rm -f --' _ "$dest" 8>&- 9>&-
+}
+
 # Built on this computer from Blackmagic's download, so pacman never offers a new
 # version. install-davinci-resolve judges what is out of date, as for the weekly
 # notice, and a beta is left alone.
@@ -948,8 +1062,10 @@ RESOLVE_BIN=$(command -v install-davinci-resolve 2>/dev/null || true)
 if [[ -z "$RESOLVE_PKG" || -z "$RESOLVE_BIN" ]]; then
     RESOLVE_NOTE=absent
 elif [[ "$SKIP_RESOLVE" -ne 0 ]]; then
-    echo ""
-    echo "── $(t "DaVinci Resolve: skipped (per --skip-resolve)")"
+    if (( ! BUILD_UNAVAILABLE )); then
+        echo ""
+        echo "── $(t "DaVinci Resolve: skipped (per --skip-resolve)")"
+    fi
 elif [[ "$BOOT_HELD" -eq 1 ]]; then
     echo ""
     echo "── $(t "DaVinci Resolve: waiting for the system packages, which were held back.")"
@@ -963,8 +1079,12 @@ else
     echo "═══════════════════════════════════════════════════════════"
     echo "  $(t "DaVinci Resolve (install-davinci-resolve)")"
     echo "═══════════════════════════════════════════════════════════"
-    _rs_json=$(runuser -u "$ORIG_USER" -- env HOME="$ORIG_HOME" \
-        timeout 60 "$RESOLVE_BIN" --check --json 2>/dev/null 8>&- 9>&-)
+    if (( BUILD_AS_ACCOUNT )); then
+        _rs_json=$(as_build timeout 60 "$RESOLVE_BIN" --check --json 2>/dev/null)
+    else
+        _rs_json=$(runuser -u "$ORIG_USER" -- env HOME="$ORIG_HOME" \
+            timeout 60 "$RESOLVE_BIN" --check --json 2>/dev/null 8>&- 9>&-)
+    fi
     _rs_check=$?
     _rs_installed=$(jq -r '.installed // empty' <<<"$_rs_json" 2>/dev/null)
     _rs_latest=$(jq -r '.latest // empty' <<<"$_rs_json" 2>/dev/null)
@@ -973,8 +1093,17 @@ else
         _rs_args=(-y --anon)
         [[ "$RESOLVE_PKG" == davinci-resolve-studio ]] && _rs_args=(--studio "${_rs_args[@]}")
         BOOT_TOUCHED=1
-        user_step 0 env HOME="$ORIG_HOME" "$RESOLVE_BIN" "${_rs_args[@]}"
-        RESOLVE_RC=$?
+        if (( BUILD_AS_ACCOUNT )); then
+            # Resolve's runtime folders belong to the person who runs it, not the builder.
+            build_step 0 env MAINSTREAM_RESOLVE_OWNER="$ORIG_USER" "$RESOLVE_BIN" "${_rs_args[@]}"
+            RESOLVE_RC=$?
+            (( RESOLVE_RC == 0 )) && hand_over_resolve_package
+            # Nothing of it may stay where Settings > Storage cannot show it.
+            as_build rm -rf -- .cache/mainstream-resolve
+        else
+            user_step 0 env HOME="$ORIG_HOME" "$RESOLVE_BIN" "${_rs_args[@]}"
+            RESOLVE_RC=$?
+        fi
         # 28: install-davinci-resolve found too little free disk space.
         if [[ "$RESOLVE_RC" -eq 28 ]]; then
             RESOLVE_NOTE=nospace
@@ -1049,21 +1178,35 @@ topgrade_session_env() {
     rtd="/run/user/$uid"
     runuser -u "$ORIG_USER" -- test -S "$rtd/bus" 2>/dev/null 8>&- 9>&- || return 0
     TOPGRADE_USER_ENV+=("XDG_RUNTIME_DIR=$rtd" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rtd/bus")
+    TOPGRADE_SKIP_LOG="$rtd/mainstream-update-skipped"
+    TOPGRADE_USER_ENV+=("MAINSTREAM_SKIP_LOG=$TOPGRADE_SKIP_LOG")
 }
 
 # topgrade's shipped config names pkexec, which asks polkit on the desktop for
 # each root step; this stand-in sends them through the update's sudo rule.
 TOPGRADE_SHIM=""
+TOPGRADE_SKIP_LOG=""
 topgrade_pkexec_shim() {
     TOPGRADE_SHIM=$(mktemp -d /run/mainstream-update-shim.XXXXXX) || return 0
     chmod 755 "$TOPGRADE_SHIM"
-    cat > "$TOPGRADE_SHIM/pkexec" <<'EOF'
+    if (( AUTO_RUN )); then
+        # No sudo rule exists during an automatic update and nobody is there to answer a
+        # password prompt, so a root step is noted and left for the next manual one.
+        cat > "$TOPGRADE_SHIM/pkexec" <<'EOF'
+#!/bin/sh
+if [ "$1" = --user ] && [ "$2" = "$(id -un)" ]; then shift 2; exec "$@"; fi
+[ -n "${MAINSTREAM_SKIP_LOG:-}" ] && printf '%s\n' "$*" >> "$MAINSTREAM_SKIP_LOG" 2>/dev/null
+exit 0
+EOF
+    else
+        cat > "$TOPGRADE_SHIM/pkexec" <<'EOF'
 #!/bin/sh
 # pacman is the helper's own step, so a pkexec call to it still asks.
 case "${1##*/}" in pacman) exec /usr/bin/pkexec "$@" ;; esac
 if [ "$1" = --user ]; then u=$2; shift 2; exec sudo -n -u "$u" -- "$@"; fi
 exec sudo -n -- "$@"
 EOF
+    fi
     chmod 755 "$TOPGRADE_SHIM/pkexec"
     TOPGRADE_USER_ENV+=("PATH=$TOPGRADE_SHIM:$PATH")
 }
@@ -1120,11 +1263,18 @@ elif [[ "$SKIP_EXTRAS" -eq 0 ]] && command -v topgrade >/dev/null 2>&1; then
     done
     topgrade_session_env
     topgrade_pkexec_shim
+    (( AUTO_RUN )) && [[ -n "$TOPGRADE_SKIP_LOG" ]] \
+        && runuser -u "$ORIG_USER" -- rm -f -- "$TOPGRADE_SKIP_LOG" 2>/dev/null 8>&- 9>&-
     user_step "$TOPGRADE_TIMEOUT_SECS" \
         env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS \
         "${TOPGRADE_USER_ENV[@]}" \
         topgrade "${TG_ARGS[@]}"
     TOPGRADE_RC=$?
+    if (( AUTO_RUN )) && [[ -n "$TOPGRADE_SKIP_LOG" ]] \
+       && runuser -u "$ORIG_USER" -- test -s "$TOPGRADE_SKIP_LOG" 2>/dev/null 8>&- 9>&-; then
+        echo ""
+        echo ">>> $(t "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.")"
+    fi
     if (( STEP_TIMED_OUT )); then
         # An argument, so a translation cannot alter the command.
         printf -v TG_BY_HAND '%q ' topgrade "${TOPGRADE_EXTRA_ARGS[@]}" --cleanup --disable "${TG_DISABLED[@]}"
@@ -1185,11 +1335,19 @@ if [[ "$AUTO_REBUILD_QS" -eq 1 && "$PKG_STEP_FAILED" -eq 0 ]] && [[ -x /usr/bin/
     if ! runuser -u "$ORIG_USER" -- env HOME="$ORIG_HOME" \
             /usr/bin/quickshell --private-check-compat >/dev/null 2>&1 8>&- 9>&-; then
         QS_PKG=$(pacman -Qoq /usr/bin/quickshell 2>/dev/null | head -1)
-        QS_PKGBUILD_DIR="$ORIG_HOME/.cache/dots-hyprland/sdata/dist-arch/mainstream-quickshell-git"
+        # The build account builds the recipe from root's copy of the release, which
+        # updatems-system keeps; the person's builds it from their own clone.
+        if (( BUILD_AS_ACCOUNT )); then
+            QS_PKGBUILD_DIR="/var/lib/mainstream/update/dots-hyprland/sdata/dist-arch/mainstream-quickshell-git"
+            QS_AS=(as_build)
+        else
+            QS_PKGBUILD_DIR="$ORIG_HOME/.cache/dots-hyprland/sdata/dist-arch/mainstream-quickshell-git"
+            QS_AS=(runuser -u "$ORIG_USER" --)
+        fi
         # Building a recipe older than the installed package would downgrade it,
         # and the next update would bring the newer one back to fail this check.
         if [[ "$QS_PKG" == "${QS_PKGBUILD_DIR##*/}" && -f "$QS_PKGBUILD_DIR/PKGBUILD" ]]; then
-            QS_RECIPE_VER=$(runuser -u "$ORIG_USER" -- bash -c \
+            QS_RECIPE_VER=$("${QS_AS[@]}" bash -c \
                 'cd "$1" && source ./PKGBUILD >/dev/null 2>&1 && echo "${epoch:+$epoch:}$pkgver-$pkgrel"' \
                 _ "$QS_PKGBUILD_DIR" 2>/dev/null 8>&- 9>&-)
             QS_INSTALLED_VER=$(pacman -Q "$QS_PKG" 2>/dev/null | awk '{print $2}')
@@ -1207,8 +1365,15 @@ if [[ "$AUTO_REBUILD_QS" -eq 1 && "$PKG_STEP_FAILED" -eq 0 ]] && [[ -x /usr/bin/
             echo "═══════════════════════════════════════════════════════════"
             # The work tree runs to gigabytes and nothing reads it once the
             # package is installed, so it goes whether or not the build worked.
-            if user_step 0 env HOME="$ORIG_HOME" \
-                bash -c "cd '$QS_PKGBUILD_DIR' || exit 1; makepkg -Afsi --noconfirm; rc=\$?; rm -rf src pkg ./*.pkg.tar.*; exit \$rc"; then
+            if (( BUILD_AS_ACCOUNT )); then
+                # Root's copy is read-only to it, so it builds a copy in its own home.
+                build_step 0 bash -c 'rm -rf qs-build && cp -r -- "$1" qs-build && cd qs-build || exit 1
+                    makepkg -Afsi --noconfirm; rc=$?; cd .. && rm -rf qs-build; exit $rc' _ "$QS_PKGBUILD_DIR"
+            else
+                user_step 0 env HOME="$ORIG_HOME" \
+                    bash -c "cd '$QS_PKGBUILD_DIR' || exit 1; makepkg -Afsi --noconfirm; rc=\$?; rm -rf src pkg ./*.pkg.tar.*; exit \$rc"
+            fi
+            if (( $? == 0 )); then
                 echo ">>> $(t "Restart Quickshell to pick up the new binary.")"
             else
                 echo ">>> $(t "Quickshell rebuild failed; the running binary is unchanged. Re-run the update after fixing the build.")"
@@ -1218,8 +1383,7 @@ if [[ "$AUTO_REBUILD_QS" -eq 1 && "$PKG_STEP_FAILED" -eq 0 ]] && [[ -x /usr/bin/
             echo "═══════════════════════════════════════════════════════════"
             echo "  $(tf "Quickshell ABI mismatch — rebuilding %s (%s)" "$QS_PKG" yay)"
             echo "═══════════════════════════════════════════════════════════"
-            if user_step 0 env HOME="$ORIG_HOME" \
-                yay -S --rebuildtree --noconfirm "$QS_PKG"; then
+            if aur_step yay -S --rebuildtree --noconfirm "$QS_PKG"; then
                 echo ">>> $(t "Restart Quickshell to pick up the new binary.")"
             else
                 echo ">>> $(t "Quickshell rebuild failed; the running binary is unchanged. Re-run the update after fixing the build.")"
@@ -1229,8 +1393,7 @@ if [[ "$AUTO_REBUILD_QS" -eq 1 && "$PKG_STEP_FAILED" -eq 0 ]] && [[ -x /usr/bin/
             echo "═══════════════════════════════════════════════════════════"
             echo "  $(tf "Quickshell ABI mismatch — rebuilding %s (%s)" "$QS_PKG" paru)"
             echo "═══════════════════════════════════════════════════════════"
-            if user_step 0 env HOME="$ORIG_HOME" \
-                paru -S --rebuildtree --noconfirm "$QS_PKG"; then
+            if aur_step paru -S --rebuildtree --noconfirm "${PARU_REVIEW[@]}" "$QS_PKG"; then
                 echo ">>> $(t "Restart Quickshell to pick up the new binary.")"
             else
                 echo ">>> $(t "Quickshell rebuild failed; the running binary is unchanged. Re-run the update after fixing the build.")"

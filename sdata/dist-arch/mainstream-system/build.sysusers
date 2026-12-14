@@ -1,0 +1,3 @@
+# Builds what an automatic update installs from source (AUR packages, DaVinci Resolve).
+# Only root can start it, and no other account can reach its home.
+u mainstream-build - "Mainstream update builds" /var/lib/mainstream/build /usr/bin/nologin

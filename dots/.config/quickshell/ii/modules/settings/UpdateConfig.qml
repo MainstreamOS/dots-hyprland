@@ -1484,17 +1484,6 @@ ContentPage {
             text: autoUpdateSection.problem
         }
 
-        StyledText {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            opacity: AutoUpdate.available && AutoUpdate.admin ? 1 : 0.5
-            wrapMode: Text.Wrap
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
-            text: Translation.tr("Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.")
-        }
-
         ConfigRow {
             Layout.leftMargin: 8
             Layout.rightMargin: 8
@@ -1568,6 +1557,18 @@ ContentPage {
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
             text: Translation.tr("If your PC is off or busy at that time, Mainstream will update the next time it's free. Mainstream never restarts your PC on its own.")
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            enabled: AutoUpdate.active
+            opacity: enabled ? 1 : 0.5
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            color: Appearance.colors.colSubtext
+            text: Translation.tr("Automatic updates stick to official releases. Edge builds only install during manual updates.")
         }
 
         ConfigRow {

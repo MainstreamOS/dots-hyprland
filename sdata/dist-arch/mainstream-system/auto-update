@@ -333,6 +333,8 @@ tool touch -- "$STAMP" 2>/dev/null || die 5 "could not record the start in $STAM
 lang=C.UTF-8
 [[ $caller_lang =~ ^[A-Za-z0-9_.@-]+$ ]] && lang=$caller_lang
 # The helper names its caller by SUDO_USER; nothing else of this environment is the
-# caller's, and the locale only after the check above.
+# caller's, and the locale only after the check above. MAINSTREAM_AUTO_UPDATE tells the
+# helper no one is at the computer: it gives the account no sudo rule and builds as an
+# account of its own.
 exec env -i PATH="$PATH" HOME=/root USER=root LOGNAME=root SHELL=/usr/bin/bash LANG="$lang" \
-    SUDO_USER="$login" SUDO_UID="$uid" SUDO_GID="$gid" "$HELPER" "$@"
+    SUDO_USER="$login" SUDO_UID="$uid" SUDO_GID="$gid" MAINSTREAM_AUTO_UPDATE=1 "$HELPER" "$@"

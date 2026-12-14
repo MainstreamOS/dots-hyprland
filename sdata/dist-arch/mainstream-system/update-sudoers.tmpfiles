@@ -2,3 +2,4 @@
 # behind, and nothing else removes it before the next update.
 r! /etc/sudoers.d/99-mainstream-update-active
 r! /etc/sudoers.d/00-mainstream-update-active
+r! /etc/sudoers.d/99-mainstream-update-build

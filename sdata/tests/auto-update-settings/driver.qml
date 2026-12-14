@@ -29,7 +29,6 @@ ShellRoot {
     readonly property string notYetLine: "Automatic updates arrive with the next update. Press Start update to get them."
     readonly property string onFailed: "Couldn't turn on automatic updates. Nothing was changed."
     readonly property string offFailed: "Couldn't turn off automatic updates. Try again."
-    readonly property string consentStart: "Mainstream asks for your password once"
     readonly property string whenBusyStart: "If your PC is off or busy at that time"
 
     property var steps: []
@@ -231,7 +230,6 @@ ShellRoot {
             t.toggle = t.find(t.section, item => item.buttonIcon !== undefined && item.text === "Update automatically");
             t.check(t.toggle !== null, "the switch was not found");
             t.check(t.section.title === "Automatic updates", "the section's title");
-            t.check(t.textStarting(t.consentStart)?.visible === true, "the consent caption is not shown");
         })
     ]
 
@@ -270,7 +268,6 @@ ShellRoot {
                     "the administrators line is shown on a system without the feature");
                 t.check(!t.toggle.enabled, "the switch can be used without the feature");
                 t.check(!t.toggle.checked, "the switch is on");
-                t.eq(t.textStarting(t.consentStart).opacity, 0.5, "the consent caption's opacity");
                 t.checkDimmed(true, "unavailable");
             })
         ]),

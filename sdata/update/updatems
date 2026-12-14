@@ -47,6 +47,9 @@
 #                    can reach the people who hit the bug before it is tagged,
 #                    and a release can be watched landing on a real machine
 #                    without tagging one to find out what it does.
+#   --keep-ahead     hold an Edge commit that already has the newest release
+#                    rather than go back to that release; an automatic update,
+#                    which follows releases only, passes it
 #   -n, --dry-run    print what would happen, make no changes
 #   -h, --help       show usage
 #
@@ -184,11 +187,12 @@ proton_mainstream_default() {
 [[ $EUID -ne 0 ]] || die "updatems must not run as root; run as your user account."
 
 # Parse args
-FORCE=0; DRY_RUN=0; EDGE=0
+FORCE=0; DRY_RUN=0; EDGE=0; KEEP_AHEAD=0
 for arg in "$@"; do
     case "$arg" in
         -f|--force)   FORCE=1 ;;
         -e|--edge)    EDGE=1 ;;
+        --keep-ahead) KEEP_AHEAD=1 ;;
         -n|--dry-run) DRY_RUN=1 ;;
         -h|--help)
             cat <<EOF
@@ -199,6 +203,7 @@ Update Mainstream OS dotfiles when a remote-tag bump is detected.
 Options:
   -f, --force      Force re-apply even when already at latest tag
   -e, --edge       Follow the branch instead of the newest tag
+  --keep-ahead     Hold an Edge commit that already has the newest release
   -n, --dry-run    Show what would happen, make no changes
   -h, --help       Show this help
 
@@ -347,6 +352,29 @@ if [[ $EDGE -eq 0 && $FORCE -eq 0 && "$APPLIED_TAG" =~ $TAG_REGEX ]] \
    && [[ "$(printf '%s\n%s\n' "$APPLIED_TAG" "$LATEST_TAG" | sort -V | tail -n1)" != "$LATEST_TAG" ]]; then
     ok "$(tf "This system is at %s, ahead of the latest release %s (use --force to apply it anyway)." "$APPLIED_TAG" "$LATEST_TAG")"
     exit 0
+fi
+# The same for an Edge commit, when the update follows releases without the person having
+# turned Edge off: it waits for the first release that comes after that commit.
+if [[ $EDGE -eq 0 && $KEEP_AHEAD -eq 1 && $FORCE -eq 0 && "$APPLIED_TAG" =~ ^edge-([0-9a-f]{7,40})$ ]] \
+   && git merge-base --is-ancestor "refs/tags/$LATEST_TAG" "${BASH_REMATCH[1]}^{commit}" 2>/dev/null; then
+    ok "$(tf "This system is at %s, ahead of the latest release %s (use --force to apply it anyway)." "$APPLIED_TAG" "$LATEST_TAG")"
+    exit 0
+fi
+
+# Turning Edge off goes back to the newest release, unless that release has lower safeguards
+# for the system half than the Edge commit installed, which the system half would refuse:
+# it waits for a release that has them.
+_level_at() {
+    git show "$1:sdata/update/updatems-system" 2>/dev/null \
+        | sed -n 's/^UPDATE_SOURCE_LEVEL=\([0-9]\{1,4\}\)$/\1/p' | head -n1
+}
+if [[ $EDGE -eq 0 && $FORCE -eq 0 && "$APPLIED_TAG" =~ ^edge-([0-9a-f]{7,40})$ ]]; then
+    _edge_level=$(_level_at "${BASH_REMATCH[1]}")
+    _tag_level=$(_level_at "refs/tags/$LATEST_TAG")
+    if (( 10#${_edge_level:-0} > 10#${_tag_level:-0} )); then
+        ok "$(tf "This system is at %s, ahead of the latest release %s (use --force to apply it anyway)." "$APPLIED_TAG" "$LATEST_TAG")"
+        exit 0
+    fi
 fi
 
 if [[ $DRY_RUN -eq 1 ]]; then
