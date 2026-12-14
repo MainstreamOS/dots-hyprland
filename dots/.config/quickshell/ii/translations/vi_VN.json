@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "Chưa nên khởi động lại hoặc tắt máy. Lần cập nhật trước chưa hoàn tất thiết lập menu khởi động. Mở Cài đặt > Cập nhật để khắc phục.",
   "Automatic updates": "Cập nhật tự động",
   "Update automatically": "Tự động cập nhật",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Mainstream sẽ hỏi mật khẩu một lần để bật tính năng này. Sau đó, các ứng dụng chạy trong tài khoản có thể bắt đầu cập nhật và thay đổi hệ thống mà không cần mật khẩu.",
   "How often": "Tần suất",
   "Twice a week": "Hai lần mỗi tuần",
   "Once a week": "Một lần mỗi tuần",
@@ -3930,5 +3929,17 @@
   "Show checks": "Hiện các bước kiểm tra",
   "Checked in Anti-Cheat mode.": "Được kiểm tra ở chế độ Chống gian lận.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Thiết lập Secure Boot tại đây sẽ đăng ký khóa ký của riêng bạn bên cạnh khóa của Microsoft, nên Mainstream vẫn khởi động được, còn Windows và phần cứng phụ thuộc vào khóa của Microsoft vẫn hoạt động.",
-  "Update@@page": "Cập nhật"
+  "Update@@page": "Cập nhật",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Cập nhật tự động chỉ cài các bản phát hành chính thức. Bản thử nghiệm chỉ được cài khi cập nhật thủ công.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream không lưu được lịch trình mới. Lịch trình trước đó vẫn đang áp dụng.",
+  "Only an administrator can change the update schedule.": "Chỉ quản trị viên mới có thể thay đổi lịch trình cập nhật.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Trong lần cập nhật tự động này, Mainstream không tạo được tài khoản dùng để biên dịch phần mềm, nên đã bỏ qua các gói AUR, DaVinci Resolve và việc biên dịch lại Quickshell. Những mục này sẽ có trong lần cập nhật thủ công tiếp theo.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream không xác định được ai sở hữu bản sao cục bộ của các tệp màn hình nền.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream không xác định được các tệp màn hình nền hiện đang ở bản phát hành nào.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream đang tải bản sao riêng của bản phát hành...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream không tải được bản phát hành từ kho của mình.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "Phiên bản hiện tại của các tệp màn hình nền không có trong kho của Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "Phiên bản hiện tại của các tệp màn hình nền không phải là bản phát hành chính thức mới hơn của Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream không chuẩn bị được bản sao riêng của bản phát hành.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream chưa cài các tệp hệ thống của bản cập nhật này. Hãy chạy lại bản cập nhật. Nếu việc này cứ tiếp diễn, hãy vào Cài đặt > Khôi phục và chạy Sửa bản cài đặt."
 }

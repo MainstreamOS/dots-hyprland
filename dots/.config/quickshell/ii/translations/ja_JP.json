@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "まだ再起動やシャットダウンをしないでください。前回の更新で起動メニューの設定が完了していません。設定 > 更新を開いて修正してください。",
   "Automatic updates": "自動更新",
   "Update automatically": "自動で更新する",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "オンにするときに Mainstream が一度だけパスワードを求めます。その後は、お使いのアカウントで動作するアプリが、パスワードなしで更新を開始したりシステムを変更したりできるようになります。",
   "How often": "頻度",
   "Twice a week": "週に二回",
   "Once a week": "週に一回",
@@ -3930,5 +3929,17 @@
   "Show checks": "チェックを表示",
   "Checked in Anti-Cheat mode.": "アンチチートモードで確認されます。",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "ここで Secure Boot を設定すると、自分の署名鍵を Microsoft の鍵と並べて登録するため、Mainstream は引き続き起動し、Windows や Microsoft の鍵に依存するハードウェアも引き続き動作します。",
-  "Update@@page": "更新"
+  "Update@@page": "更新",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "自動更新では公式リリースだけがインストールされます。開発版は手動の更新でのみインストールされます。",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream は新しいスケジュールを保存できませんでした。以前のスケジュールが引き続き有効です。",
+  "Only an administrator can change the update schedule.": "更新のスケジュールを変更できるのは管理者だけです。",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "この自動更新中に、Mainstream はソフトウェアのビルドに使うアカウントを作成できなかったため、AUR パッケージ、DaVinci Resolve、Quickshell の再ビルドをスキップしました。これらは次回の手動更新で実行されます。",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream はデスクトップファイルのローカルコピーの所有者を確認できませんでした。",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream はデスクトップファイルが現在どのリリースなのかを確認できませんでした。",
+  "Mainstream is downloading its own copy of the release...": "Mainstream がリリースの独自のコピーをダウンロードしています...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream はリポジトリからリリースをダウンロードできませんでした。",
+  "The current version of the desktop files isn't in Mainstream's repository.": "デスクトップファイルの現在のバージョンは Mainstream のリポジトリにありません。",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "デスクトップファイルの現在のバージョンは、Mainstream の新しい公式リリースではありません。",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream はリリースの独自のコピーを準備できませんでした。",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream はこの更新のシステムファイルをインストールしませんでした。更新をもう一度実行してください。それでも続く場合は、設定 > 復旧 で「インストールを修復」を実行してください。"
 }

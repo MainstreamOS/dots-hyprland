@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "هنوز رایانه را دوباره راه‌اندازی یا خاموش نکنید. به‌روزرسانی قبلی برپایی منوی راه‌اندازی را تمام نکرد. برای رفع آن، تنظیمات > به‌روزرسانی را باز کنید.",
   "Automatic updates": "به‌روزرسانی‌های خودکار",
   "Update automatically": "به‌روزرسانی خودکار",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "سیستم Mainstream برای روشن‌کردن این گزینه یک بار گذرواژهٔ شما را می‌خواهد. پس از آن، برنامه‌هایی که در حساب شما اجرا می‌شوند می‌توانند بدون گذرواژهٔ شما به‌روزرسانی را آغاز کنند و سیستم را تغییر دهند.",
   "How often": "دفعات",
   "Twice a week": "دو بار در هفته",
   "Once a week": "یک بار در هفته",
@@ -3930,5 +3929,17 @@
   "Show checks": "نمایش بررسی‌ها",
   "Checked in Anti-Cheat mode.": "در حالت ضدتقلب بررسی می‌شود.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "برپایی Secure Boot در اینجا کلیدهای امضای خود شما را در کنار کلیدهای Microsoft ثبت می‌کند، بنابراین Mainstream همچنان راه‌اندازی می‌شود و Windows و سخت‌افزارهای وابسته به کلیدهای Microsoft همچنان کار می‌کنند.",
-  "Update@@page": "به‌روزرسانی"
+  "Update@@page": "به‌روزرسانی",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "به‌روزرسانی‌های خودکار فقط نسخه‌های رسمی را نصب می‌کنند. نسخه‌های توسعه فقط در به‌روزرسانی‌های دستی نصب می‌شوند.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "سیستم Mainstream نتوانست زمان‌بندی جدید را ذخیره کند. زمان‌بندی قبلی همچنان فعال است.",
+  "Only an administrator can change the update schedule.": "فقط مدیران می‌توانند زمان‌بندی به‌روزرسانی را تغییر دهند.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "در این به‌روزرسانی خودکار، سیستم Mainstream نتوانست حسابی را که برای ساخت نرم‌افزار به کار می‌برد ایجاد کند، پس بسته‌های AUR، DaVinci Resolve و بازسازی Quickshell را رد کرد. این موارد در به‌روزرسانی دستی بعدی انجام می‌شوند.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "سیستم Mainstream نتوانست مالک نسخهٔ محلی فایل‌های میزکار را تشخیص دهد.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "سیستم Mainstream نتوانست تشخیص دهد فایل‌های میزکار اکنون روی کدام نسخه هستند.",
+  "Mainstream is downloading its own copy of the release...": "سیستم Mainstream در حال بارگیری نسخهٔ خودش از این انتشار است...",
+  "Mainstream couldn't download the release from its repository.": "سیستم Mainstream نتوانست این انتشار را از مخزن خودش بارگیری کند.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "نسخهٔ کنونی فایل‌های میزکار در مخزن Mainstream نیست.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "نسخهٔ کنونی فایل‌های میزکار یک انتشار رسمی جدیدتر از Mainstream نیست.",
+  "Mainstream couldn't set up its own copy of the release.": "سیستم Mainstream نتوانست نسخهٔ خودش از این انتشار را آماده کند.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "سیستم Mainstream فایل‌های سیستمی این به‌روزرسانی را نصب نکرد. به‌روزرسانی را دوباره اجرا کنید. اگر این مشکل ادامه داشت، به تنظیمات > بازیابی بروید و تعمیر نصب را اجرا کنید."
 }

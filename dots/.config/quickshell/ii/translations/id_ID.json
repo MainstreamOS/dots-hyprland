@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "Jangan mulai ulang atau matikan dulu. Pembaruan terakhir belum selesai menyiapkan menu boot. Buka Pengaturan > Pembaruan untuk memperbaikinya.",
   "Automatic updates": "Pembaruan otomatis",
   "Update automatically": "Perbarui otomatis",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Mainstream meminta kata sandi Anda sekali untuk mengaktifkan ini. Setelah itu, aplikasi yang berjalan di akun Anda dapat memulai pembaruan dan membuat perubahan sistem tanpa kata sandi Anda.",
   "How often": "Seberapa sering",
   "Twice a week": "Dua kali seminggu",
   "Once a week": "Seminggu sekali",
@@ -3930,5 +3929,17 @@
   "Show checks": "Tampilkan pemeriksaan",
   "Checked in Anti-Cheat mode.": "Diperiksa dalam mode Anti-Cheat.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Menyiapkan Secure Boot di sini mendaftarkan kunci penandatanganan Anda sendiri di samping kunci Microsoft, sehingga Mainstream tetap dapat boot dan Windows serta perangkat keras yang bergantung pada kunci Microsoft tetap berfungsi.",
-  "Update@@page": "Pembaruan"
+  "Update@@page": "Pembaruan",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Pembaruan otomatis hanya memasang rilis resmi. Build Edge hanya dipasang saat pembaruan manual.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream tidak dapat menyimpan jadwal baru. Jadwal sebelumnya masih berlaku.",
+  "Only an administrator can change the update schedule.": "Hanya administrator yang dapat mengubah jadwal pembaruan.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Selama pembaruan otomatis ini, Mainstream tidak dapat membuat akun yang digunakannya untuk membangun perangkat lunak, jadi paket AUR, DaVinci Resolve, dan pembangunan ulang Quickshell dilewati. Semuanya akan disertakan dalam pembaruan manual berikutnya.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream tidak dapat mengetahui pemilik salinan lokal file desktop.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream tidak dapat mengetahui rilis yang sedang digunakan file desktop.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream sedang mengunduh salinan rilisnya sendiri...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream tidak dapat mengunduh rilis dari repositorinya.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "Versi file desktop saat ini tidak ada di repositori Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "Versi file desktop saat ini bukan rilis resmi Mainstream yang lebih baru.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream tidak dapat menyiapkan salinan rilisnya sendiri.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream tidak memasang file sistem untuk pembaruan ini. Jalankan pembaruan lagi. Jika ini terus terjadi, buka Pengaturan > Pemulihan dan jalankan Perbaiki Instalasi."
 }

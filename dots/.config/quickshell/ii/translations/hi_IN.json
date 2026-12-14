@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "अभी रीस्टार्ट या शट डाउन न करें। पिछला अपडेट बूट मेनू को सेट अप करना पूरा नहीं कर सका। इसे ठीक करने के लिए सेटिंग्स > अपडेट खोलें।",
   "Automatic updates": "स्वचालित अपडेट",
   "Update automatically": "अपने आप अपडेट करें",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "इसे चालू करने के लिए Mainstream एक बार आपका पासवर्ड माँगता है। उसके बाद आपके खाते में चल रहे ऐप आपके पासवर्ड के बिना अपडेट शुरू कर सकते हैं और सिस्टम में बदलाव कर सकते हैं।",
   "How often": "कितनी बार",
   "Twice a week": "हफ़्ते में दो बार",
   "Once a week": "हफ़्ते में एक बार",
@@ -3930,5 +3929,17 @@
   "Show checks": "जाँचें दिखाएँ",
   "Checked in Anti-Cheat mode.": "एंटी-चीट मोड में जाँचा जाता है।",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "यहाँ Secure Boot सेट अप करने पर आपकी अपनी हस्ताक्षर कुंजियाँ Microsoft की कुंजियों के साथ रजिस्टर होती हैं, ताकि Mainstream बूट होता रहे और Windows तथा Microsoft की कुंजियों पर निर्भर हार्डवेयर काम करते रहें।",
-  "Update@@page": "अपडेट"
+  "Update@@page": "अपडेट",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "स्वचालित अपडेट केवल आधिकारिक रिलीज़ इंस्टॉल करते हैं। विकास बिल्ड केवल मैन्युअल अपडेट में इंस्टॉल होते हैं।",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream नई समय-सारणी सहेज नहीं सका। पिछली समय-सारणी अब भी लागू है।",
+  "Only an administrator can change the update schedule.": "केवल प्रशासक ही अपडेट की समय-सारणी बदल सकते हैं।",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "इस स्वचालित अपडेट के दौरान Mainstream वह खाता नहीं बना सका जिससे वह सॉफ़्टवेयर बनाता है, इसलिए उसने AUR पैकेज, DaVinci Resolve और Quickshell का दोबारा निर्माण छोड़ दिया। ये अगले मैन्युअल अपडेट में शामिल होंगे।",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream यह पता नहीं लगा सका कि डेस्कटॉप फ़ाइलों की स्थानीय कॉपी किसकी है।",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream यह पता नहीं लगा सका कि डेस्कटॉप फ़ाइलें अभी किस रिलीज़ पर हैं।",
+  "Mainstream is downloading its own copy of the release...": "Mainstream रिलीज़ की अपनी कॉपी डाउनलोड कर रहा है...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream अपनी रिपॉज़िटरी से रिलीज़ डाउनलोड नहीं कर सका।",
+  "The current version of the desktop files isn't in Mainstream's repository.": "डेस्कटॉप फ़ाइलों का मौजूदा संस्करण Mainstream की रिपॉज़िटरी में नहीं है।",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "डेस्कटॉप फ़ाइलों का मौजूदा संस्करण Mainstream की कोई नई आधिकारिक रिलीज़ नहीं है।",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream रिलीज़ की अपनी कॉपी तैयार नहीं कर सका।",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream ने इस अपडेट की सिस्टम फ़ाइलें इंस्टॉल नहीं कीं। अपडेट फिर से चलाएँ। अगर ऐसा होता रहे, तो सेटिंग्स > रिकवरी में जाकर इंस्टॉलेशन सुधारें चलाएँ।"
 }

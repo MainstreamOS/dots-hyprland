@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "請先不要重新開機或關機。上次更新未能完成開機選單的設定。請開啟「設定 > 更新」進行修復。",
   "Automatic updates": "自動更新",
   "Update automatically": "自動進行更新",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "開啟此功能時，Mainstream 會要求輸入一次密碼。之後，在您帳戶中執行的應用程式不需密碼即可啟動更新並變更系統。",
   "How often": "頻率",
   "Twice a week": "每週兩次",
   "Once a week": "每週一次",
@@ -3930,5 +3929,17 @@
   "Show checks": "顯示檢查項目",
   "Checked in Anti-Cheat mode.": "將在反作弊模式下檢查。",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "在此設定 Secure Boot 會將您自己的簽署金鑰與 Microsoft 的金鑰一併註冊，因此 Mainstream 可繼續正常開機，而 Windows 與仰賴 Microsoft 金鑰的硬體也可繼續運作。",
-  "Update@@page": "更新"
+  "Update@@page": "更新",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "自動更新只會安裝正式版本。搶先版本只會在手動更新時安裝。",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream 無法儲存新的排程。先前的排程仍然有效。",
+  "Only an administrator can change the update schedule.": "只有管理員可以變更更新排程。",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "在這次自動更新中，Mainstream 無法建立用於建置軟體的帳戶，因此略過了 AUR 套件、DaVinci Resolve 和 Quickshell 重新建置。這些項目會包含在下次手動更新中。",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream 無法確認桌面檔案本機副本的擁有者。",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream 無法確認桌面檔案目前所在的版本。",
+  "Mainstream is downloading its own copy of the release...": "Mainstream 正在下載自己的版本副本...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream 無法從其儲存庫下載該版本。",
+  "The current version of the desktop files isn't in Mainstream's repository.": "桌面檔案的目前版本不在 Mainstream 的儲存庫中。",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "桌面檔案的目前版本不是較新的 Mainstream 正式版本。",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream 無法準備自己的版本副本。",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream 未安裝此次更新的系統檔案。請再次執行更新。如果問題持續發生，請前往 設定 > 復原 並執行「修復安裝」。"
 }

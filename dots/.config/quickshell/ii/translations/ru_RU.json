@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "Пока не перезагружайте и не выключайте компьютер. Последнее обновление не завершило настройку меню загрузки. Откройте Настройки > Обновление, чтобы исправить это.",
   "Automatic updates": "Автоматические обновления",
   "Update automatically": "Обновлять автоматически",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Чтобы включить эту функцию, Mainstream один раз запросит ваш пароль. После этого приложения, работающие в вашей учётной записи, смогут запускать обновления и вносить изменения в систему без пароля.",
   "How often": "Как часто",
   "Twice a week": "Дважды в неделю",
   "Once a week": "Раз в неделю",
@@ -3930,5 +3929,17 @@
   "Show checks": "Показать проверки",
   "Checked in Anti-Cheat mode.": "Проверяется в режиме античита.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Настройка Secure Boot здесь регистрирует ваши собственные ключи подписи рядом с ключами Microsoft, поэтому Mainstream продолжает загружаться, а Windows и оборудование, зависящие от ключей Microsoft, продолжают работать.",
-  "Update@@page": "Обновление"
+  "Update@@page": "Обновление",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Автоматические обновления устанавливают только официальные выпуски. Передовые сборки устанавливаются только при ручных обновлениях.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream не удалось сохранить новое расписание. Действует прежнее.",
+  "Only an administrator can change the update schedule.": "Изменить расписание обновлений может только администратор.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Во время этого автоматического обновления Mainstream не удалось создать учётную запись для сборки программ, поэтому пакеты AUR, DaVinci Resolve и пересборка Quickshell пропущены. Они войдут в следующее ручное обновление.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream не удалось определить, кому принадлежит локальная копия файлов рабочего стола.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream не удалось определить, на каком выпуске сейчас файлы рабочего стола.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream загружает собственную копию выпуска...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream не удалось загрузить выпуск из своего репозитория.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "Текущей версии файлов рабочего стола нет в репозитории Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "Текущая версия файлов рабочего стола не является более новым официальным выпуском Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream не удалось подготовить собственную копию выпуска.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream не установил системные файлы этого обновления. Запустите обновление ещё раз. Если это повторяется, откройте Настройки > Восстановление и запустите «Восстановить установку»."
 }

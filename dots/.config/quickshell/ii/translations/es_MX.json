@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "No reinicies ni apagues todavía. La última actualización no terminó de configurar el menú de arranque. Abre Configuración > Actualización para solucionarlo.",
   "Automatic updates": "Actualizaciones automáticas",
   "Update automatically": "Actualizar automáticamente",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Mainstream solicita tu contraseña una vez para activar esto. Después, las aplicaciones que se ejecutan en tu cuenta pueden iniciar actualizaciones y hacer cambios en el sistema sin tu contraseña.",
   "How often": "Frecuencia",
   "Twice a week": "Dos veces por semana",
   "Once a week": "Una vez por semana",
@@ -3930,5 +3929,17 @@
   "Show checks": "Mostrar comprobaciones",
   "Checked in Anti-Cheat mode.": "Se comprueba en modo antitrampas.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Configurar Secure Boot aquí registra tus propias claves de firma junto a las de Microsoft, así que Mainstream sigue arrancando y Windows y el hardware que dependen de las claves de Microsoft siguen funcionando.",
-  "Update@@page": "Actualización"
+  "Update@@page": "Actualización",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Las actualizaciones automáticas se limitan a versiones oficiales. Las compilaciones de desarrollo solo se instalan en las actualizaciones manuales.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream no pudo guardar el nuevo horario. El anterior sigue vigente.",
+  "Only an administrator can change the update schedule.": "Solo un administrador puede cambiar el horario de actualizaciones.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Durante esta actualización automática, Mainstream no pudo crear la cuenta que usa para compilar software, así que omitió los paquetes de AUR, DaVinci Resolve y una recompilación de Quickshell. Se incluirán en la próxima actualización manual.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream no pudo determinar a quién pertenece la copia local de los archivos del escritorio.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream no pudo determinar en qué versión están actualmente los archivos del escritorio.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream está descargando su propia copia de la versión...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream no pudo descargar la versión desde su repositorio.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "La versión actual de los archivos del escritorio no está en el repositorio de Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "La versión actual de los archivos del escritorio no es una versión oficial más reciente de Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream no pudo preparar su propia copia de la versión.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream no instaló los archivos del sistema de esta actualización. Ejecuta la actualización de nuevo. Si vuelve a pasar, ve a Configuración > Recuperación y ejecuta Reparar instalación."
 }

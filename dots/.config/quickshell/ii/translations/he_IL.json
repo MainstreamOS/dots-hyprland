@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "אין להפעיל מחדש או לכבות עדיין. העדכון האחרון לא השלים את הגדרת תפריט האתחול. יש לפתוח את הגדרות > עדכון כדי לתקן זאת.",
   "Automatic updates": "עדכונים אוטומטיים",
   "Update automatically": "עדכון אוטומטי",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "מערכת Mainstream מבקשת את הסיסמה שלך פעם אחת כדי להפעיל זאת. לאחר מכן, אפליקציות שפועלות בחשבון שלך יכולות להתחיל עדכונים ולבצע שינויים במערכת בלי הסיסמה שלך.",
   "How often": "תדירות",
   "Twice a week": "פעמיים בשבוע",
   "Once a week": "פעם בשבוע",
@@ -3930,5 +3929,17 @@
   "Show checks": "הצגת הבדיקות",
   "Checked in Anti-Cheat mode.": "נבדק במצב הגנה מפני רמאות.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "הגדרת Secure Boot כאן רושמת את מפתחות החתימה שלך לצד אלה של Microsoft, כך ש-Mainstream ממשיכה לאתחל, ו-Windows וחומרה המסתמכים על המפתחות של Microsoft ממשיכים לפעול.",
-  "Update@@page": "עדכון"
+  "Update@@page": "עדכון",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "עדכונים אוטומטיים מתקינים רק מהדורות רשמיות. גרסאות מקדימות מותקנות רק בעדכונים ידניים.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "מערכת Mainstream לא הצליחה לשמור את לוח הזמנים החדש. לוח הזמנים הקודם עדיין בתוקף.",
+  "Only an administrator can change the update schedule.": "רק מנהלי מערכת יכולים לשנות את לוח הזמנים של העדכונים.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "במהלך העדכון האוטומטי הזה, מערכת Mainstream לא הצליחה ליצור את החשבון שבו היא בונה תוכנה, ולכן דילגה על חבילות AUR, על DaVinci Resolve ועל בנייה מחדש של Quickshell. הם ייכללו בעדכון הידני הבא.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "מערכת Mainstream לא הצליחה לזהות למי שייך העותק המקומי של קובצי שולחן העבודה.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "מערכת Mainstream לא הצליחה לזהות באיזו מהדורה נמצאים כרגע קובצי שולחן העבודה.",
+  "Mainstream is downloading its own copy of the release...": "מערכת Mainstream מורידה עותק משלה של המהדורה...",
+  "Mainstream couldn't download the release from its repository.": "מערכת Mainstream לא הצליחה להוריד את המהדורה מהמאגר שלה.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "הגרסה הנוכחית של קובצי שולחן העבודה לא נמצאת במאגר של Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "הגרסה הנוכחית של קובצי שולחן העבודה אינה מהדורה רשמית חדשה יותר של Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "מערכת Mainstream לא הצליחה להכין עותק משלה של המהדורה.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "מערכת Mainstream לא התקינה את קובצי המערכת של העדכון הזה. יש להריץ את העדכון שוב. אם זה ממשיך לקרות, יש לעבור אל הגדרות > שחזור ולהפעיל את תיקון התקנה."
 }

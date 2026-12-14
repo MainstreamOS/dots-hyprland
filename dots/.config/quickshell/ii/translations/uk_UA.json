@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "Поки не перезапускайте й не вимикайте комп’ютер. Останнє оновлення не завершило налаштування меню завантаження. Відкрийте Параметри > Оновлення, щоб це виправити.",
   "Automatic updates": "Автоматичні оновлення",
   "Update automatically": "Оновлювати автоматично",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Щоб увімкнути цю функцію, Mainstream один раз запитає ваш пароль. Після цього програми, запущені у вашому обліковому записі, зможуть запускати оновлення й змінювати систему без пароля.",
   "How often": "Як часто",
   "Twice a week": "Двічі на тиждень",
   "Once a week": "Раз на тиждень",
@@ -3930,5 +3929,17 @@
   "Show checks": "Показати перевірки",
   "Checked in Anti-Cheat mode.": "Перевіряється в режимі античиту.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Налаштування Secure Boot тут реєструє ваші власні ключі підпису поруч із ключами Microsoft, тому Mainstream продовжує завантажуватися, а Windows та обладнання, які залежать від ключів Microsoft, працюють і далі.",
-  "Update@@page": "Оновлення"
+  "Update@@page": "Оновлення",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Автоматичні оновлення встановлюють лише офіційні випуски. Передрелізні збірки встановлюються лише під час ручних оновлень.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream не вдалося зберегти новий розклад. Чинним лишається попередній.",
+  "Only an administrator can change the update schedule.": "Змінити розклад оновлень може лише адміністратор.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Під час цього автоматичного оновлення Mainstream не вдалося створити обліковий запис, яким він збирає програми, тому пакети AUR, DaVinci Resolve і повторне збирання Quickshell пропущено. Їх буде включено до наступного ручного оновлення.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream не вдалося визначити, кому належить локальна копія файлів робочого столу.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream не вдалося визначити, на якому випуску зараз файли робочого столу.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream завантажує власну копію випуску...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream не вдалося завантажити випуск зі свого репозиторію.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "Поточної версії файлів робочого столу немає в репозиторії Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "Поточна версія файлів робочого столу не є новішим офіційним випуском Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream не вдалося підготувати власну копію випуску.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream не встановив системні файли цього оновлення. Запустіть оновлення ще раз. Якщо це повторюється, відкрийте Параметри > Відновлення й запустіть «Виправити встановлення»."
 }

@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "Henüz yeniden başlatmayın veya kapatmayın. Son güncelleme önyükleme menüsünün kurulumunu tamamlamadı. Düzeltmek için Ayarlar > Güncelleme bölümünü açın.",
   "Automatic updates": "Otomatik güncellemeler",
   "Update automatically": "Otomatik güncelle",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "Bunu açmak için Mainstream şifrenizi bir kez ister. Bundan sonra hesabınızda çalışan uygulamalar şifreniz olmadan güncelleme başlatabilir ve sistemde değişiklik yapabilir.",
   "How often": "Sıklık",
   "Twice a week": "Haftada iki kez",
   "Once a week": "Haftada bir kez",
@@ -3930,5 +3929,17 @@
   "Show checks": "Denetimleri göster",
   "Checked in Anti-Cheat mode.": "Hile koruma modunda denetlenir.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "Secure Boot'u burada kurmak, kendi imzalama anahtarlarınızı Microsoft'un anahtarlarının yanına tanımlar; böylece Mainstream açılmaya devam eder, Windows ve Microsoft'un anahtarlarına dayanan donanımlar da çalışmayı sürdürür.",
-  "Update@@page": "Güncelleme"
+  "Update@@page": "Güncelleme",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "Otomatik güncellemeler yalnızca resmi sürümleri yükler. Geliştirme sürümleri yalnızca elle yapılan güncellemelerde yüklenir.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream yeni zamanlamayı kaydedemedi. Önceki zamanlama geçerli olmaya devam ediyor.",
+  "Only an administrator can change the update schedule.": "Güncelleme zamanlamasını yalnızca bir yönetici değiştirebilir.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Bu otomatik güncelleme sırasında Mainstream, yazılım derlemek için kullandığı hesabı oluşturamadı; bu yüzden AUR paketlerini, DaVinci Resolve'u ve Quickshell'in yeniden derlenmesini atladı. Bunlar bir sonraki elle yapılan güncellemeye dahil edilecek.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream, masaüstü dosyalarının yerel kopyasının kime ait olduğunu belirleyemedi.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream, masaüstü dosyalarının şu anda hangi sürümde olduğunu belirleyemedi.",
+  "Mainstream is downloading its own copy of the release...": "Mainstream, sürümün kendi kopyasını indiriyor...",
+  "Mainstream couldn't download the release from its repository.": "Mainstream, sürümü kendi deposundan indiremedi.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "Masaüstü dosyalarının mevcut sürümü Mainstream deposunda yok.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "Masaüstü dosyalarının mevcut sürümü daha yeni bir resmi Mainstream sürümü değil.",
+  "Mainstream couldn't set up its own copy of the release.": "Mainstream, sürümün kendi kopyasını hazırlayamadı.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "Mainstream bu güncellemenin sistem dosyalarını yüklemedi. Güncellemeyi yeniden çalıştırın. Bu durum sürerse Ayarlar > Kurtarma'ya gidip Kurulumu onar'ı çalıştırın."
 }

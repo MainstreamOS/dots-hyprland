@@ -3841,7 +3841,6 @@
   "Don't restart or shut down yet. The last update didn't finish setting up the boot menu. Open Settings > Update to fix it.": "لا تُعد التشغيل ولا توقفه بعد. لم يُكمل التحديث الأخير إعداد قائمة الإقلاع. افتح الإعدادات > تحديث لإصلاح ذلك.",
   "Automatic updates": "التحديثات التلقائية",
   "Update automatically": "التحديث تلقائيًا",
-  "Mainstream asks for your password once to turn this on. After that, apps running in your account can start updates and make system changes without your password.": "يطلب Mainstream كلمة مرورك مرة واحدة لتفعيل هذا الخيار. بعد ذلك، يمكن للتطبيقات التي تعمل في حسابك بدء التحديثات وإجراء تغييرات على النظام دون كلمة مرورك.",
   "How often": "معدل التكرار",
   "Twice a week": "مرتين أسبوعيًا",
   "Once a week": "مرة أسبوعيًا",
@@ -3930,5 +3929,17 @@
   "Show checks": "إظهار الفحوصات",
   "Checked in Anti-Cheat mode.": "يُفحص في وضع مكافحة الغش.",
   "Setting up Secure Boot here enrolls your own signing keys alongside Microsoft's, so Mainstream keeps booting and Windows and hardware relying on Microsoft's keys keep working.": "إعداد Secure Boot هنا يسجّل مفاتيح التوقيع الخاصة بك إلى جانب مفاتيح Microsoft، فيستمر إقلاع Mainstream، ويستمر عمل Windows والعتاد الذي يعتمد على مفاتيح Microsoft.",
-  "Update@@page": "تحديث"
+  "Update@@page": "تحديث",
+  "Automatic updates stick to official releases. Edge builds only install during manual updates.": "تلتزم التحديثات التلقائية بالإصدارات الرسمية. لا تُثبَّت إصدارات التطوير إلا أثناء التحديثات اليدوية.",
+  "Mainstream couldn't save the new schedule. The previous one is still active.": "تعذّر على Mainstream حفظ الجدول الجديد. لا يزال الجدول السابق ساريًا.",
+  "Only an administrator can change the update schedule.": "يمكن للمديرين فقط تغيير جدول التحديثات.",
+  "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "خلال هذا التحديث التلقائي، تعذّر على Mainstream إنشاء الحساب الذي يستخدمه لبناء البرامج، لذا تخطّى حزم AUR وDaVinci Resolve وإعادة بناء Quickshell. ستُضمَّن في التحديث اليدوي التالي.",
+  "Mainstream couldn't tell who owns the local copy of the desktop files.": "تعذّر على Mainstream معرفة مالك النسخة المحلية من ملفات سطح المكتب.",
+  "Mainstream couldn't tell what release the desktop files are currently on.": "تعذّر على Mainstream معرفة الإصدار الذي تعمل عليه ملفات سطح المكتب حاليًا.",
+  "Mainstream is downloading its own copy of the release...": "يُنزّل Mainstream نسخته الخاصة من الإصدار...",
+  "Mainstream couldn't download the release from its repository.": "تعذّر على Mainstream تنزيل الإصدار من مستودعه.",
+  "The current version of the desktop files isn't in Mainstream's repository.": "الإصدار الحالي من ملفات سطح المكتب غير موجود في مستودع Mainstream.",
+  "The current version of the desktop files isn't a newer official Mainstream release.": "الإصدار الحالي من ملفات سطح المكتب ليس إصدارًا رسميًا أحدث من Mainstream.",
+  "Mainstream couldn't set up its own copy of the release.": "تعذّر على Mainstream تجهيز نسخته الخاصة من الإصدار.",
+  "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.": "لم يثبّت Mainstream ملفات النظام لهذا التحديث. شغّل التحديث مجددًا. إن تكرر ذلك، فانتقل إلى الإعدادات > الاستعادة وشغّل إصلاح التثبيت."
 }
