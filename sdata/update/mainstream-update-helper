@@ -470,6 +470,9 @@ for arg in "$@"; do
         *)                          TOPGRADE_EXTRA_ARGS+=("$arg") ;;
     esac
 done
+# updatems-system installs the branch head only for a run that asked for Edge.
+SYSTEM_HALF_ARGS=()
+(( EDGE )) && SYSTEM_HALF_ARGS=(--edge)
 
 # A graphical askpass fails fast instead of hanging. An empty SUDO_PROMPT drops
 # sudo's password header, which amid yay's output looks like a blocking prompt.
@@ -896,7 +899,7 @@ if [[ "$SKIP_DOTFILES" -eq 0 && "$QT_PIN_HELD" -eq 1 ]]; then
         BOOT_TOUCHED=1
         echo ""
         echo "── $(t "Mainstream system bits — updatems-system")"
-        updatems-system "$ORIG_HOME/.cache/dots-hyprland"
+        updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
         DOTFILES_SYS_RC=$?
     fi
 elif [[ "$SKIP_DOTFILES" -eq 0 && "$BOOT_HELD" -eq 1 ]]; then
@@ -927,7 +930,7 @@ elif [[ "$SKIP_DOTFILES" -eq 0 ]] && command -v updatems >/dev/null 2>&1; then
     elif command -v updatems-system >/dev/null 2>&1; then
         echo ""
         echo "── $(t "Mainstream system bits — updatems-system")"
-        updatems-system "$ORIG_HOME/.cache/dots-hyprland"
+        updatems-system "${SYSTEM_HALF_ARGS[@]}" "$ORIG_HOME/.cache/dots-hyprland"
         DOTFILES_SYS_RC=$?
     fi
 elif [[ "$SKIP_DOTFILES" -ne 0 ]]; then

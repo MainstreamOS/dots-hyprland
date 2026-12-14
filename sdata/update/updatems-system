@@ -24,11 +24,18 @@
 # For those install-time concerns, the user can still run:
 #   cd ~/.cache/dots-hyprland && ./setup install-setups
 #
-# Usage: updatems-system [REPO_DIR]
+# Usage: updatems-system [--edge] [REPO_DIR]
 #   REPO_DIR defaults to ~$ORIG_USER/.cache/dots-hyprland — the path
 #   updatems uses for its clone. The helper passes this explicitly so
 #   we don't have to resolve it ourselves.
 #        updatems-system --list-root-files
+#
+# Everything installed here runs as root, so it never comes out of a tree an account can
+# write. Handed the account's clone, this only asks it which commit it holds, fetches
+# Mainstream's repository into a copy only root can change (/var/lib/mainstream/update),
+# and installs from that copy's checkout of the commit, which must be an official release
+# (or the branch head an Edge update asked for with --edge) no older than the last one
+# installed. A clone that was changed, or pointed at another repository, is refused.
 #   prints ROOT_FILES as "mode source destination" lines and changes nothing.
 set -u
 
@@ -114,9 +121,16 @@ if [[ -e /var/lib/mainstream/efi-resize.pending ]]; then
     exit 1
 fi
 
+EDGE_REQUESTED=0
+REPO_ARG="${1:-}"
+if [[ "$REPO_ARG" == --edge ]]; then
+    EDGE_REQUESTED=1
+    REPO_ARG="${2:-}"
+fi
+
 # Resolve REPO_DIR. Argument > $SUDO_USER's clone > $HOME's clone.
-if [[ -n "${1:-}" ]]; then
-    REPO_DIR="$1"
+if [[ -n "$REPO_ARG" ]]; then
+    REPO_DIR="$REPO_ARG"
 elif [[ -n "${SUDO_USER:-}" ]]; then
     REPO_DIR="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.cache/dots-hyprland"
 else
@@ -124,7 +138,6 @@ else
 fi
 
 CURRENT_DOTFILES_TAG=""
-[[ -f "$REPO_DIR/.updatems-applied-tag" ]] && CURRENT_DOTFILES_TAG=$(<"$REPO_DIR/.updatems-applied-tag")
 
 # Track the release tag the system assets were last refreshed for.
 # On routine package updates where the dotfiles tag did not bump, heavy asset
@@ -132,11 +145,6 @@ CURRENT_DOTFILES_TAG=""
 # are skipped unless forced with UPDATEMS_SYS_FORCE=1.
 SYSTEM_TAG_FILE="/var/lib/mainstream/system-applied-tag"
 DOTFILES_TAG_BUMPED=1
-if [[ -n "$CURRENT_DOTFILES_TAG" && "${UPDATEMS_SYS_FORCE:-0}" -ne 1 ]]; then
-    if [[ -f "$SYSTEM_TAG_FILE" ]] && [[ "$(<"$SYSTEM_TAG_FILE")" == "$CURRENT_DOTFILES_TAG" ]]; then
-        DOTFILES_TAG_BUMPED=0
-    fi
-fi
 
 # A best-effort refresh that failed gets another try on the next run.
 _retry_assets=0
@@ -162,20 +170,130 @@ warn() { printf '%s ! %s  %s\n' "$c_yellow" "$c_rst" "$*" >&2; }
 # through sudo or pkexec, so its owner names them.
 UMS_PERSON="${SUDO_USER:-$(stat -c %U "$REPO_DIR" 2>/dev/null || true)}"
 
-# Messages in the caller's language, through the same files the shell reads:
-# the installed library, or the clone's copy on the hop that first brings it.
+# Messages in the caller's language, through the same files the shell reads. Until this
+# update installs the library, they stay in English: the clone's copy is never sourced.
 if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
     # shellcheck source=/dev/null
     source /usr/local/lib/mainstream-tr.sh
-elif [[ -r "$REPO_DIR/sdata/lib/tr.sh" ]]; then
-    # shellcheck source=/dev/null
-    source "$REPO_DIR/sdata/lib/tr.sh"
 fi
 if declare -F tr_init >/dev/null; then
     tr_init "$UMS_PERSON"
 else
     t()  { printf '%s' "$1"; }
     tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
+fi
+
+# ── Mainstream's own copy of the release ───────────────────────────────────
+SOURCE_DIR=/var/lib/mainstream/update/dots-hyprland
+SOURCE_STAMP=/var/lib/mainstream/update/system-commit
+SOURCE_TAG_REGEX='^[0-9]{1,2}\.[0-9]+\.[0-9]+$'
+SOURCE_COMMIT=""
+# Raised with every change that closes a way around this copy. Root installs no release, and
+# hands over to no updatems-system, that declares a lower one, whether or not a stamp exists.
+UPDATE_SOURCE_LEVEL=1
+
+# The level a copy of this script declares, read from stdin.
+_source_level() { sed -n 's/^UPDATE_SOURCE_LEVEL=\([0-9]\{1,4\}\)$/\1/p' | head -n1; }
+
+# The release root's copy is checked out at, as the system tag file records it.
+_release_name() {
+    local tag
+    tag=$(_sgit -C "$SOURCE_DIR" tag --points-at "$SOURCE_COMMIT" 2>/dev/null | grep -E "$SOURCE_TAG_REGEX" | sort -V | tail -n1)
+    printf '%s' "${tag:-edge-${SOURCE_COMMIT:0:12}}"
+}
+
+# The official repository, or a test machine's own, named in a file only root can write.
+_source_url() {
+    local url=https://github.com/MainstreamOS/dots-hyprland.git conf=/etc/mainstream/update-source.conf line
+    if [[ -f $conf && ! -L $conf ]] && [[ "$(stat -c %u "$conf" 2>/dev/null)" == 0 ]] \
+       && [[ $(( 8#$(stat -c %a "$conf" 2>/dev/null || echo 777) & 8#022 )) -eq 0 ]]; then
+        while IFS= read -r line; do
+            [[ $line =~ ^url=((https|file)://[^[:space:]]+)$ ]] && url=${BASH_REMATCH[1]}
+        done <"$conf"
+    fi
+    printf '%s' "$url"
+}
+
+# git as root, reading no configuration but the copy's own and running no hooks.
+_sgit() {
+    env -i PATH=/usr/bin:/bin HOME=/root LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c protocol.file.allow=always "$@"
+}
+
+_source_refuse() {
+    warn "$1"
+    warn "$(t "Mainstream didn't install the system files for this update. Run the update again. If this keeps happening, go to Settings > Recovery and run Repair Install.")"
+    exit 1
+}
+
+# Sets SOURCE_COMMIT and points REPO_DIR at the copy, checked out at that commit.
+_use_own_copy() {
+    local clone=$1 owner want url head last="" tagged=0 official=0 tag newest level
+    owner=$(stat -c %U "$clone" 2>/dev/null) || _source_refuse "$(t "Mainstream couldn't tell who owns the local copy of the desktop files.")"
+    want=$(runuser -u "$owner" -- env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$clone" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)
+    [[ $want =~ ^[0-9a-f]{40}$ ]] || _source_refuse "$(t "Mainstream couldn't tell what release the desktop files are currently on.")"
+    url=$(_source_url)
+    umask 022
+    mkdir -p -m 0755 /var/lib/mainstream/update
+    if [[ ! -d $SOURCE_DIR/.git || -L $SOURCE_DIR || "$(stat -c %u "$SOURCE_DIR" 2>/dev/null)" != 0 ]]; then
+        rm -rf -- "$SOURCE_DIR"
+        say "$(t "Mainstream is downloading its own copy of the release...")"
+        _sgit clone -q --filter=blob:none --no-checkout -- "$url" "$SOURCE_DIR" \
+            || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
+    fi
+    # Offline, a copy that already holds the commit still does.
+    local fetched=1
+    _sgit -C "$SOURCE_DIR" fetch -q --tags --force --prune --filter=blob:none -- "$url" \
+        '+refs/heads/mainstream:refs/remotes/origin/mainstream' || fetched=0
+    head=$(_sgit -C "$SOURCE_DIR" rev-parse -q --verify 'refs/remotes/origin/mainstream^{commit}' 2>/dev/null)
+    if ! _sgit -C "$SOURCE_DIR" cat-file -e "$want^{commit}" 2>/dev/null; then
+        (( fetched )) || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
+        _source_refuse "$(t "The current version of the desktop files isn't in Mainstream's repository.")"
+    fi
+    while IFS= read -r tag; do
+        [[ $tag =~ $SOURCE_TAG_REGEX ]] && tagged=1
+    done < <(_sgit -C "$SOURCE_DIR" tag --points-at "$want" 2>/dev/null)
+    if (( tagged )) || { [[ -n $head ]] && _sgit -C "$SOURCE_DIR" merge-base --is-ancestor "$want" "$head" 2>/dev/null; }; then
+        official=1
+    fi
+    (( official )) || _source_refuse "$(t "The current version of the desktop files isn't in Mainstream's repository.")"
+    # A release whose own updatems-system lacks this copy's safeguards would undo them on the
+    # next run, whether or not a stamp says what came before it.
+    level=$(_sgit -C "$SOURCE_DIR" cat-file -p "$want:sdata/update/updatems-system" 2>/dev/null | _source_level)
+    [[ -n $level ]] || (( fetched )) || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
+    [[ -n $level ]] && (( 10#$level >= UPDATE_SOURCE_LEVEL )) \
+        || _source_refuse "$(t "The current version of the desktop files isn't a newer official Mainstream release.")"
+    if [[ -f $SOURCE_STAMP && ! -L $SOURCE_STAMP ]]; then
+        read -r last <"$SOURCE_STAMP" 2>/dev/null || last=""
+        [[ $last =~ ^[0-9a-f]{40}$ ]] && _sgit -C "$SOURCE_DIR" cat-file -e "$last^{commit}" 2>/dev/null || last=""
+    fi
+    # The commit installed last again, any official commit on a first run, the newest release
+    # (where turning Edge off goes back to), or else a release (or, for an Edge update, a commit
+    # of the branch) that comes after the one installed last.
+    if [[ -n $last && $want != "$last" ]]; then
+        newest=$(_sgit -C "$SOURCE_DIR" tag -l 2>/dev/null | grep -E "$SOURCE_TAG_REGEX" | sort -V | tail -n1)
+        [[ -n $newest && "$(_sgit -C "$SOURCE_DIR" rev-parse -q --verify "refs/tags/$newest^{commit}" 2>/dev/null)" == "$want" ]] \
+            || { { (( tagged )) || { (( EDGE_REQUESTED )) && [[ -n $head ]] \
+              && _sgit -C "$SOURCE_DIR" merge-base --is-ancestor "$want" "$head" 2>/dev/null; }; } \
+            && _sgit -C "$SOURCE_DIR" merge-base --is-ancestor "$last" "$want" 2>/dev/null; } \
+            || _source_refuse "$(t "The current version of the desktop files isn't a newer official Mainstream release.")"
+    fi
+    _sgit -C "$SOURCE_DIR" -c advice.detachedHead=false checkout -q --force --detach "$want" \
+        && _sgit -C "$SOURCE_DIR" clean -q -ffdx \
+        && _sgit -C "$SOURCE_DIR" submodule -q update --init --recursive --force \
+        || _source_refuse "$(t "Mainstream couldn't set up its own copy of the release.")"
+    SOURCE_COMMIT=$want
+    REPO_DIR=$SOURCE_DIR
+}
+
+# Always, whoever owns the path given: a path in the account's home can be pointed at a
+# root-owned folder for the check and somewhere else for the reads that follow it.
+_use_own_copy "$REPO_DIR"
+CURRENT_DOTFILES_TAG=$(_release_name)
+if [[ "${UPDATEMS_SYS_FORCE:-0}" -ne 1 && -f "$SYSTEM_TAG_FILE" ]] \
+   && [[ "$(<"$SYSTEM_TAG_FILE")" == "$CURRENT_DOTFILES_TAG" ]]; then
+    DOTFILES_TAG_BUMPED=0
 fi
 
 cd "$REPO_DIR" || { echo "cannot cd to $REPO_DIR" >&2; exit 1; }
@@ -189,6 +307,8 @@ cd "$REPO_DIR" || { echo "cannot cd to $REPO_DIR" >&2; exit 1; }
 if [[ -z "${UPDATEMS_SYSTEM_REEXEC:-}" && -f "$REPO_DIR/sdata/update/updatems-system" \
       && ! -L "$REPO_DIR/sdata/update/updatems-system" ]] \
    && [[ $(( 8#$(stat -c %a "$REPO_DIR/sdata/update/updatems-system" 2>/dev/null || echo 777) & 8#022 )) -eq 0 ]] \
+   && [[ "$(stat -c %u "$REPO_DIR/sdata/update/updatems-system" 2>/dev/null)" == 0 ]] \
+   && [[ $(_source_level <"$REPO_DIR/sdata/update/updatems-system") -ge UPDATE_SOURCE_LEVEL ]] \
    && ! cmp -s "$REPO_DIR/sdata/update/updatems-system" "$0"; then
     if install -m755 -o root -g root "$REPO_DIR/sdata/update/updatems-system" \
             /usr/local/bin/updatems-system 2>/dev/null; then
@@ -208,6 +328,7 @@ _unit_installed=0
 _src_ok() {
     local src="$1" mode
     [[ -f "$src" && ! -L "$src" ]] || return 1
+    [[ "$(stat -c %u "$src" 2>/dev/null)" == 0 ]] || return 1
     mode=$(stat -c %a "$src" 2>/dev/null) || return 1
     [[ $(( 8#$mode & 8#022 )) -eq 0 ]]
 }
@@ -1386,5 +1507,10 @@ if [[ $RC -eq 0 ]]; then
     ok "$(t "System-level refresh complete.")"
 else
     warn "$(t "System-level refresh finished with errors (see above).")"
+fi
+# What was installed, for the next run's check that a release only moves forward. A soft
+# failure doesn't change which release the system files came from.
+if [[ -n $SOURCE_COMMIT ]]; then
+    printf '%s\n' "$SOURCE_COMMIT" >"$SOURCE_STAMP.new" && mv -f -- "$SOURCE_STAMP.new" "$SOURCE_STAMP"
 fi
 exit "$RC"
