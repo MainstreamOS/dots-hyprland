@@ -139,18 +139,21 @@ if w > h * 1.15:
         mid_std = float(arr[:, xL:xR].std(axis=(0, 1)).mean())
 
         diffs = np.abs(arr[:, 1:] - arr[:, :-1]).mean(axis=(0, 2))
-        seam_L = float(np.max(diffs[max(0, xL - 2):min(w - 1, xL + 3)]))
-        seam_R = float(np.max(diffs[max(0, xR - 3):min(w - 1, xR + 2)]))
-        adj_L_slice = diffs[max(0, strip // 4):max(1, xL - 4)]
-        adj_R_slice = diffs[min(w - 2, xR + 4):max(xR + 5, w - strip // 4)]
-        adj_L = max(float(adj_L_slice.mean()) if adj_L_slice.size else 0.5, 0.5)
-        adj_R = max(float(adj_R_slice.mean()) if adj_R_slice.size else 0.5, 0.5)
+
+        # Whether the column step at xl or xr is over 5 times the mean step beside it,
+        # measured from edge // 4 in from each side.
+        def seam_at(xl, xr, edge):
+            seam_l = float(np.max(diffs[max(0, xl - 2):min(w - 1, xl + 3)]))
+            seam_r = float(np.max(diffs[max(0, xr - 3):min(w - 1, xr + 2)]))
+            adj_l = diffs[max(0, edge // 4):max(1, xl - 4)]
+            adj_r = diffs[min(w - 2, xr + 4):max(xr + 5, w - edge // 4)]
+            adj_l = max(float(adj_l.mean()) if adj_l.size else 0.5, 0.5)
+            adj_r = max(float(adj_r.mean()) if adj_r.size else 0.5, 0.5)
+            return seam_l / adj_l > 5.0 or seam_r / adj_r > 5.0
 
         is_short_url = "/shorts/" in track_url
         is_flat_bars = left_std < 10.0 and right_std < 10.0 and mid_std > 20.0
-        is_seam_916 = left_std < 35.0 and right_std < 35.0 and (
-            seam_L / adj_L > 5.0 or seam_R / adj_R > 5.0
-        )
+        is_seam_916 = left_std < 35.0 and right_std < 35.0 and seam_at(xL, xR, strip)
 
         # hqdefault (4:3) cropped to 16:9 places Short seams at ~28.9% / ~71.1% width.
         is_seam_hq = False
@@ -158,11 +161,7 @@ if w > h * 1.15:
             xL_hq = round(w * 0.289)
             xR_hq = w - xL_hq
             if xL_hq > 8 and xR_hq < w - 8:
-                sL_hq = float(np.max(diffs[max(0, xL_hq - 2):min(w - 1, xL_hq + 3)]))
-                sR_hq = float(np.max(diffs[max(0, xR_hq - 3):min(w - 1, xR_hq + 2)]))
-                aL_hq = max(float(diffs[max(0, xL_hq // 4):max(1, xL_hq - 4)].mean()), 0.5)
-                aR_hq = max(float(diffs[min(w - 2, xR_hq + 4):max(xR_hq + 5, w - xL_hq // 4)].mean()), 0.5)
-                is_seam_hq = (sL_hq / aL_hq > 5.0 or sR_hq / aR_hq > 5.0)
+                is_seam_hq = seam_at(xL_hq, xR_hq, xL_hq)
 
         if is_short_url or is_flat_bars or is_seam_916 or is_seam_hq:
             if try_oar:
@@ -211,27 +210,15 @@ can_try_oar=0
 tried_oar=0
 
 if [ -n "$vid" ] && [ "$https_ok" -eq 1 ]; then
-    candidates=()
+    candidates=(maxresdefault sddefault hqdefault)
     if [[ "$track_url" == *"/shorts/"* ]]; then
         tried_oar=1
-        candidates=(
-            "https://i.ytimg.com/vi/${vid}/oar2.jpg"
-            "https://i.ytimg.com/vi/${vid}/oar1.jpg"
-            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
-        )
-    else
-        candidates=(
-            "https://i.ytimg.com/vi/${vid}/maxresdefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/sddefault.jpg"
-            "https://i.ytimg.com/vi/${vid}/hqdefault.jpg"
-        )
+        candidates=(oar2 oar1 "${candidates[@]}")
     fi
 
     can_try_oar=$(( 1 - tried_oar ))
-    for u in "${candidates[@]}"; do
-        if fetch_url "$u" "$t"; then
+    for c in "${candidates[@]}"; do
+        if fetch_url "https://i.ytimg.com/vi/${vid}/$c.jpg" "$t"; then
             py_rc=0
             process_art "$t" "$can_try_oar" 1 || py_rc=$?
             if [ "$py_rc" -ne 11 ]; then
