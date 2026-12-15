@@ -19,12 +19,10 @@ import os
 import re
 import sys
 
+from keybind_lua import DPMS_ACTIONS, FLAG_OPTS, HIDDEN_TAG, LOCK_ACTIONS, lua_str, scan
+
 OVERRIDE_TAG = "-- settings override"
-HIDDEN_TAG = "-- [hidden]"
 UNBIND_RE = re.compile(r'^\s*hl\.unbind\(')
-# Hyprland's own flag letters, in any order, as the parser builds them.
-FLAG_OPTS = {"l": "locked", "e": "repeating", "m": "mouse", "n": "non_consuming",
-             "t": "transparent", "i": "ignore_mods", "r": "release", "o": "long_press"}
 DIRECTIONS = {"l", "r", "u", "d", "left", "right", "up", "down"}
 
 
@@ -32,29 +30,12 @@ class Refused(Exception):
     pass
 
 
-def lua_str(s):
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def is_whole_expression(s):
     # A bind spread over several lines reaches us as a cut-off fragment.
-    depth, quote, i = 0, "", 0
-    while i < len(s):
-        c = s[i]
-        if quote:
-            if c == "\\":
-                i += 1
-            elif c == quote:
-                quote = ""
-        elif c in "\"'":
-            quote = c
-        elif c in "({[":
-            depth += 1
-        elif c in ")}]":
-            depth -= 1
-            if depth < 0:
-                return False
-        i += 1
+    depth, quote = 0, ""
+    for _, depth, quote in scan(s):
+        if depth < 0:
+            return False
     return depth == 0 and not quote and "\n" not in s and s.strip() != ""
 
 
@@ -78,7 +59,7 @@ def toggle(a, table):
     return lua_str(table[a.strip()])
 
 
-LOCK_ACTIONS = {"": "toggle", "toggle": "toggle", "lock": "enable", "unlock": "disable"}
+LOCK_TOGGLE = {"": "toggle", **LOCK_ACTIONS}
 ON_OFF = {"": "toggle", "toggle": "toggle", "on": "on", "off": "off"}
 
 
@@ -102,7 +83,7 @@ def dsp_resizeactive(a):
 
 def dsp_dpms(a):
     v = a.strip()
-    return "hl.dsp.dpms({action = " + lua_str({"on": "enable", "off": "disable"}.get(v, v or "toggle")) + "})"
+    return "hl.dsp.dpms({action = " + lua_str(DPMS_ACTIONS.get(v, v or "toggle")) + "})"
 
 
 DSP_MAP = {
@@ -152,8 +133,8 @@ DSP_MAP = {
     "moveoutofgroup": lambda _: "hl.dsp.window.move({out_of_group = true})",
     "moveintogroup": lambda a: "hl.dsp.window.move({into_group = " + direction(a) + "})",
     "movegroupwindow": lambda a: "hl.dsp.group.move_window({forward = " + ("false" if a.strip() in ("b", "back") else "true") + "})",
-    "lockgroups": lambda a: "hl.dsp.group.lock({all = true, action = " + toggle(a, LOCK_ACTIONS) + "})",
-    "lockactivegroup": lambda a: "hl.dsp.group.lock({action = " + toggle(a, LOCK_ACTIONS) + "})",
+    "lockgroups": lambda a: "hl.dsp.group.lock({all = true, action = " + toggle(a, LOCK_TOGGLE) + "})",
+    "lockactivegroup": lambda a: "hl.dsp.group.lock({action = " + toggle(a, LOCK_TOGGLE) + "})",
     "denywindowfromgroup": lambda a: "hl.dsp.window.deny_from_group({action = " + toggle(a, ON_OFF) + "})",
 }
 
@@ -192,7 +173,7 @@ def fmt_bind(b, allow_raw):
         dsp = fmt_dispatcher(disp, b.get("args") or "", allow_raw)
     line = "hl.bind(" + key_string(b.get("mods"), b.get("key")) + ", " + dsp + fmt_opts(bind_type, b.get("comment") or "") + ")"
     if b.get("isHidden"):
-        line += "  " + HIDDEN_TAG
+        line += "  -- " + HIDDEN_TAG
     return line
 
 

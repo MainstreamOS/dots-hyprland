@@ -44,6 +44,8 @@ import os
 import re
 import sys
 
+from keybind_lua import DPMS_ACTIONS, FLAG_OPTS, HIDDEN_TAG, LOCK_ACTIONS, lua_unescape, scan
+
 STR = r'"((?:[^"\\]|\\.)*)"'
 NUM = r'(-?\d+(?:\.\d+)?)'
 HL_BIND_START_RE = re.compile(r'^([ \t]*)hl\.bind\(')
@@ -51,23 +53,6 @@ HL_BIND_RE = re.compile(r'^([ \t]*)hl\.bind\(\s*"([^"]+)"\s*,\s*(.+?)\)\s*(?:--\
 HL_UNBIND_RE = re.compile(r'^([ \t]*)hl\.unbind\(\s*' + STR + r'\s*\)\s*(?:--\s*(.*))?$')
 HL_DEFINE_SUBMAP_RE = re.compile(r'^[ \t]*hl\.define_submap\(\s*"([^"]+)"\s*,')
 TRAILING_RE = re.compile(r'^\s*(?:--\s*(.*))?$')
-HIDDEN_TAG = "[hidden]"
-
-
-def lua_unescape(s: str):
-    """Undoes the writer's string escaping. None when the string holds other
-    escapes, which would not survive being written back."""
-    out, i = [], 0
-    while i < len(s):
-        c = s[i]
-        if c == "\\":
-            if i + 1 >= len(s) or s[i + 1] not in '\\"':
-                return None
-            c = s[i + 1]
-            i += 1
-        out.append(c)
-        i += 1
-    return "".join(out)
 
 
 def parse_lua_key(key_str: str) -> tuple[list[str], str]:
@@ -94,8 +79,8 @@ def form(lua: str) -> re.Pattern:
     return re.compile("^" + "".join(out) + "$")
 
 
-LOCK_ACTIONS = {"toggle": "toggle", "enable": "lock", "disable": "unlock"}
-DPMS_ACTIONS = {"enable": "on", "disable": "off"}
+LOCK_NAMES = {lua: name for name, lua in LOCK_ACTIONS.items()}
+DPMS_NAMES = {lua: name for name, lua in DPMS_ACTIONS.items()}
 
 # The inverse of edit_keybinds.py's DSP_MAP: (form, dispatcher, args), where
 # args is a fixed string, a function of the captures, or None to join them.
@@ -146,15 +131,15 @@ INVERSE_DSP = [
     (form('hl.dsp.submap($s)'), "submap", None),
     (form('hl.dsp.global($s)'), "global", None),
     (form('hl.dsp.event($s)'), "event", None),
-    (form('hl.dsp.dpms({action = $s})'), "dpms", lambda a: DPMS_ACTIONS.get(a, a)),
+    (form('hl.dsp.dpms({action = $s})'), "dpms", lambda a: DPMS_NAMES.get(a, a)),
     (form('hl.dsp.pass({window = $s})'), "pass", None),
     (form('hl.dsp.group.toggle()'), "togglegroup", ""),
     (form('hl.dsp.group.next()'), "changegroupactive", "f"),
     (form('hl.dsp.group.prev()'), "changegroupactive", "b"),
     (form('hl.dsp.group.move_window({forward = true})'), "movegroupwindow", "f"),
     (form('hl.dsp.group.move_window({forward = false})'), "movegroupwindow", "b"),
-    (form('hl.dsp.group.lock({all = true, action = $s})'), "lockgroups", lambda a: LOCK_ACTIONS.get(a, a)),
-    (form('hl.dsp.group.lock({action = $s})'), "lockactivegroup", lambda a: LOCK_ACTIONS.get(a, a)),
+    (form('hl.dsp.group.lock({all = true, action = $s})'), "lockgroups", lambda a: LOCK_NAMES.get(a, a)),
+    (form('hl.dsp.group.lock({action = $s})'), "lockactivegroup", lambda a: LOCK_NAMES.get(a, a)),
 ]
 
 
@@ -178,47 +163,14 @@ def map_dispatcher_back(expr: str) -> tuple[str, str]:
 def split_top_level(s: str) -> list[str]:
     """Split a comma-separated string respecting nested parens/braces/strings."""
     parts: list[str] = []
-    depth_paren = 0
-    depth_brace = 0
-    in_str = False
-    str_char = ""
-    buf: list[str] = []
-    i = 0
-    while i < len(s):
-        c = s[i]
-        if in_str:
-            buf.append(c)
-            if c == "\\" and i + 1 < len(s):
-                buf.append(s[i + 1])
-                i += 2
-                continue
-            if c == str_char:
-                in_str = False
-        else:
-            if c in ('"', "'"):
-                in_str = True
-                str_char = c
-                buf.append(c)
-            elif c == "(":
-                depth_paren += 1
-                buf.append(c)
-            elif c == ")":
-                depth_paren -= 1
-                buf.append(c)
-            elif c == "{":
-                depth_brace += 1
-                buf.append(c)
-            elif c == "}":
-                depth_brace -= 1
-                buf.append(c)
-            elif c == "," and depth_paren == 0 and depth_brace == 0:
-                parts.append("".join(buf).strip())
-                buf = []
-            else:
-                buf.append(c)
-        i += 1
-    if buf:
-        parts.append("".join(buf).strip())
+    last = 0
+    # Parens and braces are counted apart, so a stray closer of one never cancels the other.
+    for (i, parens, quote), (_, braces, _) in zip(scan(s, opens="(", closes=")"), scan(s, opens="{", closes="}")):
+        if s[i] == "," and not parens and not braces and not quote:
+            parts.append(s[last:i].strip())
+            last = i + 1
+    if last < len(s):
+        parts.append(s[last:].strip())
     return parts
 
 
@@ -250,28 +202,16 @@ def parse_opts(opts_str: str) -> dict:
     return out
 
 
+# The order the flag letters are written in; "d" is set by a description.
+FLAG_ORDER = "ledntiro"
+FLAG_NAMES = {**FLAG_OPTS, "d": "description"}
+
+
 def bind_type_for_opts(opts: dict) -> str:
     """Synthesise the hyprlang bind-type prefix from the options table."""
     if opts.get("mouse"):
         return "bindm"
-    flags = []
-    if opts.get("locked"):
-        flags.append("l")
-    if opts.get("repeating"):
-        flags.append("e")
-    if opts.get("description"):
-        flags.append("d")
-    if opts.get("non_consuming"):
-        flags.append("n")
-    if opts.get("transparent"):
-        flags.append("t")
-    if opts.get("ignore_mods"):
-        flags.append("i")
-    if opts.get("release"):
-        flags.append("r")
-    if opts.get("long_press"):
-        flags.append("o")
-    return "bind" + "".join(flags)
+    return "bind" + "".join(c for c in FLAG_ORDER if opts.get(FLAG_NAMES[c]))
 
 
 def parse_bind_line(rest_after_open_paren: str) -> tuple[str, str, str]:
@@ -290,23 +230,9 @@ def parse_bind_line(rest_after_open_paren: str) -> tuple[str, str, str]:
 def close_call(s: str, start: int):
     """Splits s at the paren closing the call opened just before start,
     reading past strings. Returns (inside, after), or None if it stays open."""
-    depth, quote, i = 1, "", start
-    while i < len(s):
-        c = s[i]
-        if quote:
-            if c == "\\":
-                i += 1
-            elif c == quote:
-                quote = ""
-        elif c in "\"'":
-            quote = c
-        elif c in "({[":
-            depth += 1
-        elif c in ")}]":
-            depth -= 1
-            if depth == 0:
-                return s[start:i], s[i + 1:]
-        i += 1
+    for i, depth, _ in scan(s, start, depth=1):
+        if depth == 0:
+            return s[start:i], s[i + 1:]
     return None
 
 
