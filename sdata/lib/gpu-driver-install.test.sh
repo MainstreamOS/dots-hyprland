@@ -770,6 +770,8 @@ cmd_next() { echo "next $1" >> "$HELPER_LOG"; [[ -z "$FAKE_NEXT_FAILS" ]]; }
 HELPER
 export HELPER_LOG="$TMP/helper.log"
 UPDATE_STEP="$(awk '/^GPU_INSTALL_LIB_SRC=/,/^# ── Wi-Fi country/' "$DIR/../update/updatems-system" | sed '$d')"
+# The step uses the Kernel page's helper the rename step chose before it.
+HELPER_PICK="$(awk '/^_kr_helper=/ { f = 1 } f { print } f && /^fi$/ { exit }' "$DIR/../update/updatems-system")"
 ME="$(id -un)"; MY_HOME="$(getent passwd "$ME" | cut -d: -f6)"
 update_once() {
     CASES=$((CASES + 1)); CALLS=(); APPLIED=(); FLUSHED=(); SAID=(); PACMAN_NEEDED=(); RUNUSER=()
@@ -783,6 +785,7 @@ update_once() {
     say() { SAID+=("say $*"); }; ok() { SAID+=("ok $*"); }; warn() { SAID+=("warn $*"); }
     _pacman_needed() { PACMAN_NEEDED+=("$*"); }
     runuser() { RUNUSER+=("$*"); }
+    eval "$HELPER_PICK"
     eval "$UPDATE_STEP" > "$TMP/out" 2>&1
     URC="$RC"; OUT="$(<"$TMP/out")"
 }
@@ -830,7 +833,7 @@ chk_str update-start-lacks-rc "$URC" 0
 legacy_reset maxwell; echo nvidia-580xx > "$GPU_NVIDIA_PENDING"; add_perf
 DKMS_FAIL=" $PERF "; FAKE_NEXT=mainstream-performance; FAKE_NEXT_FAILS=1
 update_once
-has update-start-stuck-said "$(said)" "choose another kernel in the boot menu"
+has update-start-stuck-said "$(said)" "Choose another kernel in the boot menu"
 chk_str update-start-stuck-rc "$URC" 1
 FAKE_NEXT_FAILS=""
 # A sound helper in the clone: an explicit override still wins, and without one
