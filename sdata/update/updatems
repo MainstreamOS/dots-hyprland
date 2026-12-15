@@ -220,6 +220,7 @@ EOF
 done
 
 # ── 1. Bootstrap if missing ─────────────────────────────────────────────────
+FRESH_CLONE=0
 if [[ ! -d "$CLONE_DIR/.git" ]]; then
     say "$(tf "No dotfiles clone at %s — bootstrapping from %s" "$CLONE_DIR" "$REPO_URL")"
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -230,6 +231,7 @@ if [[ ! -d "$CLONE_DIR/.git" ]]; then
     git clone --filter=blob:none --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || die "git clone failed"
     git -C "$CLONE_DIR" submodule update --init --recursive 2>/dev/null \
         || warn "submodule init had non-zero exit (continuing)"
+    FRESH_CLONE=1
     ok "$(tf "Cloned dotfiles to %s" "$CLONE_DIR")"
 fi
 
@@ -262,6 +264,7 @@ _recover_corrupt_clone() {
     git -C "$CLONE_DIR" submodule update --init --recursive 2>/dev/null \
         || warn "submodule init had non-zero exit (continuing)"
     [[ -n "$saved_marker" ]] && printf '%s\n' "$saved_marker" > "$MARKER"
+    FRESH_CLONE=1
     # The shell files an update left for after it finished are listed here,
     # and the next exp-update puts them in; set aside, they would stay at the
     # older release for good.
@@ -340,6 +343,14 @@ APPLIED_TAG=""
 # applies when a genuinely newer release exists, instead of re-applying the
 # whole just-installed tree over the user's configs.
 [[ -z "$APPLIED_TAG" && -r /etc/mainstream-dotfiles-tag ]] && APPLIED_TAG=$(</etc/mainstream-dotfiles-tag)
+# A clone made just now sits at the branch tip. It goes to the release the system is at, so
+# the system half installs that release's files and not the branch's.
+if (( FRESH_CLONE )) && [[ -n "$APPLIED_TAG" ]]; then
+    _at=""
+    if [[ "$APPLIED_TAG" =~ $TAG_REGEX ]]; then _at="refs/tags/$APPLIED_TAG"
+    elif [[ "$APPLIED_TAG" =~ ^edge-([0-9a-f]{7,40})$ ]]; then _at=${BASH_REMATCH[1]}; fi
+    [[ -n "$_at" ]] && git -c advice.detachedHead=false checkout -q --detach "$_at^{commit}" 2>/dev/null || true
+fi
 say "$(tf "Last-applied:      %s" "${APPLIED_TAG:-$(t "<none>")}")"
 
 if [[ "$LATEST_TAG" == "$APPLIED_TAG" && $FORCE -eq 0 ]]; then
