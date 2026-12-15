@@ -13,7 +13,7 @@ StyledPopup {
     showOnHover: false
     onDismissed: root.open = false
 
-    readonly property bool offersUpdate: AutoUpdate.indicator === "pending" || AutoUpdate.indicator === "waiting"
+    readonly property bool offersUpdate: AutoUpdate.offersChoice
     readonly property bool offersRestart: AutoUpdate.indicator === "restart"
     readonly property bool offers: root.offersUpdate || root.offersRestart
     onOffersChanged: if (!root.offers) root.open = false
@@ -22,6 +22,17 @@ StyledPopup {
     readonly property real pendingSlot: AutoUpdate.pendingSlot
     onOpenChanged: if (root.open) root.offeredSlot = String(AutoUpdate.pendingSlot)
     onPendingSlotChanged: root.open = false
+
+    component Choice: RippleButtonWithIcon {
+        signal chosen()
+        Layout.fillWidth: true
+        Layout.minimumWidth: 210 * root.uiScale
+        Accessible.name: mainText
+        onClicked: {
+            root.open = false;
+            chosen();
+        }
+    }
 
     ColumnLayout {
         anchors.centerIn: parent
@@ -32,53 +43,29 @@ StyledPopup {
             label: AutoUpdate.sentence
         }
 
-        RippleButtonWithIcon {
+        Choice {
             visible: root.offersUpdate
-            Layout.fillWidth: true
-            Layout.minimumWidth: 210 * root.uiScale
             materialIcon: "download"
             mainText: Translation.tr("Update now")
-            Accessible.name: mainText
-            onClicked: {
-                root.open = false;
-                AutoUpdate.updateNow(root.offeredSlot);
-            }
+            onChosen: AutoUpdate.updateNow(root.offeredSlot)
         }
-        RippleButtonWithIcon {
+        Choice {
             visible: root.offersUpdate
-            Layout.fillWidth: true
-            Layout.minimumWidth: 210 * root.uiScale
             materialIcon: "schedule"
             mainText: Translation.tr("Update in 3 hours")
-            Accessible.name: mainText
-            onClicked: {
-                root.open = false;
-                AutoUpdate.postpone(root.offeredSlot);
-            }
+            onChosen: AutoUpdate.postpone(root.offeredSlot)
         }
-        RippleButtonWithIcon {
+        Choice {
             visible: root.offersUpdate
-            Layout.fillWidth: true
-            Layout.minimumWidth: 210 * root.uiScale
             materialIcon: "skip_next"
             mainText: Translation.tr("Skip this one")
-            Accessible.name: mainText
-            onClicked: {
-                root.open = false;
-                AutoUpdate.skip(root.offeredSlot);
-            }
+            onChosen: AutoUpdate.skip(root.offeredSlot)
         }
-        RippleButtonWithIcon {
+        Choice {
             visible: root.offersRestart
-            Layout.fillWidth: true
-            Layout.minimumWidth: 210 * root.uiScale
             materialIcon: "restart_alt"
             mainText: Translation.tr("Restart")
-            Accessible.name: mainText
-            onClicked: {
-                root.open = false;
-                AutoUpdate.openPower();
-            }
+            onChosen: AutoUpdate.openPower()
         }
     }
 }

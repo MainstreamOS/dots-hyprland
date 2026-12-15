@@ -625,7 +625,7 @@ Scope {
 
                                                 // What the update is busy with; the first to give way when the title runs long.
                                                 StyledText {
-                                                    visible: navigator.autoBanner && AutoUpdate.indicator === "running" && AutoUpdate.step !== ""
+                                                    visible: navigator.autoBanner && AutoUpdate.showsStep
                                                     Layout.fillWidth: true
                                                     Layout.preferredWidth: Math.ceil(implicitWidth)
                                                     Layout.maximumWidth: Math.ceil(implicitWidth)

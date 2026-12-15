@@ -52,18 +52,8 @@ ContentPage {
         onExited: (code) => root.keyRepairPresent = (code === 0)
     }
 
-    // sudo names a refused account only in the session's language; Mainstream's administrators are the wheel group.
-    property bool isAdmin: true
-    Process {
-        running: true
-        command: ["id", "-nG"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const groups = this.text.trim();
-                if (groups.length > 0)
-                    root.isAdmin = groups.split(/\s+/).indexOf("wheel") !== -1;
-            }
-        }
+    SudoAccess {
+        id: sudoAccess
     }
 
     // Boot entries are named for their kernel package; name the one the boot menu puts first.
@@ -170,10 +160,7 @@ ContentPage {
             root.isRunning = false;
             root.pendingPassword = "";
             if (exitCode === 1 && !root.restoreStarted) {
-                const notAllowed = !root.isAdmin
-                    || root.outputText.indexOf("is not in the sudoers file") !== -1
-                    || root.outputText.indexOf("is not allowed to run sudo") !== -1;
-                root.outputText += "\n" + (notAllowed
+                root.outputText += "\n" + (sudoAccess.notAllowed(root.outputText)
                     ? Translation.tr("This account can't restore snapshots. An administrator can run the restore, or make this account an administrator in Settings > Accounts.")
                     : Translation.tr("Authentication failed — wrong password. Try again."));
                 return;
@@ -299,7 +286,7 @@ ContentPage {
             Layout.fillWidth: true
             // Recover hidden instructions' space, then allow for the new controls.
             implicitHeight: Math.max(80, 200 + (Config.options.recovery.disableTips ? tipsSection.implicitHeight + root.sectionSpacing : 0)
-                - root.advancedControlsHeight - (leaveNotice.visible ? leaveNotice.implicitHeight + leaveNotice.parent.spacing : 0))
+                - root.advancedControlsHeight - spaceFor(leaveNotice))
             running: root.isRunning
             placeholderText: root.snapshotsAvailable
                 ? Translation.tr("Enter your password and press \"Restore Snapshot\" to begin.")

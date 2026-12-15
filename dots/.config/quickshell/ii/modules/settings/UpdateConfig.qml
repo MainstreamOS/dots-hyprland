@@ -103,18 +103,8 @@ ContentPage {
     // Mainstream ships no AUR helper, so the AUR switch is dimmed unless yay or paru is installed.
     property bool aurHelperPresent: false
 
-    // sudo names a refused account only in the session's language; Mainstream's administrators are the wheel group.
-    property bool isAdmin: true
-    Process {
-        running: true
-        command: ["id", "-nG"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const groups = this.text.trim();
-                if (groups.length > 0)
-                    root.isAdmin = groups.split(/\s+/).indexOf("wheel") !== -1;
-            }
-        }
+    SudoAccess {
+        id: sudoAccess
     }
 
     readonly property bool flagSkipSystem: Config.options.updates.advanced.skipSystem
@@ -134,10 +124,7 @@ ContentPage {
 
     // Notices above the terminal come out of its height, so they never push the
     // password box off-screen.
-    readonly property real extraNoticesHeight: noticeSpace(pendingNoticeBox) + noticeSpace(reloginNoticeBox) + noticeSpace(outputTrimmedText)
-    function noticeSpace(item) {
-        return item.visible ? item.implicitHeight + (item.parent ? item.parent.spacing : 4) : 0;
-    }
+    readonly property real extraNoticesHeight: outputBox.spaceFor(pendingNoticeBox) + outputBox.spaceFor(reloginNoticeBox) + outputBox.spaceFor(outputTrimmedText)
 
     // Cleared as soon as it is written to the launcher's stdin.
     property string pendingPassword: ""
@@ -301,9 +288,7 @@ ContentPage {
         }
         // sudo refuses a standard account even with the right password, so it
         // must not be told the password was wrong.
-        const sudoNotAllowed = root.outputText.indexOf("is not in the sudoers file") !== -1
-            || root.outputText.indexOf("is not allowed to run sudo") !== -1;
-        if (exitCode === 1 && !root.helperStarted && (sudoNotAllowed || !root.isAdmin)) {
+        if (exitCode === 1 && !root.helperStarted && sudoAccess.notAllowed(root.outputText)) {
             root.outputText += "\n\n" + Translation.tr("This account cannot install updates. An administrator can run the update, or make this account an administrator in Settings > Accounts.");
             return;
         }
@@ -1259,7 +1244,7 @@ ContentPage {
         // Shown under the switch until it is used again.
         property string problem: ""
         readonly property bool switching: autoUpdateSetup.running || autoUpdateQuickOff.running
-        readonly property bool hasChoice: AutoUpdate.indicator === "pending" || AutoUpdate.indicator === "waiting"
+        readonly property bool hasChoice: AutoUpdate.offersChoice
 
         // Indexed by the first day of each pair, 0 being Sunday.
         readonly property var dayPairs: [
@@ -1594,7 +1579,7 @@ ContentPage {
                         : Translation.tr("Next update: %1 at %2").arg(autoUpdateSection.whenText(AutoUpdate.nextSlot)).arg(AutoUpdate.timeText(AutoUpdate.nextSlot))
                 }
                 StyledText {
-                    visible: AutoUpdate.indicator === "running" && AutoUpdate.step !== ""
+                    visible: AutoUpdate.showsStep
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     font.pixelSize: Appearance.font.pixelSize.smaller

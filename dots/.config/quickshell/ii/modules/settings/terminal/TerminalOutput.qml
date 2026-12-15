@@ -37,6 +37,11 @@ Rectangle {
         root.text = text;
     }
 
+    // The room a notice above the box takes from it while it shows.
+    function spaceFor(item) {
+        return item.visible ? item.implicitHeight + (item.parent ? item.parent.spacing : 4) : 0;
+    }
+
     function clear() {
         flushTimer.stop();
         root.pendingLines = [];

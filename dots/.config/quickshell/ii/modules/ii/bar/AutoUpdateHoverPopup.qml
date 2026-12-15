@@ -19,7 +19,7 @@ StyledPopup {
         }
 
         StyledPopupValueRow {
-            visible: AutoUpdate.indicator === "running" && AutoUpdate.step !== ""
+            visible: AutoUpdate.showsStep
             icon: "subdirectory_arrow_right"
             label: AutoUpdate.step
             value: ""

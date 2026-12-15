@@ -182,6 +182,9 @@ Singleton {
 
     // The error color is a second cue on these two, never the only one.
     readonly property bool urgent: root.indicator === "failed" || root.indicator === "norestart"
+    // A waiting update offers update now, later or skip.
+    readonly property bool offersChoice: root.indicator === "pending" || root.indicator === "waiting"
+    readonly property bool showsStep: root.indicator === "running" && root.step !== ""
 
     // The helper's step titles name the command after a dash or in brackets; the first part says enough.
     function stepName(title) {
@@ -1414,45 +1417,20 @@ Singleton {
 
     // ---- watches: each only asks for a tick ----
 
-    FileView {
-        path: root.stateDirReady ? Directories.updateStateDir + "/update.pid" : ""
+    component TickWatch: FileView {
         watchChanges: true
         preload: false
         printErrors: false
         onFileChanged: root.tick()
     }
 
-    FileView {
-        path: root.stateDirReady ? Directories.updateStateDir + "/update.reboot" : ""
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: root.tick()
-    }
-
-    FileView {
-        path: root.stateDirReady ? Directories.updateStateDir + "/update.success" : ""
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: root.tick()
-    }
-
-    FileView {
-        path: root.stateDirReady ? Directories.autoUpdateResultPath : ""
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: root.tick()
-    }
-
-    FileView {
+    TickWatch { path: root.stateDirReady ? Directories.updateStateDir + "/update.pid" : "" }
+    TickWatch { path: root.stateDirReady ? Directories.updateStateDir + "/update.reboot" : "" }
+    TickWatch { path: root.stateDirReady ? Directories.updateStateDir + "/update.success" : "" }
+    TickWatch { path: root.stateDirReady ? Directories.autoUpdateResultPath : "" }
+    TickWatch {
         id: markerWatch
         path: root.uid !== "" ? `${Directories.autoUpdateMarkerDir}/${root.uid}` : ""
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: root.tick()
     }
 
     // The run's own files say nothing while it works, so its liveness and step are asked for.
