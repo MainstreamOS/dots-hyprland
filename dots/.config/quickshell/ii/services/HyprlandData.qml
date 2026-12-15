@@ -166,10 +166,7 @@ Singleton {
     }
 
     function updateAll() {
-        root._pendingClients = true;
-        root._pendingMonitors = true;
-        root._pendingLayers = true;
-        root._pendingWorkspaces = true;
+        root._markAll();
         root._flushPending();
     }
 
@@ -177,11 +174,15 @@ Singleton {
     // a layer's reserved space appears or goes. Shares the event debounce,
     // so a caller never adds a second query to a burst already coming.
     function refreshSoon() {
+        root._markAll();
+        updateAllDebounceTimer.restart();
+    }
+
+    function _markAll() {
         root._pendingClients = true;
         root._pendingMonitors = true;
         root._pendingLayers = true;
         root._pendingWorkspaces = true;
-        updateAllDebounceTimer.restart();
     }
 
     function biggestWindowForWorkspace(workspaceId) {
@@ -205,15 +206,30 @@ Singleton {
             "quickshell:dockReservation", "quickshell:sidebarLeft", "quickshell:osk"].includes(namespace);
     }
 
+    // Each event maps to only the Hyprland JSON queries it can affect: c clients,
+    // m monitors, w workspaces. "" never changes any; events not listed refresh all.
+    // Monitors ride along on window events because reserved space and DPMS
+    // state change with no event of their own.
+    readonly property var _eventQueries: ({
+        screencast: "", screencastv2: "", activelayout: "", bell: "", scrolloverview: "", submap: "",
+        windowtitle: "cm", windowtitlev2: "cm", activewindow: "cm", activewindowv2: "cm",
+        changefloatingmode: "cm", pin: "cm", urgent: "cm", togglegroup: "cm",
+        moveintogroup: "cm", moveoutofgroup: "cm", windowgroup: "cm", lockgroups: "cm",
+        ignoregrouplock: "cm",
+        openwindow: "cmw", closewindow: "cmw", movewindow: "cmw", movewindowv2: "cmw", fullscreen: "cmw",
+        moveworkspace: "cmw", moveworkspacev2: "cmw",
+        workspace: "mw", workspacev2: "mw", focusedmon: "mw", focusedmonv2: "mw",
+        activespecial: "mw", activespecialv2: "mw", createworkspace: "mw", createworkspacev2: "mw",
+        destroyworkspace: "mw", destroyworkspacev2: "mw", renameworkspace: "mw"
+    })
+
     Connections {
         target: Hyprland
 
         function onRawEvent(event) {
             const name = event.name;
-            // Ignore events that never mutate clients, monitors, layers, or workspaces.
-            if (name === "screencast" || name === "screencastv2"
-                || name === "activelayout" || name === "bell"
-                || name === "scrolloverview" || name === "submap")
+            const queries = Object.prototype.hasOwnProperty.call(root._eventQueries, name) ? root._eventQueries[name] : null;
+            if (queries === "")
                 return;
 
             // A layer that reserves space changes the monitors' reserved area
@@ -226,42 +242,16 @@ Singleton {
                 return;
             }
 
-            // Map each event to only the Hyprland JSON queries it can affect,
-            // coalesced into a single `hyprctl --batch` invocation after 50ms.
-            // Monitors ride along on window events because reserved space and
-            // DPMS state change with no event of their own.
-            if (name === "windowtitle" || name === "windowtitlev2"
-                || name === "activewindow" || name === "activewindowv2"
-                || name === "changefloatingmode" || name === "pin"
-                || name === "urgent" || name === "togglegroup"
-                || name === "moveintogroup" || name === "moveoutofgroup"
-                || name === "windowgroup" || name === "lockgroups"
-                || name === "ignoregrouplock") {
-                root._pendingClients = true;
-                root._pendingMonitors = true;
-            } else if (name === "openwindow" || name === "closewindow"
-                || name === "movewindow" || name === "movewindowv2"
-                || name === "fullscreen") {
-                root._pendingClients = true;
-                root._pendingWorkspaces = true;
-                root._pendingMonitors = true;
-            } else if (name === "workspace" || name === "workspacev2"
-                || name === "focusedmon" || name === "focusedmonv2"
-                || name === "activespecial" || name === "activespecialv2"
-                || name === "createworkspace" || name === "createworkspacev2"
-                || name === "destroyworkspace" || name === "destroyworkspacev2"
-                || name === "renameworkspace") {
-                root._pendingWorkspaces = true;
-                root._pendingMonitors = true;
-            } else if (name === "moveworkspace" || name === "moveworkspacev2") {
-                root._pendingClients = true;
-                root._pendingWorkspaces = true;
-                root._pendingMonitors = true;
+            // Coalesced into a single `hyprctl --batch` invocation after 50ms.
+            if (queries === null) {
+                root._markAll();
             } else {
-                root._pendingClients = true;
-                root._pendingMonitors = true;
-                root._pendingLayers = true;
-                root._pendingWorkspaces = true;
+                if (queries.includes("c"))
+                    root._pendingClients = true;
+                if (queries.includes("m"))
+                    root._pendingMonitors = true;
+                if (queries.includes("w"))
+                    root._pendingWorkspaces = true;
             }
             updateAllDebounceTimer.restart();
         }
@@ -346,12 +336,14 @@ Singleton {
                 root._fallbackQueries = failed;
             }
         }
-        onExited: {
-            if (root._fallbackQueries.length > 0)
-                root._runFallback();
-            else if (root._hasPending())
-                root._flushPending();
-        }
+        onExited: root._afterQuery()
+    }
+
+    function _afterQuery() {
+        if (root._fallbackQueries.length > 0)
+            root._runFallback();
+        else if (root._hasPending())
+            root._flushPending();
     }
 
     function _runFallback() {
@@ -369,11 +361,6 @@ Singleton {
             id: fallbackCollector
             onStreamFinished: root._applyQueryResult(fallbackProc.query, fallbackCollector.text.trim())
         }
-        onExited: {
-            if (root._fallbackQueries.length > 0)
-                root._runFallback();
-            else if (root._hasPending())
-                root._flushPending();
-        }
+        onExited: root._afterQuery()
     }
 }
