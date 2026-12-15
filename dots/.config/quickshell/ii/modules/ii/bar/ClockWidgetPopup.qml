@@ -10,7 +10,6 @@ StyledPopup {
     id: root
     property string formattedDate: Qt.locale().toString(DateTime.clock.date, "dddd, MMMM dd, yyyy")
     property bool pinned: false
-    property real dismissedAt: 0
     // Reading the list loads it with the bar, so the popup already has it the
     // first time it opens.
     readonly property int taskCount: Todo.list.length
@@ -26,10 +25,7 @@ StyledPopup {
         pinned = true;
     }
     onPressedInside: if (!pinned) pin()
-    onDismissed: {
-        pinned = false;
-        dismissedAt = Date.now();
-    }
+    onDismissed: pinned = false
 
     // The click on the clock that unpinned the popup arrives with, or just
     // after, the dismissal, and shouldn't pin it straight back.
@@ -38,7 +34,7 @@ StyledPopup {
         function onPressed(): void {
             if (root.pinned) {
                 root.pinned = false;
-            } else if (Date.now() - root.dismissedAt >= 300) {
+            } else if (!root.justDismissed()) {
                 root.pin();
             }
         }

@@ -64,7 +64,7 @@ MouseArea {
         case "waiting":
         case "restart":
             // The press that put the popup away lands just after the dismissal.
-            if (Date.now() - actionsPopup.dismissedAt >= 300)
+            if (!actionsPopup.justDismissed())
                 actionsPopup.open = !actionsPopup.open;
             break;
         }

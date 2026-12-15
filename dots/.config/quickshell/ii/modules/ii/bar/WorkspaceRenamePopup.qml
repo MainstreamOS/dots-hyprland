@@ -17,13 +17,7 @@ StyledPopup {
     readonly property string currentName: WorkspaceNames.nameFor(root.workspaceId)
     forceShow: open
     showOnHover: false
-    // When it went away by a click elsewhere, so the owner can tell that click
-    // from one meant to open it again.
-    property real dismissedAt: 0
-    onDismissed: {
-        root.open = false;
-        root.dismissedAt = Date.now();
-    }
+    onDismissed: root.open = false
 
     // The contents are built once with the bar and kept between openings, so
     // each opening starts the field over here rather than on creation.

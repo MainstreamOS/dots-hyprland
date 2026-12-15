@@ -14,11 +14,7 @@ StyledPopup {
     property bool open: false
     forceShow: open
     showOnHover: false
-    property real dismissedAt: 0
-    onDismissed: {
-        root.open = false;
-        root.dismissedAt = Date.now();
-    }
+    onDismissed: root.open = false
 
     function setProfile(p) {
         PowerProfiles.profile = p

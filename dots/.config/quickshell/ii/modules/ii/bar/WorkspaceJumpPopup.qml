@@ -13,13 +13,7 @@ StyledPopup {
     property var entries: []
     forceShow: open
     showOnHover: false
-    // When it went away by a click elsewhere, so the owner can tell that click
-    // from one meant to open it again.
-    property real dismissedAt: 0
-    onDismissed: {
-        root.open = false;
-        root.dismissedAt = Date.now();
-    }
+    onDismissed: root.open = false
 
     function go(id) {
         root.open = false;

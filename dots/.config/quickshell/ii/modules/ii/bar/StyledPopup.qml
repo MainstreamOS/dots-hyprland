@@ -25,6 +25,12 @@ LazyLoader {
     // has nothing to close it. Callers should clear their open flag from
     // here, so clicking away puts the popup down.
     signal dismissed()
+    // The click that dismissed it arrives with, or just after, the dismissal,
+    // and shouldn't open it straight back up.
+    property real dismissedAt: 0
+    function justDismissed(): bool {
+        return Date.now() - dismissedAt < 300;
+    }
 
     // Opt-in: a hover popup with controls in it stays up while the pointer is
     // on the popup, and through a short grace that covers the gap between the
@@ -94,6 +100,7 @@ LazyLoader {
             enabled: root.forceShow
             target: GlobalFocusGrab
             function onDismissed(): void {
+                root.dismissedAt = Date.now();
                 root.dismissed();
             }
         }

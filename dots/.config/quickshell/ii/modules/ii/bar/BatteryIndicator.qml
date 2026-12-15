@@ -26,7 +26,7 @@ MouseArea {
     onClicked: mouse => {
         // The right-click that put the popup away lands just after the
         // dismissal, and shouldn't open it straight back up.
-        if (mouse.button === Qt.RightButton && Date.now() - powerModePopup.dismissedAt >= 300)
+        if (mouse.button === Qt.RightButton && !powerModePopup.justDismissed())
             powerModePopup.open = !powerModePopup.open
     }
 

@@ -45,12 +45,6 @@ Item {
         popup.open = true;
     }
 
-    // A click on the title that is what put its own popup away arrives with,
-    // or just after, the dismissal, and should not open it straight back up.
-    function justDismissed(popup) {
-        return Date.now() - popup.dismissedAt < 300;
-    }
-
     // Whether this instance is the variant drawn on a pill. The stock widget
     // sits bare on the strip; the pilled one is a separate entry in the layout
     // catalog, so which look the bar wears is the user's pick rather than ours.
@@ -130,14 +124,14 @@ Item {
             if (event.button === Qt.LeftButton) {
                 if (renamePopup.open) renamePopup.open = false;
                 else if (jumpPopup.open) jumpPopup.open = false;
-                else if (!root.justDismissed(jumpPopup)) root.openOnly(jumpPopup);
+                else if (!jumpPopup.justDismissed()) root.openOnly(jumpPopup);
                 return;
             }
             if (renamePopup.open) {
                 renamePopup.open = false;
                 return;
             }
-            if (root.justDismissed(renamePopup)) return;
+            if (renamePopup.justDismissed()) return;
             if (!WorkspaceNames.canName(root.shownWorkspaceId)) return;
             renamePopup.workspaceId = root.shownWorkspaceId;
             root.openOnly(renamePopup);
