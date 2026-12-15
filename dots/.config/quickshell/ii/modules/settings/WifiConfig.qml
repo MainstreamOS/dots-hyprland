@@ -86,8 +86,7 @@ ContentPage {
             countrySettle.restart();
             return;
         }
-        const reason = HelperUtils.helperReason(countryApplyErr.text, "mainstream-wifi-country");
-        root.countryError = HelperUtils.failureMessage(code, reason.charAt(0).toUpperCase() + reason.slice(1));
+        root.countryError = HelperUtils.failureMessage(code, HelperUtils.helperSentence(countryApplyErr.text, "mainstream-wifi-country"));
         root.refreshCountry();
     }
 

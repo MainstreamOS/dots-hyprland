@@ -64,9 +64,7 @@ Singleton {
         onExited: code => {
             root.busyKind = "";
             if (code !== 0) {
-                // The helper's reasons start lowercase, written for the log.
-                const reason = HelperUtils.helperReason(applyErr.text, "gaming-tuning");
-                root.lastError = HelperUtils.failureMessage(code, reason.charAt(0).toUpperCase() + reason.slice(1));
+                root.lastError = HelperUtils.failureMessage(code, HelperUtils.helperSentence(applyErr.text, "gaming-tuning"));
             }
             root.finished();
         }

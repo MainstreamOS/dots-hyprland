@@ -21,6 +21,12 @@ Singleton {
         return lines.length > 0 ? lines[lines.length - 1].replace(new RegExp(`^${helperName}:\\s*`), "") : "";
     }
 
+    // For helpers whose reasons start lowercase, written for the log.
+    function helperSentence(stderrText, helperName) {
+        const reason = root.helperReason(stderrText, helperName);
+        return reason.charAt(0).toUpperCase() + reason.slice(1);
+    }
+
     function failureMessage(code, reason) {
         return root.pkexecRefusal(code) || reason || Translation.tr("The change could not be applied.");
     }
