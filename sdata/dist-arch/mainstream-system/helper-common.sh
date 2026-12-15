@@ -63,6 +63,16 @@ require_installed_system() {
     fi
 }
 
+# Returns 1 when the lock is held and 2 when its file cannot be opened.
+try_lock() {  # $1 = file descriptor, $2 = lock file
+    # In braces: a redirection on a bare exec stays for the rest of the run, and every
+    # reason printed after it would be lost.
+    { eval "exec $1>>\"\$2\""; } 2>/dev/null || return 2
+    flock -n "$1" || return 1
+    # Held by this shell alone: a child that outlives it must not keep the lock.
+    { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec "$1"; } 2>/dev/null || true
+}
+
 # The boot image and the menu entry of a kernel are made by these tools' package hooks.
 require_limine_tools() {
     local tool
@@ -72,14 +82,20 @@ require_limine_tools() {
     done
 }
 
+# The files the Limine boot tools take their settings from, in the order they read them.
+limine_confs() {
+    local f
+    for f in "$ROOT"/usr/share/limine-entry-tool.d/*.conf "$ROOT/etc/limine-entry-tool.conf" \
+        "$ROOT"/etc/limine-entry-tool.d/*.conf "$ROOT/etc/default/limine"; do
+        [[ -f $f ]] && printf '%s\n' "$f"
+    done
+    return 0
+}
+
 # A setting of the Limine boot tools as they see it, the last file read winning.
 limine_setting() {
     local key=$1 f line val=""
-    for f in "$ROOT"/usr/share/limine-entry-tool.d/*.conf \
-             "$ROOT/etc/limine-entry-tool.conf" \
-             "$ROOT"/etc/limine-entry-tool.d/*.conf \
-             "$ROOT/etc/default/limine"; do
-        [[ -f $f ]] || continue
+    while IFS= read -r f; do
         while IFS= read -r line || [[ -n $line ]]; do
             [[ $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
             [[ ${BASH_REMATCH[1]} == "$key" ]] || continue
@@ -87,7 +103,7 @@ limine_setting() {
             val=${val%\"}
             val=${val#\"}
         done <"$f"
-    done
+    done < <(limine_confs)
     printf '%s' "$val"
 }
 

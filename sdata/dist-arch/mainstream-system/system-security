@@ -987,10 +987,11 @@ main() {
     # ac-refresh and status-sync run from inside one, and sb-after-restore finishes a restore.
     if is_one_of "$verb" sb-enable sb-sign sb-restore ac-setup ac-start ac-remove; then
         refuse_symlinks "$UPDATE_LOCK"
-        { exec 7>>"$UPDATE_LOCK"; } 2>/dev/null || die 1 "could not open lock file $UPDATE_LOCK"
-        flock -n 7 || die 7 "a system update is still running; try again when it has finished"
-        # Held by this shell alone: a child that outlives it must not keep the lock.
-        { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec 7; } 2>/dev/null || true
+        try_lock 7 "$UPDATE_LOCK"
+        case $? in
+            1) die 7 "a system update is still running; try again when it has finished" ;;
+            2) die 1 "could not open lock file $UPDATE_LOCK" ;;
+        esac
     fi
     if [[ -e $PACMAN_LOCK ]] && is_one_of "$verb" sb-enable ac-setup; then
         # A snapshot keeps the package lock of the transaction it was taken in.

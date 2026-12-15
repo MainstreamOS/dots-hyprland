@@ -115,17 +115,6 @@ remove_from_files() {
     return 1
 }
 
-# The files limine-mkinitcpio takes its settings from, in the order it reads
-# them.
-limine_confs() {
-    local f
-    for f in "$ROOT"/usr/share/limine-entry-tool.d/*.conf "$ROOT/etc/limine-entry-tool.conf" \
-        "$ROOT"/etc/limine-entry-tool.d/*.conf "$ROOT/etc/default/limine"; do
-        [[ -f $f ]] && printf '%s\n' "$f"
-    done
-    return 0
-}
-
 # The file systems findmnt lists on a path, which is what limine-mkinitcpio
 # judges the partition by. A configured path is only a directory until the
 # partition is mounted on it, and an image written there would never reach

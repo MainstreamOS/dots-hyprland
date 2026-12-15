@@ -142,12 +142,7 @@ kernel_names() {
 
 # By the explicit list: a pattern would also take mainstream-system and the rest.
 is_mainstream_kernel() {
-    local name pair
-    name=$(kernel_name "$1")
-    for pair in "${RENAMED_KERNELS[@]}"; do
-        [[ $name == "${pair#*:}" ]] && return 0
-    done
-    return 1
+    is_one_of "$(kernel_name "$1")" "${MAINSTREAM_KERNELS[@]}"
 }
 
 # pacman -Q also answers for a package that only provides the name.
@@ -382,13 +377,20 @@ entry_in_own_block() {
     return 1
 }
 
+# This system's machine ID, or nothing when /etc/machine-id holds none.
+machine_id() {
+    local id
+    id=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || return 0
+    [[ $id =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$id"
+    return 0
+}
+
 # The titles of this system's top-level entries, by menu_has_entry's rule, except that
 # with no machine ID only the entry named after TARGET_OS_NAME is this system's. A title
 # counts only where its first top-level entry is this system's.
 own_menu_titles() {  # $1 = limine.conf
     local machine
-    machine=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || machine=""
-    [[ $machine =~ ^[0-9a-f]{32}$ ]] || machine=""
+    machine=$(machine_id)
     MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk '
         BEGIN { id = ENVIRON["MENU_ID"]; os = ENVIRON["MENU_OS"] }
         function done() {
@@ -689,8 +691,7 @@ migrate_preset() {  # $1 = old name, $2 = new name
 # TARGET_OS_NAME, as the installer writes it. Another system's entries never count.
 menu_has_entry() {  # $1 = limine.conf, $2 = entry name, $3 = with-fallback|""
     local machine
-    machine=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || machine=""
-    [[ $machine =~ ^[0-9a-f]{32}$ ]] || machine=""
+    machine=$(machine_id)
     # Through the environment: awk -v would read the backslashes in the name.
     MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk -v name="$2" -v fallback="$3" '
         BEGIN { id = ENVIRON["MENU_ID"]; os = ENVIRON["MENU_OS"] }
@@ -755,8 +756,7 @@ remove_old_boot_files() {  # $1 = old name, $2 = own-only: no /boot copy on an E
     find_esp || return 0
     conf="$ESP/limine.conf"
     [[ -f $conf && ! -L $conf ]] || return 0
-    machine=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || machine=""
-    [[ $machine =~ ^[0-9a-f]{32}$ ]] || machine=""
+    machine=$(machine_id)
     prefix=$(limine_setting CUSTOM_UKI_NAME)
     [[ $prefix =~ ^[a-z0-9]+$ ]] || prefix=$machine
     [[ -n $prefix ]] && files+=("$ESP/EFI/Linux/$(uki_file_name "$prefix" "$1")" \
@@ -1114,16 +1114,6 @@ cmd_migrate() {
     limine-mkinitcpio "${BOOT_ORDER_MOVED[@]}" </dev/null >>"$LOG" 2>&1 || \
         printf 'mainstream-kernels: the boot menu keeps its old order until the next kernel update\n'
     return 0
-}
-
-# Returns 1 when the lock is held and 2 when its file cannot be opened.
-try_lock() {  # $1 = file descriptor, $2 = lock file
-    # In braces: a redirection on a bare exec stays for the rest of the run, and every
-    # reason printed after it would be lost.
-    { eval "exec $1>>\"\$2\""; } 2>/dev/null || return 2
-    flock -n "$1" || return 1
-    # Held by this shell alone: a child that outlives it must not keep the lock.
-    { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec "$1"; } 2>/dev/null || true
 }
 
 take_lock() {  # $1 = file descriptor, $2 = lock file, $3 = what holds it
