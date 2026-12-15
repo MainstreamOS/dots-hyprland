@@ -1,0 +1,3 @@
+module qs.modules.settings.cards
+CardCaption 1.0 CardCaption.qml
+PreviewChoiceFrame 1.0 PreviewChoiceFrame.qml

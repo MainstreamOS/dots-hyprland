@@ -6,31 +6,12 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.cards
 import qs.modules.common.functions as CF
 
 ContentPage {
     id: root
     forceWidth: true
-
-    component CardCaption: RowLayout {
-        id: caption
-        property bool selected
-        property string title
-        property string subtitle
-        spacing: 6; Layout.fillWidth: true; Layout.alignment: Qt.AlignLeft
-        Rectangle {
-            width: 16; height: 16; radius: 8; border.width: 2
-            border.color: caption.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-            color: caption.selected ? Appearance.colors.colPrimary : "transparent"
-            Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: Appearance.colors.colOnPrimary; visible: caption.selected }
-        }
-        ColumnLayout {
-            spacing: 1
-            Layout.fillWidth: true
-            StyledText { Layout.fillWidth: true; wrapMode: Text.Wrap; text: caption.title; font.pixelSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
-            StyledText { Layout.fillWidth: true; wrapMode: Text.Wrap; text: caption.subtitle; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext }
-        }
-    }
 
     // A layout choice: a preview box above its caption, the whole card one
     // click target. What the card declares goes inside the preview's margin.
@@ -41,7 +22,7 @@ ContentPage {
         property string subtitle
         property real previewHeight: 130 * Appearance.font.roomGrowth
         property bool clipPreview: false
-        default property alias preview: previewArea.data
+        default property alias preview: previewFrame.preview
         readonly property bool sel: root.currentLayout === card.layout
 
         Layout.fillWidth: true
@@ -57,22 +38,42 @@ ContentPage {
             width: parent.width
             spacing: 6
 
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: card.previewHeight
-                radius: Appearance.rounding.normal
+            PreviewChoiceFrame {
+                id: previewFrame
+                selected: card.sel
+                previewHeight: card.previewHeight
                 clip: card.clipPreview
-                color: card.sel ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
-                border.width: card.sel ? 2 : 1
-                border.color: card.sel ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-
-                Item {
-                    id: previewArea
-                    anchors { fill: parent; margins: 10 }
-                }
             }
 
             CardCaption { selected: card.sel; title: card.title; subtitle: card.subtitle }
+        }
+    }
+
+    // A window in the title bars preview, its bar tinted while title bars are on.
+    component TitledMiniWindow: Rectangle {
+        id: miniWindow
+        property real titleWidth
+        radius: 3; color: Appearance.colors.colLayer3
+        border.width: 1; border.color: Appearance.colors.colOutlineVariant
+        Rectangle {
+            width: parent.width; height: 14; radius: 2
+            color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
+            border.width: TitleBars.enabled ? 1 : 0
+            border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
+            Row {
+                anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
+                spacing: 2
+                Rectangle { width: 3; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.5 }
+                Rectangle { width: miniWindow.titleWidth; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.35 }
+            }
+            Row {
+                visible: TitleBars.buttonsEnabled
+                anchors { verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 4 }
+                spacing: 3
+                Repeater { model: 3
+                    Rectangle { width: 5; height: 5; radius: 2.5; color: Appearance.colors.colSubtext; opacity: 0.4 }
+                }
+            }
         }
     }
 
@@ -764,100 +765,28 @@ if len(sys.argv) > 3:
                         width: parent.width
                         spacing: 6
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 130 * Appearance.font.roomGrowth
-                            radius: Appearance.rounding.normal
-                            color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
-                            border.width: TitleBars.enabled ? 2 : 1
-                            border.color: TitleBars.enabled ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+                        PreviewChoiceFrame {
+                            selected: TitleBars.enabled
 
-                            Item {
-                                anchors { fill: parent; margins: 10 }
-
-                                // Dwindle-style layout but with prominent title bars
-                                Rectangle {
-                                    x: 0; y: 0; width: parent.width * 0.54; height: parent.height
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle {
-                                        width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
-                                        border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
-                                        Row {
-                                            anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
-                                            spacing: 2
-                                            Rectangle { width: 3; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.5 }
-                                            Rectangle { width: 20; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                        }
-                                        Row {
-                                            visible: TitleBars.buttonsEnabled
-                                            anchors { verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 4 }
-                                            spacing: 3
-                                            Repeater { model: 3
-                                                Rectangle { width: 5; height: 5; radius: 2.5; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                            }
-                                        }
-                                    }
-                                    Column { x: 7; y: 20; spacing: 4
-                                        Repeater { model: [38, 28, 40, 24]
-                                            Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
-                                        }
+                            // Dwindle-style layout but with prominent title bars
+                            TitledMiniWindow {
+                                x: 0; y: 0; width: parent.width * 0.54; height: parent.height
+                                titleWidth: 20
+                                Column { x: 7; y: 20; spacing: 4
+                                    Repeater { model: [38, 28, 40, 24]
+                                        Rectangle { width: modelData; height: 5; radius: 2; color: Appearance.colors.colSubtext; opacity: 0.22 }
                                     }
                                 }
-                                Rectangle {
-                                    x: parent.width * 0.54 + 3; y: 0
-                                    width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle {
-                                        width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
-                                        border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
-                                        Row {
-                                            anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
-                                            spacing: 2
-                                            Rectangle { width: 3; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.5 }
-                                            Rectangle { width: 14; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                        }
-                                        Row {
-                                            visible: TitleBars.buttonsEnabled
-                                            anchors { verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 4 }
-                                            spacing: 3
-                                            Repeater { model: 3
-                                                Rectangle { width: 5; height: 5; radius: 2.5; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                            }
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    x: parent.width * 0.54 + 3; y: parent.height * 0.5 + 2
-                                    width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
-                                    radius: 3; color: Appearance.colors.colLayer3
-                                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                                    Rectangle {
-                                        width: parent.width; height: 14; radius: 2
-                                        color: TitleBars.enabled ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18) : Appearance.colors.colLayer2
-                                        border.width: TitleBars.enabled ? 1 : 0
-                                        border.color: CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.3)
-                                        Row {
-                                            anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 4 }
-                                            spacing: 2
-                                            Rectangle { width: 3; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.5 }
-                                            Rectangle { width: 14; height: 3; radius: 1.5; color: Appearance.colors.colSubtext; opacity: 0.35 }
-                                        }
-                                        Row {
-                                            visible: TitleBars.buttonsEnabled
-                                            anchors { verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 4 }
-                                            spacing: 3
-                                            Repeater { model: 3
-                                                Rectangle { width: 5; height: 5; radius: 2.5; color: Appearance.colors.colSubtext; opacity: 0.4 }
-                                            }
-                                        }
-                                    }
-                                }
+                            }
+                            TitledMiniWindow {
+                                x: parent.width * 0.54 + 3; y: 0
+                                width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
+                                titleWidth: 14
+                            }
+                            TitledMiniWindow {
+                                x: parent.width * 0.54 + 3; y: parent.height * 0.5 + 2
+                                width: parent.width * 0.46 - 3; height: parent.height * 0.5 - 2
+                                titleWidth: 14
                             }
                         }
 

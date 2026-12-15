@@ -5,31 +5,12 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.cards
 import qs.modules.common.functions as CF
 
 ContentPage {
     id: root
     forceWidth: true
-
-    component CardCaption: RowLayout {
-        id: caption
-        property bool selected
-        property string title
-        property string subtitle
-        spacing: 6; Layout.fillWidth: true; Layout.alignment: Qt.AlignHCenter
-        Rectangle {
-            width: 16; height: 16; radius: 8; border.width: 2
-            border.color: caption.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-            color: caption.selected ? Appearance.colors.colPrimary : "transparent"
-            Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: Appearance.colors.colOnPrimary; visible: caption.selected }
-        }
-        ColumnLayout {
-            spacing: 1
-            Layout.fillWidth: true
-            StyledText { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: caption.title; font.pixelSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
-            StyledText { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: caption.subtitle; font.pixelSize: Appearance.font.pixelSize.small; color: Appearance.colors.colSubtext }
-        }
-    }
 
     // One scroll direction to pick, drawn as windows with the device beside them.
     // The caption goes in as a child, so a search outlines it rather than the card.
@@ -52,16 +33,12 @@ ContentPage {
             id: cardColumn
             width: parent.width
             spacing: 6
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 130
-                radius: Appearance.rounding.normal
-                color: card.selected ? CF.ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.1) : Appearance.colors.colLayer2
-                border.width: card.selected ? 2 : 1
-                border.color: card.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+            PreviewChoiceFrame {
+                selected: card.selected
+                previewHeight: 130
                 Item {
                     id: drawing
-                    anchors { fill: parent; margins: 10 }
+                    anchors.fill: parent
                     Repeater {
                         model: [[20, 14, 18, 10], [16, 22, 10, 18], [18, 10, 20, 14]]
                         Rectangle {
@@ -477,13 +454,13 @@ ContentPage {
                 ScrollCard {
                     selected: !root.naturalScroll
                     onClicked: { root.naturalScroll = false; root.applyInput("natural_scroll", 0) }
-                    CardCaption { selected: !root.naturalScroll; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
+                    CardCaption { centered: true; selected: !root.naturalScroll; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
                 }
                 ScrollCard {
                     selected: root.naturalScroll
                     natural: true
                     onClicked: { root.naturalScroll = true; root.applyInput("natural_scroll", 1) }
-                    CardCaption { selected: root.naturalScroll; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
+                    CardCaption { centered: true; selected: root.naturalScroll; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
                 }
             }
         }
@@ -568,14 +545,14 @@ ContentPage {
                     selected: !root.naturalScrollTP
                     touchpad: true
                     onClicked: { root.naturalScrollTP = false; root.applyTouchpadOption("natural_scroll", false) }
-                    CardCaption { selected: !root.naturalScrollTP; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
+                    CardCaption { centered: true; selected: !root.naturalScrollTP; title: Translation.tr("Traditional"); subtitle: Translation.tr("Scrolling moves the view") }
                 }
                 ScrollCard {
                     selected: root.naturalScrollTP
                     natural: true
                     touchpad: true
                     onClicked: { root.naturalScrollTP = true; root.applyTouchpadOption("natural_scroll", true) }
-                    CardCaption { selected: root.naturalScrollTP; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
+                    CardCaption { centered: true; selected: root.naturalScrollTP; title: Translation.tr("Natural"); subtitle: Translation.tr("Scrolling moves the content") }
                 }
             }
         }
