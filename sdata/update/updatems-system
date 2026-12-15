@@ -565,11 +565,11 @@ if getent passwd sddm >/dev/null 2>&1; then
         if [[ -n "$UMS_PERSON" ]]; then
             _seed_cfg="$(getent passwd "$UMS_PERSON" | cut -d: -f6)/.config/illogical-impulse/config.json"
             _seed_state=/var/lib/pixie-sddm/state.conf
-            [[ -r "$_seed_cfg" ]] && while IFS='=' read -r _key _value; do
+            [[ "$UMS_PERSON" != root ]] && while IFS='=' read -r _key _value; do
                 [[ -n "$_value" ]] || continue
                 [[ -f "$_seed_state" && ! -L "$_seed_state" ]] && grep -q "^${_key}=" "$_seed_state" && continue
                 timeout 30 /usr/local/bin/sddm-bg-helper --login-format "$_key" "$_value" </dev/null 2>/dev/null || true
-            done < <(jq -r '"clockFormat=\(.time.format // "")", "dateFormat=\(.time.dateFormat // "")", "videoFrameRate=\(.background.videoFrameRate // "" | tostring)"' "$_seed_cfg" 2>/dev/null)
+            done < <(runuser -u "$UMS_PERSON" -- timeout 10 jq -r '"clockFormat=\(.time.format // "")", "dateFormat=\(.time.dateFormat // "")", "videoFrameRate=\(.background.videoFrameRate // "" | tostring)"' "$_seed_cfg" 2>/dev/null)
         fi
     fi
 fi
