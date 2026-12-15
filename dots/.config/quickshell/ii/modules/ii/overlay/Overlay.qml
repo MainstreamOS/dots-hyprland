@@ -31,11 +31,34 @@ Scope {
             color: "transparent"
 
             mask: Region {
+                id: windowMask
                 item: GlobalStates.overlayOpen ? overlayContent : null
-                regions: OverlayContext.clickableWidgets.map((widget) => regionComponent.createObject(this, {
-                    item: widget
-                }));
+                property var widgetRegions: []
+                regions: widgetRegions
             }
+
+            function rebuildClickableRegions() {
+                const previous = windowMask.widgetRegions;
+                const next = [];
+                for (const widget of OverlayContext.clickableWidgets) {
+                    next.push(root.regionComponent.createObject(windowMask, {
+                        item: widget
+                    }));
+                }
+                windowMask.widgetRegions = next;
+                for (const oldRegion of previous) {
+                    if (oldRegion) oldRegion.destroy();
+                }
+            }
+
+            Connections {
+                target: OverlayContext
+                function onClickableWidgetsChanged() {
+                    overlayWindow.rebuildClickableRegions();
+                }
+            }
+
+            Component.onCompleted: overlayWindow.rebuildClickableRegions()
 
             anchors {
                 top: true

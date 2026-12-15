@@ -202,9 +202,13 @@ Item {
 
     Canvas {
         id: artSampler
-        width: 1
-        height: 1
+        readonly property int sampleStep: 3
+        width: root.sampleColumns * sampleStep
+        height: root.sampleRows * sampleStep
         opacity: 0
+        enabled: false
+        renderTarget: Canvas.Image
+        renderStrategy: Canvas.Immediate
         readonly property string art: root.shown && root.blurredBackground ? root.displayedArt : ""
         // Only the cover in view stays loaded, or a long playlist would keep every one it showed.
         property string loadedArt: ""
@@ -229,28 +233,39 @@ Item {
                 sample();
         }
         function sample() {
-            if (!available || background.width <= 0 || background.height <= 0)
+            if (!available || art.length === 0 || !isImageLoaded(art) || background.width <= 0 || background.height <= 0)
                 return;
-            const image = getContext("2d").createImageData(art);
+            const ctx = getContext("2d");
+            const w = width;
+            const h = height;
+            ctx.clearRect(0, 0, w, h);
+            // The same crop PreserveAspectCrop makes, drawn scaled directly to 36x72
+            // so getImageData reads only ~10 KiB instead of copying the full-res cover.
+            const bgAspect = background.width / background.height;
+            const imgAspect = blurredArtLoader.item?.sourceAspect ?? 1;
+            let dx = 0, dy = 0, dw = w, dh = h;
+            if (imgAspect > bgAspect) {
+                dw = w * (imgAspect / bgAspect);
+                dx = (w - dw) / 2;
+            } else {
+                dh = h * (bgAspect / imgAspect);
+                dy = (h - dh) / 2;
+            }
+            ctx.drawImage(art, dx, dy, dw, dh);
+            const image = ctx.getImageData(0, 0, w, h);
             if (!image || image.width <= 0)
                 return;
             const pixels = image.data;
-            // The same crop PreserveAspectCrop makes.
-            const cover = Math.max(background.width / image.width, background.height / image.height);
-            const shownWidth = background.width / cover;
-            const shownHeight = background.height / cover;
-            const left = (image.width - shownWidth) / 2;
-            const top = (image.height - shownHeight) / 2;
-            const steps = 3;
+            const steps = sampleStep;
             const samples = [];
             for (let row = 0; row < root.sampleRows; row++) {
                 for (let column = 0; column < root.sampleColumns; column++) {
                     let r = 0, g = 0, b = 0;
                     for (let dy = 0; dy < steps; dy++) {
                         for (let dx = 0; dx < steps; dx++) {
-                            const x = Math.min(image.width - 1, Math.floor(left + (column + (dx + 0.5) / steps) / root.sampleColumns * shownWidth));
-                            const y = Math.min(image.height - 1, Math.floor(top + (row + (dy + 0.5) / steps) / root.sampleRows * shownHeight));
-                            const i = (y * image.width + x) * 4;
+                            const x = column * steps + dx;
+                            const y = row * steps + dy;
+                            const i = (y * w + x) * 4;
                             r += pixels[i];
                             g += pixels[i + 1];
                             b += pixels[i + 2];
@@ -398,6 +413,12 @@ Item {
             active: root.blurredBackground && root.shown && root.displayedArt !== ""
             sourceComponent: Item {
                 id: blurredArt
+                readonly property real sourceAspect: (blurSource.implicitWidth > 0 && blurSource.implicitHeight > 0)
+                    ? blurSource.implicitWidth / blurSource.implicitHeight : 1
+                onSourceAspectChanged: {
+                    if (artSampler.art.length > 0 && artSampler.isImageLoaded(artSampler.art))
+                        artSampler.sample();
+                }
                 opacity: 0.5
                 layer.enabled: true
                 layer.effect: OpacityMask {

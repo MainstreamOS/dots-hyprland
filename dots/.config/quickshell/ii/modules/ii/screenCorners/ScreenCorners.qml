@@ -137,7 +137,7 @@ Scope {
     }
 
     Variants {
-        model: Quickshell.screens
+        model: Config.options.appearance.fakeScreenRounding !== 0 ? Quickshell.screens : []
 
         Scope {
             id: monitorScope

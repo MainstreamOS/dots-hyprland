@@ -1524,6 +1524,7 @@ Item {
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: false
                                         cache: true
+                                        sourceSize.width: 400
                                         playing: true
                                         paused: !attachmentItem.shouldPlayGif || !attachmentItem.visible || !attachmentItem.Window.window?.visible
                                         opacity: attachmentItem.opening ? 0.6 : 1
@@ -2346,6 +2347,10 @@ Item {
             const h = isGif ? fullGif.implicitHeight : fullImg.implicitHeight;
             return (w > 0 && h > 0) ? (w / h) : (4 / 3);
         }
+        readonly property size decodeSize: Qt.size(
+            Math.max(1, Math.ceil(width * (root.Window.window?.devicePixelRatio ?? 1))),
+            Math.max(1, Math.ceil((height - 32) * (root.Window.window?.devicePixelRatio ?? 1)))
+        )
 
         anchors.fill: parent
         z: 10
@@ -2410,6 +2415,7 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     autoTransform: true
                     asynchronous: true
+                    sourceSize: imageOverlay.decodeSize
                     cache: true
                     onStatusChanged: {
                         if (status === Image.Error && !imageOverlay.fullFailed) {

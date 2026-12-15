@@ -11,6 +11,7 @@ layout(std140, binding = 0) uniform buf {
     float toneMapHdr;
     vec2 texelStep;
     vec2 footprint;
+    vec2 filterAxis;      // (1,0) horizontal pass, (0,1) vertical pass, (0,0) passthrough
 };
 
 // ST.2084 (PQ) constants
@@ -62,30 +63,27 @@ float catmullRom(float x) {
 }
 
 vec4 samplePreview() {
-    if (max(footprint.x, footprint.y) <= 0.0)
+    float axisStep = dot(texelStep, filterAxis);
+    float axisFootprint = dot(footprint, filterAxis);
+    if (axisFootprint <= 0.0 || axisStep <= 0.0)
         return texture(source, qt_TexCoord0);
 
-    vec2 scale = max(footprint, vec2(1.0));
-    vec2 stride = max(vec2(1.0), ceil(2.0 * scale / float(maxTaps)));
-    vec2 pos = qt_TexCoord0 / texelStep;
-    vec2 center = floor(pos) + 0.5;
-    vec2 weights[2 * maxTaps + 1];
-    for (int i = 0; i <= 2 * maxTaps; i++) {
-        vec2 distance = (center + float(i - maxTaps) * stride - pos) / scale;
-        weights[i] = vec2(catmullRom(distance.x), catmullRom(distance.y));
-    }
+    float scale = max(axisFootprint, 1.0);
+    float stride = max(1.0, ceil(2.0 * scale / float(maxTaps)));
+    float coord = dot(qt_TexCoord0, filterAxis);
+    float pos = coord / axisStep;
+    float center = floor(pos) + 0.5;
+    vec2 baseUv = qt_TexCoord0 * (vec2(1.0) - filterAxis);
 
     vec4 sum = vec4(0.0);
     float weightSum = 0.0;
-    for (int y = 0; y <= 2 * maxTaps; y++) {
-        if (weights[y].y == 0.0) continue;
-        for (int x = 0; x <= 2 * maxTaps; x++) {
-            if (weights[x].x == 0.0) continue;
-            float weight = weights[x].x * weights[y].y;
-            vec2 tap = center + vec2(float(x - maxTaps), float(y - maxTaps)) * stride;
-            sum += weight * texture(source, tap * texelStep);
-            weightSum += weight;
-        }
+    for (int i = -maxTaps; i <= maxTaps; i++) {
+        float tap = center + float(i) * stride;
+        float weight = catmullRom((tap - pos) / scale);
+        if (weight == 0.0) continue;
+        vec2 uv = baseUv + filterAxis * (tap * axisStep);
+        sum += weight * texture(source, uv);
+        weightSum += weight;
     }
     vec4 color = clamp(sum / max(weightSum, 1e-6), 0.0, 1.0);
     return vec4(min(color.rgb, vec3(color.a)), color.a);

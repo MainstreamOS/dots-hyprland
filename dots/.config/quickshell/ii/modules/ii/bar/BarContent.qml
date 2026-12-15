@@ -815,7 +815,7 @@ Item { // Bar content region
             anchors.leftMargin: -floatSurface.radius
             anchors.rightMargin: -floatSurface.radius
             opacity: root.notchSeamFix ? Appearance.colors.colBarBackground.a : 1
-            layer.enabled: root.notchSeamFix
+            layer.enabled: root.notchSeamFix && floatSurface.visible
 
             Rectangle {
                 // Well past the docked edge, so fractional scaling cannot smear the outline back onto it.
@@ -924,7 +924,7 @@ Item { // Bar content region
         anchors.fill: parent
         visible: !root.floatSplit
         opacity: root.notchSeamFix ? Appearance.colors.colBarBackground.a : 1
-        layer.enabled: root.notchSeamFix
+        layer.enabled: root.notchSeamFix && barSurface.visible
 
     Rectangle {
         id: barBackground
@@ -961,7 +961,7 @@ Item { // Bar content region
             anchors.fill: parent
             anchors.topMargin: barBackground.topLap
             anchors.bottomMargin: barBackground.bottomLap
-            active: root.notchFlares
+            active: root.notchFlares && !root.floatSplit
             sourceComponent: BarEndFlares {}
         }
     }

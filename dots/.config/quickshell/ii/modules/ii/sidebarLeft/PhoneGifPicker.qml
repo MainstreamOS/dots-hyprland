@@ -282,7 +282,7 @@ Rectangle {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             source: gifDelegate.modelData.thumb
-                            playing: grid.visible
+                            playing: grid.visible && (root.Window.window?.visible ?? false)
                             asynchronous: true
                             cache: true
                         }

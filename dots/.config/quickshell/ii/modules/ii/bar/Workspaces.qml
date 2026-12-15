@@ -271,6 +271,8 @@ ButtonMouseArea {
         WorkspaceLayout {
             id: numbersGrid
             z: 4
+            onWidthChanged: numbersMask.requestRefresh()
+            onHeightChanged: numbersMask.requestRefresh()
 
             Repeater {
                 model: wsModel.shownCount
@@ -279,10 +281,74 @@ ButtonMouseArea {
         }
         // Only the mask reads the numbers as a texture. Shown from one, they are
         // resampled off the pixel grid at fractional scales and break up.
+        // Kept non-live at rest so workspace-indicator slides and bar repaints
+        // do not re-rasterize the mask FBO every frame; briefly live only while
+        // NumberWorkspaceItem FadeLoaders animate.
         ShaderEffectSource {
             id: numbersMask
             sourceItem: numbersGrid
             visible: false
+            live: numbersMaskFadeTimer.running
+
+            function requestRefresh() {
+                Qt.callLater(() => {
+                    if (numbersMask && numbersGrid.width > 0 && numbersGrid.height > 0)
+                        numbersMask.scheduleUpdate();
+                });
+            }
+            function requestAnimatedRefresh() {
+                numbersMaskFadeTimer.restart();
+            }
+
+            Component.onCompleted: requestRefresh()
+        }
+        Timer {
+            id: numbersMaskFadeTimer
+            interval: Appearance.animation.elementMoveFast.duration + 60
+            repeat: false
+            onTriggered: numbersMask.requestRefresh()
+        }
+        Connections {
+            target: wsModel
+            function onGroupChanged() { numbersMask.requestRefresh(); }
+            function onShownCountChanged() { numbersMask.requestRefresh(); }
+            function onOccupiedChanged() { numbersMask.requestRefresh(); }
+            function onFakeWorkspaceChanged() { numbersMask.requestRefresh(); }
+            function onBiggestWindowChanged() { numbersMask.requestAnimatedRefresh(); }
+        }
+        Connections {
+            target: root
+            function onVerticalChanged() { numbersMask.requestRefresh(); }
+            function onUiScaleChanged() { numbersMask.requestRefresh(); }
+            function onWorkspaceButtonWidthChanged() { numbersMask.requestRefresh(); }
+            function onContentColorsChanged() { numbersMask.requestRefresh(); }
+            function onSuperPressAndHeldChanged() { numbersMask.requestAnimatedRefresh(); }
+            function onDragOverChanged() { numbersMask.requestAnimatedRefresh(); }
+            function onAlwaysShowNumbersChanged() { numbersMask.requestAnimatedRefresh(); }
+        }
+        Connections {
+            target: Config.options.bar.workspaces
+            function onUseNerdFontChanged() { numbersMask.requestRefresh(); }
+            function onNumberMapChanged() { numbersMask.requestRefresh(); }
+            function onShowAppIconsChanged() { numbersMask.requestAnimatedRefresh(); }
+        }
+        Connections {
+            target: Appearance.font.family
+            function onMainChanged() { numbersMask.requestRefresh(); }
+            function onNumbersChanged() { numbersMask.requestRefresh(); }
+            function onIconNerdChanged() { numbersMask.requestRefresh(); }
+        }
+        Connections {
+            target: Appearance.font.basePixelSize
+            function onSmallChanged() { numbersMask.requestRefresh(); }
+        }
+        Connections {
+            target: Appearance.m3colors
+            function onDarkmodeChanged() { numbersMask.requestRefresh(); }
+        }
+        Connections {
+            target: GlobalStates
+            function onScreenLockedChanged() { numbersMask.requestAnimatedRefresh(); }
         }
         Colorizer {
             z: 5

@@ -6,9 +6,9 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 
 MouseArea {
     id: root
@@ -309,65 +309,62 @@ MouseArea {
                         anchors.fill: indeterminateProgressBar
                     }
 
-                    GridView {
-                        id: grid
-                        visible: Wallpapers.folderModel.count > 0
-
-                        readonly property int columns: root.columns
-                        readonly property int rows: Math.max(1, Math.ceil(count / columns))
-                        property int currentIndex: 0
-
+                    ClippingRectangle {
                         anchors.fill: parent
-                        cellWidth: width / root.columns
-                        cellHeight: cellWidth / root.previewCellAspectRatio
-                        interactive: true
-                        clip: true
-                        keyNavigationWraps: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        bottomMargin: extraOptions.implicitHeight
-                        cacheBuffer: cellHeight * 2
-                        ScrollBar.vertical: StyledScrollBar {}
+                        radius: wallpaperGridBackground.radius
+                        color: "transparent"
 
-                        Component.onCompleted: {
-                            root.updateThumbnails();
-                        }
+                        GridView {
+                            id: grid
+                            visible: Wallpapers.folderModel.count > 0
 
-                        function moveSelection(delta) {
-                            currentIndex = Math.max(0, Math.min(grid.model.count - 1, currentIndex + delta));
-                            positionViewAtIndex(currentIndex, GridView.Contain);
-                        }
+                            readonly property int columns: root.columns
+                            readonly property int rows: Math.max(1, Math.ceil(count / columns))
+                            property int currentIndex: 0
 
-                        function activateCurrent() {
-                            const filePath = grid.model.get(currentIndex, "filePath");
-                            root.selectWallpaperPath(filePath);
-                        }
+                            anchors.fill: parent
+                            cellWidth: width / root.columns
+                            cellHeight: cellWidth / root.previewCellAspectRatio
+                            interactive: true
+                            clip: true
+                            keyNavigationWraps: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            bottomMargin: extraOptions.implicitHeight
+                            cacheBuffer: cellHeight * 2
+                            ScrollBar.vertical: StyledScrollBar {}
 
-                        model: Wallpapers.folderModel
-                        onModelChanged: currentIndex = 0
-                        delegate: WallpaperDirectoryItem {
-                            required property var modelData
-                            required property int index
-                            fileModelData: modelData
-                            width: grid.cellWidth
-                            height: grid.cellHeight
-                            colBackground: (index === grid?.currentIndex || containsMouse) ? Appearance.colors.colPrimary : (fileModelData.filePath === root.currentPath) ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
-                            colText: (index === grid.currentIndex || containsMouse) ? Appearance.colors.colOnPrimary : (fileModelData.filePath === root.currentPath) ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
-
-                            onEntered: {
-                                grid.currentIndex = index;
+                            Component.onCompleted: {
+                                root.updateThumbnails();
                             }
 
-                            onActivated: {
-                                root.selectWallpaperPath(fileModelData.filePath);
+                            function moveSelection(delta) {
+                                currentIndex = Math.max(0, Math.min(grid.model.count - 1, currentIndex + delta));
+                                positionViewAtIndex(currentIndex, GridView.Contain);
                             }
-                        }
 
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: gridDisplayRegion.width
-                                height: gridDisplayRegion.height
-                                radius: wallpaperGridBackground.radius
+                            function activateCurrent() {
+                                const filePath = grid.model.get(currentIndex, "filePath");
+                                root.selectWallpaperPath(filePath);
+                            }
+
+                            model: Wallpapers.folderModel
+                            onModelChanged: currentIndex = 0
+                            delegate: WallpaperDirectoryItem {
+                                required property var modelData
+                                required property int index
+                                fileModelData: modelData
+                                width: grid.cellWidth
+                                height: grid.cellHeight
+                                colBackground: (index === grid?.currentIndex || containsMouse) ? Appearance.colors.colPrimary : (fileModelData.filePath === root.currentPath) ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
+                                colText: (index === grid.currentIndex || containsMouse) ? Appearance.colors.colOnPrimary : (fileModelData.filePath === root.currentPath) ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
+
+                                onEntered: {
+                                    grid.currentIndex = index;
+                                }
+
+                                onActivated: {
+                                    root.selectWallpaperPath(fileModelData.filePath);
+                                }
                             }
                         }
                     }

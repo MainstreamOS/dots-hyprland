@@ -27,10 +27,11 @@ Item {
     readonly property Item popupAnchorItem: parent?.popupAnchor ?? root
 
     Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
+        running: (activePlayer?.playbackState == MprisPlaybackState.Playing) && (root.QsWindow.window?.visible ?? true)
         interval: Config.options.resources.updateInterval
         repeat: true
-        onTriggered: activePlayer.positionChanged()
+        triggeredOnStart: true
+        onTriggered: activePlayer?.positionChanged()
     }
 
     MouseArea {

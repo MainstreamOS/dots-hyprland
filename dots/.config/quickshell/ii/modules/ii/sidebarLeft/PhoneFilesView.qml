@@ -1186,6 +1186,7 @@ Item {
                                 visible: !entry.fileIsDir && !isOpening && entry.thumbSource.length > 0
                                 source: entry.thumbSource.length > 0 ? FileUtils.fileUrl(entry.thumbSource) : ""
                                 fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(Math.ceil(36 * Screen.devicePixelRatio), Math.ceil(36 * Screen.devicePixelRatio))
                                 asynchronous: true
                                 cache: true
                             }
@@ -1319,6 +1320,7 @@ Item {
                                     visible: !gridEntry.fileIsDir && !gridEntry.isOpening && gridEntry.thumbSource.length > 0
                                     source: gridEntry.thumbSource.length > 0 ? FileUtils.fileUrl(gridEntry.thumbSource) : ""
                                     fillMode: Image.PreserveAspectCrop
+                                    sourceSize: Qt.size(Math.max(1, Math.ceil(fileGrid.cellWidth * Screen.devicePixelRatio)), Math.max(1, Math.ceil(fileGrid.cellHeight * Screen.devicePixelRatio)))
                                     asynchronous: true
                                     cache: true
                                 }
@@ -1659,6 +1661,7 @@ Item {
                     visible: mediaPlayer.playbackState !== MediaPlayer.PlayingState && (root.fullscreenMedia?.thumb ?? "").length > 0
                     source: (root.fullscreenMedia?.thumb ?? "").length > 0 ? FileUtils.mediaUrl(root.fullscreenMedia.thumb) : ""
                     fillMode: Image.PreserveAspectFit
+                    sourceSize: Qt.size(Math.max(1, Math.ceil(videoOverlay.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(videoOverlay.height * Screen.devicePixelRatio)))
                     asynchronous: true
                     opacity: 0.6
                 }
@@ -1929,6 +1932,7 @@ Item {
                     visible: !imageOverlay.isGif && fullImg.status !== Image.Ready && (root.fullscreenMedia?.thumb ?? "").length > 0
                     source: (root.fullscreenMedia?.thumb ?? "").length > 0 ? FileUtils.mediaUrl(root.fullscreenMedia.thumb) : ""
                     fillMode: Image.PreserveAspectFit
+                    sourceSize: imageOverlay.decodeSize
                     asynchronous: true
                 }
 

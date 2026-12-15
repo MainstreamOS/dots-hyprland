@@ -162,13 +162,14 @@ ContentPage {
             Layout.fillWidth: true
 
             Item {
+                id: wallpaperPreviewBox
                 implicitWidth: 340
                 implicitHeight: 200
                 readonly property bool isVideo: Appearance._wallpaperIsVideo
                 
                 ThumbnailImage {
                     id: wallpaperPreviewImage
-                    visible: !parent.isVideo
+                    visible: !wallpaperPreviewBox.isVideo
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     // Reads the cached thumbnail rather than the wallpaper.
@@ -176,9 +177,9 @@ ContentPage {
                     // work it takes to get there — PNG has no scaled-decode
                     // path, so a 4K wallpaper was decoded at 4K and thrown away
                     // down to this size every time the page was rebuilt.
-                    sourcePath: parent.isVideo ? "" : Config.options.background.wallpaperPath
+                    sourcePath: wallpaperPreviewBox.isVideo ? "" : Config.options.background.wallpaperPath
                     sourceSize: Images.wallpaperPreviewSourceSize
-                    layer.enabled: true
+                    layer.enabled: visible
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: wallpaperPreviewImage.width
@@ -188,59 +189,68 @@ ContentPage {
                     }
                 }
                 
-                Rectangle {
-                    id: videoContainer
-                    visible: parent.isVideo
+                Loader {
+                    id: videoPreviewLoader
+                    active: wallpaperPreviewBox.isVideo
                     anchors.fill: parent
-                    color: "transparent"
-                    
-                    VideoOutput {
-                        id: videoOutput
-                        anchors.fill: parent
-                        fillMode: VideoOutput.PreserveAspectCrop
-                    }
-                    
-                    MediaPlayer {
-                        id: mediaPlayer
-                        source: videoContainer.visible ? Config.options.background.wallpaperPath : ""
-                        videoOutput: videoOutput
-                        audioOutput: AudioOutput {
-                            muted: true
-                        }
-                        loops: MediaPlayer.Infinite
-                        playbackRate: 1.0
+                    sourceComponent: Rectangle {
+                        id: videoContainer
+                        color: "transparent"
                         
-                        onPlaybackStateChanged: {
-                            if (playbackState === MediaPlayer.StoppedState && source !== "") {
-                                play();
-                            }
+                        VideoOutput {
+                            id: videoOutput
+                            anchors.fill: parent
+                            fillMode: VideoOutput.PreserveAspectCrop
                         }
                         
-                        onSourceChanged: {
-                            if (source !== "" && videoContainer.visible) {
-                                // Small delay to ensure video output is ready
-                                playTimer.restart();
+                        MediaPlayer {
+                            id: mediaPlayer
+                            source: videoContainer.visible ? Config.options.background.wallpaperPath : ""
+                            videoOutput: videoOutput
+                            audioOutput: AudioOutput {
+                                muted: true
+                            }
+                            loops: MediaPlayer.Infinite
+                            playbackRate: 1.0
+                            
+                            onPlaybackStateChanged: {
+                                if (playbackState === MediaPlayer.StoppedState && source !== "") {
+                                    play();
+                                }
+                            }
+                            
+                            onSourceChanged: {
+                                if (source !== "" && videoContainer.visible) {
+                                    // Small delay to ensure video output is ready
+                                    playTimer.restart();
+                                }
+                            }
+
+                            Component.onCompleted: {
+                                if (source !== "" && videoContainer.visible) {
+                                    playTimer.restart();
+                                }
                             }
                         }
-                    }
-                    
-                    Timer {
-                        id: playTimer
-                        interval: 100
-                        repeat: false
-                        onTriggered: {
-                            if (mediaPlayer.source !== "" && videoContainer.visible) {
-                                mediaPlayer.play();
+                        
+                        Timer {
+                            id: playTimer
+                            interval: 100
+                            repeat: false
+                            onTriggered: {
+                                if (mediaPlayer.source !== "" && videoContainer.visible) {
+                                    mediaPlayer.play();
+                                }
                             }
                         }
-                    }
-                    
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: videoContainer.width
-                            height: videoContainer.height
-                            radius: Appearance.rounding.normal
+                        
+                        layer.enabled: visible
+                        layer.effect: OpacityMask {
+                            maskSource: Rectangle {
+                                width: videoContainer.width
+                                height: videoContainer.height
+                                radius: Appearance.rounding.normal
+                            }
                         }
                     }
                 }

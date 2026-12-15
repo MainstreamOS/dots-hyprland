@@ -770,41 +770,67 @@ Variants {
                         easing.bezierCurve: Appearance.animationCurves.expressiveEffects
                     }
                 }
-                sourceComponent: GaussianBlur {
+                sourceComponent: Item {
                     id: lockBlur
                     // The still until the video is really running, so a file
                     // the decoder cannot open leaves the blur something to read.
                     readonly property Item liveSource: (lockVideo.item?.showing ?? false) ? lockVideo.item : wallpaper
                     readonly property bool capped: (lockVideo.item?.showing ?? false)
                         && Config.options.background.videoFrameRate > 0
-                    // A still only changes when it is replaced, so the blur costs
-                    // nothing between wallpapers. A video would have it redrawing
-                    // on every frame, which is the whole bill on a locked machine,
-                    // so a capped one is read through a copy taken on a timer.
-                    ShaderEffectSource {
-                        id: lockBlurThrottle
-                        anchors.fill: parent
-                        visible: false
-                        sourceItem: lockBlur.liveSource
-                        hideSource: false
-                        live: false
-                    }
-                    Timer {
-                        running: lockBlur.capped
-                        interval: Math.max(16, Math.round(1000 / Config.options.background.videoFrameRate))
-                        repeat: true
-                        triggeredOnStart: true
-                        onTriggered: lockBlurThrottle.scheduleUpdate()
-                    }
-                    source: lockBlur.capped ? lockBlurThrottle : lockBlur.liveSource
-                    radius: GlobalStates.screenLocked ? Config.options.lock.blur.radius : 0
-                    samples: Config.options.lock.blur.radius * 2 + 1
+                    readonly property real dpr: Math.max(1, bgRoot.monitor?.scale ?? 1)
+                    property real radius: GlobalStates.screenLocked ? Config.options.lock.blur.radius : 0
                     Behavior on radius {
                         NumberAnimation {
                             duration: Appearance.animation.elementMoveFast.duration
                             easing.type: Appearance.animation.elementMoveFast.type
                             easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
                         }
+                    }
+                    // A blur this wide keeps no detail a quarter-size copy loses, so the
+                    // Gaussian runs on one with its radius scaled to match: the same look
+                    // for a sixteenth of the pixels. A capped video is copied on a timer.
+                    ShaderEffectSource {
+                        id: lockBlurSource
+                        anchors.fill: parent
+                        visible: false
+                        sourceItem: lockBlur.liveSource
+                        hideSource: false
+                        live: !lockBlur.capped
+                        smooth: true
+                        textureSize: Qt.size(
+                            Math.max(1, Math.ceil(parent.width * lockBlur.dpr / 4)),
+                            Math.max(1, Math.ceil(parent.height * lockBlur.dpr / 4))
+                        )
+                    }
+                    Timer {
+                        running: lockBlur.capped
+                        interval: Math.max(16, Math.round(1000 / Config.options.background.videoFrameRate))
+                        repeat: true
+                        triggeredOnStart: true
+                        onTriggered: lockBlurSource.scheduleUpdate()
+                    }
+                    Item {
+                        width: parent.width / 4
+                        height: parent.height / 4
+                        scale: 4
+                        transformOrigin: Item.TopLeft
+                        visible: lockBlur.radius > 0
+                        GaussianBlur {
+                            anchors.fill: parent
+                            source: lockBlurSource
+                            radius: lockBlur.radius / 4
+                            samples: Math.ceil(Config.options.lock.blur.radius / 4) * 2 + 1
+                        }
+                    }
+                    // A light blur still shows detail the copy lacks, so the full-size
+                    // picture fades in over it as the blur winds down and is all that
+                    // shows once it reaches 0.
+                    ShaderEffectSource {
+                        anchors.fill: parent
+                        sourceItem: lockBlur.liveSource
+                        hideSource: false
+                        opacity: Math.max(0, 1 - lockBlur.radius / 32)
+                        visible: opacity > 0
                     }
 
                     Rectangle {

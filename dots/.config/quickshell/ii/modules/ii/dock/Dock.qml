@@ -584,6 +584,7 @@ Scope { // Scope
                             id: dockBackdrop
                             settings: Config.options.dock.backdrop
                             source: backdropSource.item
+                            visible: opacity > 0
                             opacity: dockRoot.usesOverviewBackdrop || ((!BackdropPresets.backdropOn(Config.options.dock.backdrop) || BackdropPresets.dockIsGlass)
                                 && (dockRoot.overLauncher || dockRoot.overWindowOverview)) ? 0 : 1
                             Behavior on opacity {
@@ -613,7 +614,7 @@ Scope { // Scope
                             anchors.leftMargin: dockRoot.dockVertical ? 0 : -dockRoot.flareBleed
                             anchors.rightMargin: dockRoot.dockVertical ? 0 : -dockRoot.flareBleed
                             opacity: dockRoot.notchSeamFix ? dockRoot.surfaceColor.a : 1
-                            layer.enabled: dockRoot.notchSeamFix
+                            layer.enabled: dockRoot.notchSeamFix && dockRoot.visible
                             layer.smooth: true
 
                             // The outward curves, drawn beside the surface the way
@@ -743,7 +744,7 @@ Scope { // Scope
                                 }
                                 preferredRendererType: Shape.CurveRenderer
                                 opacity: dockRoot.spanSeamFix ? dockRoot.surfaceColor.a : 1
-                                layer.enabled: dockRoot.spanSeamFix
+                                layer.enabled: dockRoot.spanSeamFix && dockRoot.visible
                                 layer.smooth: true
 
                                 ShapePath {

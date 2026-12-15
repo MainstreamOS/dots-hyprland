@@ -521,7 +521,7 @@ Item { // Bar content region
             anchors.topMargin: -floatSurface.radius
             anchors.bottomMargin: -floatSurface.radius
             opacity: root.notchSeamFix ? Appearance.colors.colBarBackground.a : 1
-            layer.enabled: root.notchSeamFix
+            layer.enabled: root.notchSeamFix && floatSurface.visible
 
             Rectangle {
                 anchors.fill: parent
@@ -636,7 +636,7 @@ Item { // Bar content region
         anchors.fill: parent
         visible: !root.floatSplit
         opacity: root.notchSeamFix ? Appearance.colors.colBarBackground.a : 1
-        layer.enabled: root.notchSeamFix
+        layer.enabled: root.notchSeamFix && barSurface.visible
 
     Rectangle {
         id: barBackground
@@ -672,7 +672,7 @@ Item { // Bar content region
 
         Loader {
             anchors.fill: parent
-            active: root.notchFlares
+            active: root.notchFlares && !root.floatSplit
             sourceComponent: BarEndFlares {}
         }
     }

@@ -307,6 +307,7 @@ Scope {
                 visible: overviewBackdrop.sampling
                 source: wallpaperSample
                 radius: 56
+                cached: true
             }
 
             Rectangle {
@@ -478,6 +479,7 @@ Scope {
         Item {
             id: contentFade
             anchors.fill: parent
+            visible: opacity > 0
             opacity: (GlobalStates.overviewOpen && panelWindow.monitorIsFocused) ? 1 : 0
             property bool appDragging: false
             onOpacityChanged: {

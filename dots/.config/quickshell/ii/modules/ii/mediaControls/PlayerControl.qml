@@ -11,6 +11,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 import Quickshell.Services.Mpris
 
 Item { // Player instance
@@ -150,46 +151,58 @@ Item { // Player instance
         color: ColorUtils.applyAlpha(blendedColors.colLayer0, 1)
         radius: root.radius
 
-        layer.enabled: true
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: background.width
-                height: background.height
-                radius: background.radius
-            }
-        }
-
-        StyledImage {
-            id: blurredArt
+        // Mask only the static blurred art so the 60 FPS WaveVisualizer Canvas
+        // does not force full-card offscreen FBO re-renders every frame.
+        Item {
+            id: blurredArtClip
             anchors.fill: parent
-            // Cached art is small and local: loaded as the card is built, and
-            // without a fade, it is there from the popup's first frame.
-            fadeIn: false
-            source: root.displayedArtFilePath
-            fillMode: Image.PreserveAspectCrop
-            cache: false
-            antialiasing: true
-            asynchronous: false
-
             layer.enabled: true
-            layer.effect: StyledBlurEffect {
-                source: blurredArt
+            layer.effect: OpacityMask {
+                maskSource: Rectangle {
+                    width: background.width
+                    height: background.height
+                    radius: background.radius
+                }
             }
 
-            Rectangle {
+            StyledImage {
+                id: blurredArt
                 anchors.fill: parent
-                color: ColorUtils.transparentize(blendedColors.colLayer0, 0.3)
-                radius: root.radius
+                // Cached art is small and local: loaded as the card is built, and
+                // without a fade, it is there from the popup's first frame.
+                fadeIn: false
+                source: root.displayedArtFilePath
+                fillMode: Image.PreserveAspectCrop
+                cache: false
+                antialiasing: true
+                asynchronous: false
+
+                layer.enabled: true
+                layer.effect: StyledBlurEffect {
+                    source: blurredArt
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: ColorUtils.transparentize(blendedColors.colLayer0, 0.3)
+                    radius: root.radius
+                }
             }
         }
 
-        WaveVisualizer {
-            id: visualizerCanvas
+        ClippingRectangle {
             anchors.fill: parent
-            live: root.player?.isPlaying ?? false
-            points: root.visualizerPoints
-            maxVisualizerValue: root.maxVisualizerValue
-            color: blendedColors.colPrimary
+            radius: background.radius
+            color: "transparent"
+
+            WaveVisualizer {
+                id: visualizerCanvas
+                anchors.fill: parent
+                live: root.player?.isPlaying ?? false
+                points: root.visualizerPoints
+                maxVisualizerValue: root.maxVisualizerValue
+                color: blendedColors.colPrimary
+            }
         }
         
         RippleButton {

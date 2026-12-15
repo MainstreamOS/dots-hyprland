@@ -28,10 +28,11 @@ MouseArea {
     implicitWidth: Appearance.sizes.verticalBarWidth
 
     Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
+        running: (activePlayer?.playbackState == MprisPlaybackState.Playing) && (root.QsWindow.window?.visible ?? true)
         interval: Config.options.resources.updateInterval
         repeat: true
-        onTriggered: activePlayer.positionChanged()
+        triggeredOnStart: true
+        onTriggered: activePlayer?.positionChanged()
     }
 
     acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.RightButton | Qt.LeftButton

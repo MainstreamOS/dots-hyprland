@@ -37,7 +37,7 @@ Scope {
     }
 
     Variants {
-        model: Quickshell.screens
+        model: Config.options.interactions.showWorkspaceNavigationArrows ? Quickshell.screens : []
 
         Scope {
             id: output
@@ -119,7 +119,7 @@ Scope {
             }
 
             Variants {
-                model: [0, 1, 2, 3]
+                model: ["scrolling", "monocle"].includes(output.workspace?.tiledLayout) ? [0, 1, 2, 3] : []
 
                 PanelWindow {
                     id: indicator
