@@ -131,10 +131,11 @@ for dir in "$MODULES_DIR"/*/; do
     IFS= read -r base <"${dir}pkgbase" || true
     [[ -n $base ]] || continue
     installed_bases+=("$base")
-    installed_names+=("$(kernel_name "$base")")
+    base_name=$(kernel_name "$base")
+    installed_names+=("$base_name")
     modules=("${dir}"updates/dkms/nvidia.ko* "${dir}"extramodules/nvidia.ko* "${dir}"kernel/drivers/video/nvidia.ko*)
     # On the anti-cheat kernel only what its module package carries loads.
-    [[ $(kernel_name "$base") == "$EAC_KERNEL" ]] && modules=("${dir}"extramodules/nvidia.ko*)
+    [[ $base_name == "$EAC_KERNEL" ]] && modules=("${dir}"extramodules/nvidia.ko*)
     for module in "${modules[@]}"; do
         if [[ -f $module ]]; then
             with_nvidia+=("$base")
@@ -173,9 +174,10 @@ in_list() {  # $1 = word, $2... = the words it may be
 # of attributes, then the entry's path in the menu, ended by a zero byte.
 if [[ $uefi == true && -f $LAST_ENTRY_VAR && -r $LAST_ENTRY_VAR ]]; then
     entry=$(tail -c +5 -- "$LAST_ENTRY_VAR" 2>/dev/null | tr -d '\0') || entry=""
+    entry_name=$(kernel_name "${entry##*/}")
     if [[ $entry == ?*/?* && $entry != */Snapshots/* ]] \
-            && in_list "$(kernel_name "${entry##*/}")" "${KERNELS[@]}" "${installed_names[@]}"; then
-        next_kernel=$(kernel_name "${entry##*/}")
+            && in_list "$entry_name" "${KERNELS[@]}" "${installed_names[@]}"; then
+        next_kernel=$entry_name
         can_choose_next=true
     fi
 fi
