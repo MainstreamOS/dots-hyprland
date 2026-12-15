@@ -13,9 +13,6 @@ ContentSection {
     icon: "developer_board"
     title: Translation.tr("Kernel")
 
-    // One confirmation is open at a time: "install:<kernel>" or "remove:<kernel>".
-    property string openPanel: ""
-
     // "about" rather than "description", which the settings search would read
     // as this section's own. SystemKernels.label() names each kernel.
     readonly property var cards: [
@@ -41,14 +38,6 @@ ContentSection {
         }
     ]
 
-    function togglePanel(name) {
-        root.openPanel = root.openPanel === name ? "" : name;
-    }
-
-    function closePanel() {
-        root.openPanel = "";
-    }
-
     Component.onCompleted: {
         SystemKernels.watch();
         // The results of a change are shown through SystemSecurity's messages.
@@ -59,12 +48,10 @@ ContentSection {
         SystemSecurity.unwatch();
     }
 
-    Connections {
-        target: SystemKernels
-        function onBusyChanged() {
-            if (SystemKernels.busy)
-                root.closePanel();
-        }
+    // One confirmation is open at a time: "install:<kernel>" or "remove:<kernel>".
+    PanelState {
+        id: panels
+        watchKernels: true
     }
 
     Caption {
@@ -99,36 +86,13 @@ ContentSection {
             readonly property bool standard: card.kernel === SystemKernels.standardKernel
             readonly property bool installed: card.info.installed
             readonly property bool startsNext: SystemKernels.nextKernel === card.kernel
-            readonly property bool confirmingInstall: root.openPanel === "install:" + card.kernel && !card.installed
-            readonly property bool confirmingRemove: root.openPanel === "remove:" + card.kernel && card.installed
+            readonly property bool confirmingInstall: panels.openPanel === "install:" + card.kernel && !card.installed
+            readonly property bool confirmingRemove: panels.openPanel === "remove:" + card.kernel && card.installed
             readonly property bool showInstall: !card.installed && !card.confirmingInstall
             readonly property bool showNext: card.installed && !card.startsNext
             readonly property bool showRemove: card.installed && !card.confirmingRemove
-            // An older helper refuses the standard kernel, the anti-cheat kernel, and
-            // Mainstream's kernels under the package names they carry today.
-            readonly property bool helperRefuses: {
-                if (!SystemKernels.helper)
-                    return false;
-                if (card.standard)
-                    return !SystemKernels.canChangeStandard;
-                if (card.kernel === SystemKernels.eacKernel)
-                    return !SystemKernels.canUseEac;
-                return !SystemKernels.canUseNewNames && card.info.package === card.kernel;
-            }
-            // Why this kernel cannot be installed here, or nothing.
-            readonly property string installBlocked: {
-                if (card.helperRefuses)
-                    return Translation.tr("Update Mainstream to install or remove this kernel.");
-                if (!card.info.cpuSupported)
-                    return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
-                if (!card.info.available)
-                    return Translation.tr("Not available in the repositories yet.");
-                if (card.info.driverUnsupported)
-                    return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
-                if (SystemKernels.roomShort)
-                    return Translation.tr("Not enough free space on the boot partition for another kernel.");
-                return "";
-            }
+            readonly property bool helperRefuses: SystemKernels.helperRefuses(card.kernel)
+            readonly property string installBlocked: SystemKernels.installBlocked(card.kernel)
             // Why this kernel cannot be removed here, or nothing.
             readonly property string removeBlocked: {
                 if (!SystemKernels.othersInstalled(card.kernel))
@@ -214,7 +178,7 @@ ContentSection {
                     busyCaption: Translation.tr("Installing…")
                     busy: card.busyWith("install")
                     enabled: SystemKernels.canChange && card.installBlocked.length === 0
-                    onClicked: root.togglePanel("install:" + card.kernel)
+                    onClicked: panels.toggle("install:" + card.kernel)
                 }
 
                 ActionButton {
@@ -235,7 +199,7 @@ ContentSection {
                     busyCaption: Translation.tr("Removing…")
                     busy: card.busyWith("remove")
                     enabled: SystemKernels.canChange && card.removeBlocked.length === 0
-                    onClicked: root.togglePanel("remove:" + card.kernel)
+                    onClicked: panels.toggle("remove:" + card.kernel)
                 }
             }
 
@@ -244,16 +208,16 @@ ContentSection {
                     visible: card.confirmingInstall
                     prompt: card.info.downloadBytes > 0
                         ? Translation.tr("Install the %1 kernel (~%2 MB download)? It will be added to the boot menu alongside your current kernels.")
-                            .arg(SystemKernels.label(card.kernel)).arg(Math.max(1, Math.round(card.info.downloadBytes / 1048576)))
+                            .arg(SystemKernels.label(card.kernel)).arg(SystemKernels.downloadMb(card.kernel))
                         : Translation.tr("Install the %1 kernel? It will be added to the boot menu alongside your current kernels.")
                             .arg(SystemKernels.label(card.kernel))
                     actionVariant: "primary"
                     actionIcon: "download"
                     actionText: Translation.tr("Install")
                     actionEnabled: SystemKernels.canChange && card.installBlocked.length === 0
-                    onCanceled: root.closePanel()
+                    onCanceled: panels.close()
                     onConfirmed: {
-                        root.closePanel();
+                        panels.close();
                         SystemKernels.install(card.kernel);
                     }
                 },
@@ -263,9 +227,9 @@ ContentSection {
                     actionIcon: "delete"
                     actionText: Translation.tr("Remove")
                     actionEnabled: SystemKernels.canChange && card.removeBlocked.length === 0
-                    onCanceled: root.closePanel()
+                    onCanceled: panels.close()
                     onConfirmed: {
-                        root.closePanel();
+                        panels.close();
                         SystemKernels.remove(card.kernel);
                     }
                 }

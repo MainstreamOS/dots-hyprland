@@ -13,9 +13,6 @@ ContentSection {
     icon: "verified_user"
     title: Translation.tr("Secure Boot")
 
-    // One confirmation is open at a time.
-    property string openPanel: ""
-
     // "loading" | "legacy" | "enabled" | "setup" | "reset" | "enrolled" | "restorable" | "disabled"
     readonly property string secureBootState: {
         if (!SystemSecurity.loaded)
@@ -38,23 +35,13 @@ ContentSection {
         return SystemSecurity.signingKeysKept ? "restorable" : "disabled";
     }
 
-    function togglePanel(name) {
-        root.openPanel = root.openPanel === name ? "" : name;
-    }
-
-    function closePanel() {
-        root.openPanel = "";
-    }
-
     Component.onCompleted: SystemSecurity.watch()
     Component.onDestruction: SystemSecurity.unwatch()
 
-    Connections {
-        target: SystemSecurity
-        function onBusyChanged() {
-            if (SystemSecurity.busy)
-                root.closePanel();
-        }
+    // One confirmation is open at a time.
+    PanelState {
+        id: panels
+        watchSecurity: true
     }
 
     Caption {
@@ -89,10 +76,10 @@ ContentSection {
 
     SecurityCard {
         id: secureBootCard
-        readonly property bool confirmingReboot: root.openPanel === "firmware-reboot"
+        readonly property bool confirmingReboot: panels.openPanel === "firmware-reboot"
             && (root.secureBootState === "disabled" || root.secureBootState === "enrolled"
                 || root.secureBootState === "reset")
-        readonly property bool confirmingEnable: root.openPanel === "sb-enable" && root.secureBootState === "setup"
+        readonly property bool confirmingEnable: panels.openPanel === "sb-enable" && root.secureBootState === "setup"
         // Keys on disk in Setup Mode, as after a reset: those go back in and none are made.
         readonly property bool reenrolling: SystemSecurity.sbctlKeysExist
         // After restoring a snapshot from before Secure Boot was set up,
@@ -223,7 +210,7 @@ ContentSection {
                 materialIcon: "restart_alt"
                 caption: Translation.tr("Restart to UEFI setup")
                 enabled: secureBootCard.canRestartToFirmware
-                onClicked: root.togglePanel("firmware-reboot")
+                onClicked: panels.toggle("firmware-reboot")
             }
 
             ActionButton {
@@ -283,7 +270,7 @@ ContentSection {
                     materialIcon: "restart_alt"
                     caption: Translation.tr("Restart to UEFI setup")
                     enabled: secureBootCard.canRestartToFirmware && SystemSecurity.unsupportedReason === ""
-                    onClicked: root.togglePanel("firmware-reboot")
+                    onClicked: panels.toggle("firmware-reboot")
                 }
             },
             ConfirmRow {
@@ -292,9 +279,9 @@ ContentSection {
                 actionIcon: "restart_alt"
                 actionText: Translation.tr("Restart now")
                 actionEnabled: secureBootCard.canRestartToFirmware
-                onCanceled: root.closePanel()
+                onCanceled: panels.close()
                 onConfirmed: {
-                    root.closePanel();
+                    panels.close();
                     Session.rebootToFirmware();
                 }
             },
@@ -321,7 +308,7 @@ ContentSection {
                     busyCaption: secureBootCard.reenrolling ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
                     busy: SystemSecurity.busyAction === "sb-enable"
                     enabled: SystemSecurity.canChangeBoot
-                    onClicked: root.togglePanel("sb-enable")
+                    onClicked: panels.toggle("sb-enable")
                 }
 
                 ConfirmRow {
@@ -340,9 +327,9 @@ ContentSection {
                     actionIcon: "verified_user"
                     actionText: secureBootCard.reenrolling ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
                     actionEnabled: SystemSecurity.canChangeBoot
-                    onCanceled: root.closePanel()
+                    onCanceled: panels.close()
                     onConfirmed: {
-                        root.closePanel();
+                        panels.close();
                         SystemSecurity.enableSecureBoot();
                     }
                 }

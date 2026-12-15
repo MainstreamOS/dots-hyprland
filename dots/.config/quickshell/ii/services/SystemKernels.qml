@@ -104,6 +104,38 @@ Singleton {
         }
     }
 
+    // An older helper refuses the standard kernel, the anti-cheat kernel, and
+    // Mainstream's kernels under the package names they carry today.
+    function helperRefuses(name) {
+        if (!root.helper)
+            return false;
+        if (name === root.standardKernel)
+            return !root.canChangeStandard;
+        if (name === root.eacKernel)
+            return !root.canUseEac;
+        return !root.canUseNewNames && root.info(name).package === name;
+    }
+
+    // Why this kernel cannot be installed here, or nothing.
+    function installBlocked(name) {
+        const kernel = root.info(name);
+        if (root.helperRefuses(name))
+            return Translation.tr("Update Mainstream to install or remove this kernel.");
+        if (!kernel.cpuSupported)
+            return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
+        if (!kernel.available)
+            return Translation.tr("Not available in the repositories yet.");
+        if (kernel.driverUnsupported)
+            return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
+        if (root.roomShort)
+            return Translation.tr("Not enough free space on the boot partition for another kernel.");
+        return "";
+    }
+
+    function downloadMb(name) {
+        return Math.max(1, Math.round(root.info(name).downloadBytes / 1048576));
+    }
+
     readonly property alias unsupportedText: core.unsupportedText
 
     // A kernel takes its boot image twice, since the snapshot tooling keeps a

@@ -46,7 +46,7 @@ ContentSection {
         SystemSecurity.acStartedThroughIt
     ]
     readonly property int doneCount: root.done.filter(d => d).length
-    readonly property bool setupDone: root.done.slice(0, 5).every(d => d)
+    readonly property bool setupDone: root.done.slice(0, root.done.length - 1).every(d => d)
     // The one step to do now, or -1.
     readonly property int currentStep: root.blocked.length > 0 ? -1 : root.done.indexOf(false)
 
@@ -54,6 +54,7 @@ ContentSection {
     readonly property bool iommuActive: SystemSecurity.iommu && !SystemSecurity.iommuPassthrough
     readonly property bool sessionPassed: root.iommuActive && SystemSecurity.measuredBoot && SystemSecurity.bpfLsm
         && SystemSecurity.lockedDown && SystemSecurity.kexecDisabled
+    readonly property bool allPassed: root.doneCount === root.done.length && root.sessionPassed
 
     readonly property bool showRemove: SystemSecurity.loaded && SystemSecurity.acStartReady
     readonly property int rowCount: 7 + (root.showRemove ? 1 : 0)
@@ -78,46 +79,19 @@ ContentSection {
     readonly property string installBlocked: {
         if (!SystemKernels.loaded)
             return "";
-        if (SystemKernels.helper && !SystemKernels.canUseEac)
-            return Translation.tr("Update Mainstream to install or remove this kernel.");
-        if (!root.kernelInfo.cpuSupported)
-            return Translation.tr("Your CPU doesn't support this kernel. It requires AVX2 (Intel 2013+ or AMD 2015+).");
-        if (!root.kernelInfo.available)
-            return Translation.tr("Not available in the repositories yet.");
-        if (root.kernelInfo.driverUnsupported)
-            return Translation.tr("The NVIDIA driver isn't supported on this kernel yet.");
-        if (SystemKernels.roomShort)
-            return Translation.tr("Not enough free space on the boot partition for another kernel.");
+        const reason = SystemKernels.installBlocked(root.eacKernel);
+        if (reason.length > 0)
+            return reason;
         if (SystemKernels.busy && SystemKernels.busyKernel !== root.eacKernel)
             return Translation.tr("Wait for the other kernel change to finish.");
         return "";
     }
 
     // One confirmation is open at a time.
-    property string openPanel: ""
-
-    function togglePanel(name) {
-        root.openPanel = root.openPanel === name ? "" : name;
-    }
-
-    function closePanel() {
-        root.openPanel = "";
-    }
-
-    Connections {
-        target: SystemSecurity
-        function onBusyChanged() {
-            if (SystemSecurity.busy)
-                root.closePanel();
-        }
-    }
-
-    Connections {
-        target: SystemKernels
-        function onBusyChanged() {
-            if (SystemKernels.busy)
-                root.closePanel();
-        }
+    PanelState {
+        id: panels
+        watchSecurity: true
+        watchKernels: true
     }
 
     Component.onCompleted: {
@@ -127,6 +101,38 @@ ContentSection {
     Component.onDestruction: {
         SystemSecurity.unwatch();
         SystemKernels.unwatch();
+    }
+
+    // The step's button that restarts into UEFI setup, and its confirmation.
+    component FirmwareRestart: ColumnLayout {
+        id: firmwareRestart
+        required property string panel
+
+        Layout.fillWidth: true
+        spacing: 0
+
+        ActionButton {
+            visible: panels.openPanel !== firmwareRestart.panel
+            variant: "primary"
+            materialIcon: "restart_alt"
+            caption: Translation.tr("Restart to UEFI setup")
+            enabled: root.canRestartToFirmware
+            onClicked: panels.toggle(firmwareRestart.panel)
+        }
+
+        ConfirmRow {
+            visible: panels.openPanel === firmwareRestart.panel
+            prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
+            actionVariant: "primary"
+            actionIcon: "restart_alt"
+            actionText: Translation.tr("Restart now")
+            actionEnabled: root.canRestartToFirmware
+            onCanceled: panels.close()
+            onConfirmed: {
+                panels.close();
+                Session.rebootToFirmware();
+            }
+        }
     }
 
     // One step of the setup, joined to the rows around it. Its body shows while it's the step to do now.
@@ -276,16 +282,16 @@ ContentSection {
                                     if (!root.done[0] && SystemKernels.loaded && !root.kernelInfo.cpuSupported)
                                         return Translation.tr("Unavailable");
                                     if (SystemSecurity.acStartedThroughIt)
-                                        return root.doneCount === 6 && root.sessionPassed ? Translation.tr("In use") : Translation.tr("Attention needed");
+                                        return root.allPassed ? Translation.tr("In use") : Translation.tr("Attention needed");
                                     if (root.setupDone)
                                         return root.driverUnsupported ? Translation.tr("Attention needed") : Translation.tr("Ready");
-                                    return Translation.tr("%1 of %2 done").arg(root.doneCount).arg(6);
+                                    return Translation.tr("%1 of %2 done").arg(root.doneCount).arg(root.done.length);
                                 }
                                 tone: {
                                     if (root.blocked.length > 0)
                                         return "neutral";
                                     if (SystemSecurity.acStartedThroughIt)
-                                        return root.doneCount === 6 && root.sessionPassed ? "success" : "neutral";
+                                        return root.allPassed ? "success" : "neutral";
                                     return root.setupDone && !root.driverUnsupported ? "accent" : "neutral";
                                 }
                             }
@@ -311,7 +317,7 @@ ContentSection {
                 NoticeBox {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    materialIcon: SystemSecurity.acStartedThroughIt && root.doneCount === 6 && root.sessionPassed ? "verified_user" : "info"
+                    materialIcon: SystemSecurity.acStartedThroughIt && root.allPassed ? "verified_user" : "info"
                     text: {
                         switch (root.blocked) {
                         case "legacy":
@@ -324,7 +330,7 @@ ContentSection {
                             return "";
                         }
                         if (SystemSecurity.acStartedThroughIt) {
-                            if (root.doneCount < 6)
+                            if (root.doneCount < root.done.length)
                                 return Translation.tr("Anti-Cheat mode is running, but some setup steps still need attention.");
                             return root.sessionPassed
                                 ? Translation.tr("Anti-Cheat mode is active and all local checks passed. Restarting your PC returns to normal mode automatically.")
@@ -359,7 +365,7 @@ ContentSection {
             }
 
             ActionButton {
-                visible: !root.kernelInfo.installed && root.openPanel !== "ac-install"
+                visible: !root.kernelInfo.installed && panels.openPanel !== "ac-install"
                 variant: "primary"
                 materialIcon: "download"
                 caption: Translation.tr("Install")
@@ -367,22 +373,22 @@ ContentSection {
                 busy: SystemKernels.busy && SystemKernels.busyKernel === root.eacKernel
                 enabled: SystemKernels.loaded && SystemKernels.canChange && !SystemSecurity.busy && !SystemSecurity.restarting
                     && root.installBlocked.length === 0
-                onClicked: root.togglePanel("ac-install")
+                onClicked: panels.toggle("ac-install")
             }
 
             ConfirmRow {
-                visible: root.openPanel === "ac-install"
+                visible: panels.openPanel === "ac-install"
                 prompt: root.kernelInfo.downloadBytes > 0
                     ? Translation.tr("Install the Anti-Cheat kernel (~%1 MB download)? Normal startup won't change.")
-                        .arg(Math.max(1, Math.round(root.kernelInfo.downloadBytes / 1048576)))
+                        .arg(SystemKernels.downloadMb(root.eacKernel))
                     : Translation.tr("Install the Anti-Cheat kernel? Normal startup won't change.")
                 actionVariant: "primary"
                 actionIcon: "download"
                 actionText: Translation.tr("Install")
                 actionEnabled: SystemKernels.canChange && root.installBlocked.length === 0
-                onCanceled: root.closePanel()
+                onCanceled: panels.close()
                 onConfirmed: {
-                    root.closePanel();
+                    panels.close();
                     SystemKernels.install(root.eacKernel);
                 }
             }
@@ -412,27 +418,8 @@ ContentSection {
                 text: Translation.tr("Windows or BitLocker was found on your PC. Pause BitLocker in Windows or keep the 48-digit recovery key ready before clearing Secure Boot keys.")
             }
 
-            ActionButton {
-                visible: root.openPanel !== "ac-clear"
-                variant: "primary"
-                materialIcon: "restart_alt"
-                caption: Translation.tr("Restart to UEFI setup")
-                enabled: root.canRestartToFirmware
-                onClicked: root.togglePanel("ac-clear")
-            }
-
-            ConfirmRow {
-                visible: root.openPanel === "ac-clear"
-                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
-                actionVariant: "primary"
-                actionIcon: "restart_alt"
-                actionText: Translation.tr("Restart now")
-                actionEnabled: root.canRestartToFirmware
-                onCanceled: root.closePanel()
-                onConfirmed: {
-                    root.closePanel();
-                    Session.rebootToFirmware();
-                }
+            FirmwareRestart {
+                panel: "ac-clear"
             }
         }
 
@@ -477,18 +464,18 @@ ContentSection {
             }
 
             ActionButton {
-                visible: keysStep.enrolling && root.openPanel !== "ac-enroll"
+                visible: keysStep.enrolling && panels.openPanel !== "ac-enroll"
                 variant: "primary"
                 materialIcon: "key"
                 caption: SystemSecurity.sbctlKeysExist ? Translation.tr("Enroll keys") : Translation.tr("Create and enroll keys")
                 busyCaption: SystemSecurity.sbctlKeysExist ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
                 busy: SystemSecurity.busyAction === "sb-enable"
                 enabled: SystemSecurity.canChangeBoot
-                onClicked: root.togglePanel("ac-enroll")
+                onClicked: panels.toggle("ac-enroll")
             }
 
             ConfirmRow {
-                visible: keysStep.enrolling && root.openPanel === "ac-enroll"
+                visible: keysStep.enrolling && panels.openPanel === "ac-enroll"
                 prompt: {
                     if (SystemSecurity.sbctlKeysExist) {
                         return SystemSecurity.windowsDetected
@@ -503,9 +490,9 @@ ContentSection {
                 actionIcon: "key"
                 actionText: SystemSecurity.sbctlKeysExist ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
                 actionEnabled: SystemSecurity.canChangeBoot
-                onCanceled: root.closePanel()
+                onCanceled: panels.close()
                 onConfirmed: {
-                    root.closePanel();
+                    panels.close();
                     SystemSecurity.enableSecureBoot("antiCheat");
                 }
             }
@@ -579,27 +566,8 @@ ContentSection {
                 }
             }
 
-            ActionButton {
-                visible: root.openPanel !== "ac-uefi"
-                variant: "primary"
-                materialIcon: "restart_alt"
-                caption: Translation.tr("Restart to UEFI setup")
-                enabled: root.canRestartToFirmware
-                onClicked: root.togglePanel("ac-uefi")
-            }
-
-            ConfirmRow {
-                visible: root.openPanel === "ac-uefi"
-                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
-                actionVariant: "primary"
-                actionIcon: "restart_alt"
-                actionText: Translation.tr("Restart now")
-                actionEnabled: root.canRestartToFirmware
-                onCanceled: root.closePanel()
-                onConfirmed: {
-                    root.closePanel();
-                    Session.rebootToFirmware();
-                }
+            FirmwareRestart {
+                panel: "ac-uefi"
             }
         }
 
@@ -663,14 +631,14 @@ ContentSection {
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
-                visible: root.openPanel !== "ac-start" && root.openPanel !== "ac-fastboot"
+                visible: panels.openPanel !== "ac-start" && panels.openPanel !== "ac-fastboot"
 
                 ActionButton {
                     variant: "primary"
                     materialIcon: "restart_alt"
                     caption: Translation.tr("Restart into Anti-Cheat")
                     enabled: SystemSecurity.canChangeBoot && startStep.driverBlocked.length === 0
-                    onClicked: root.togglePanel("ac-start")
+                    onClicked: panels.toggle("ac-start")
                 }
 
                 ActionButton {
@@ -678,34 +646,34 @@ ContentSection {
                     materialIcon: "settings_power"
                     caption: Translation.tr("Restart to UEFI setup")
                     enabled: root.canRestartToFirmware
-                    onClicked: root.togglePanel("ac-fastboot")
+                    onClicked: panels.toggle("ac-fastboot")
                 }
             }
 
             ConfirmRow {
-                visible: root.openPanel === "ac-start"
+                visible: panels.openPanel === "ac-start"
                 prompt: Translation.tr("Restart into Anti-Cheat mode now? Save any open work first.")
                 actionVariant: "primary"
                 actionIcon: "restart_alt"
                 actionText: Translation.tr("Restart now")
                 actionEnabled: SystemSecurity.canChangeBoot
-                onCanceled: root.closePanel()
+                onCanceled: panels.close()
                 onConfirmed: {
-                    root.closePanel();
+                    panels.close();
                     SystemSecurity.startAntiCheat();
                 }
             }
 
             ConfirmRow {
-                visible: root.openPanel === "ac-fastboot"
+                visible: panels.openPanel === "ac-fastboot"
                 prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
                 actionVariant: "primary"
                 actionIcon: "restart_alt"
                 actionText: Translation.tr("Restart now")
                 actionEnabled: root.canRestartToFirmware
-                onCanceled: root.closePanel()
+                onCanceled: panels.close()
                 onConfirmed: {
-                    root.closePanel();
+                    panels.close();
                     Session.rebootToFirmware();
                 }
             }
@@ -757,24 +725,24 @@ ContentSection {
                     }
 
                     ActionButton {
-                        visible: root.openPanel !== "ac-remove"
+                        visible: panels.openPanel !== "ac-remove"
                         materialIcon: "delete"
                         caption: Translation.tr("Remove")
                         busyCaption: Translation.tr("Removing…")
                         busy: SystemSecurity.busyAction === "ac-remove"
                         enabled: SystemSecurity.canChangeBoot && !SystemSecurity.acStartedThroughIt
-                        onClicked: root.togglePanel("ac-remove")
+                        onClicked: panels.toggle("ac-remove")
                     }
 
                     ConfirmRow {
-                        visible: root.openPanel === "ac-remove"
+                        visible: panels.openPanel === "ac-remove"
                         prompt: Translation.tr("Remove Anti-Cheat mode? The Anti-Cheat kernel will stay installed, and your normal boot setup won't change.")
                         actionIcon: "delete"
                         actionText: Translation.tr("Remove")
                         actionEnabled: SystemSecurity.canChangeBoot
-                        onCanceled: root.closePanel()
+                        onCanceled: panels.close()
                         onConfirmed: {
-                            root.closePanel();
+                            panels.close();
                             SystemSecurity.removeAntiCheat();
                         }
                     }
@@ -841,9 +809,10 @@ ContentSection {
                     : Translation.tr("Anti-Cheat mode uses a Mainstream-signed kernel. Protected games will accept it once Epic approves Mainstream's signing key.")
             }
         ]
-        // The seven a PC can pass by itself, all but the publisher's signature.
+        // The ones a PC can pass by itself, all but the publisher's signature.
+        readonly property int localCount: checksCard.checks.length - 1
         readonly property int localMet: checksCard.checks.filter(check => check.state === "met").length
-        property bool open: checksCard.inMode && checksCard.localMet < 7
+        property bool open: checksCard.inMode && checksCard.localMet < checksCard.localCount
 
         available: SystemSecurity.loaded
         icon: "fact_check"
@@ -851,9 +820,9 @@ ContentSection {
         pillText: {
             if (!SystemSecurity.loaded)
                 return SystemSecurity.pendingPill;
-            return checksCard.inMode ? Translation.tr("%1 of %2 passing").arg(checksCard.localMet).arg(7) : Translation.tr("Normal mode");
+            return checksCard.inMode ? Translation.tr("%1 of %2 passing").arg(checksCard.localMet).arg(checksCard.localCount) : Translation.tr("Normal mode");
         }
-        pillTone: checksCard.inMode && checksCard.localMet === 7 ? "success" : "neutral"
+        pillTone: checksCard.inMode && checksCard.localMet === checksCard.localCount ? "success" : "neutral"
         description: Translation.tr("Technical checks Easy Anti-Cheat runs at game launch. Five of them only activate in Anti-Cheat mode.")
         detailVisible: checksCard.open && SystemSecurity.loaded
 
