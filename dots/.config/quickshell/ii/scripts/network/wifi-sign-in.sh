@@ -49,6 +49,8 @@ hidden=$3 mode=$4 eap=$5 phase2=$6 identity=$7 anon=$8 domain=$9 ca=${10} ca_fil
 exec 3<&0 0</dev/null
 
 uuid=$(find_profile)
+saved_key_mgmt=""
+[ -n "$uuid" ] && saved_key_mgmt=$(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null)
 home=""
 created=0
 modified=0
@@ -72,7 +74,7 @@ if [ "$mode" = credentials ]; then
 fi
 # A home profile isn't changed: the sign-in is set up on a new one beside it.
 if [ -n "$uuid" ] && [ "$mode" = full ]; then
-    case $(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+    case $saved_key_mgmt in
         wpa-eap*) ;;
         *) home=$uuid uuid="" ;;
     esac
@@ -110,6 +112,23 @@ if [ -n "$uuid" ]; then
 fi
 settings+=("$secret-flags" "$flags" connection.auth-retries 1)
 
+# One "setting.property:value" line each for the fields in $2, in nmcli's order;
+# a value with line breaks, such as a proxy script, goes on over the lines after it.
+read_settings() {
+    local -n keys_out=$3 values_out=$4
+    local line key="" field names=""
+    for field in ${2//,/ }; do names+="|${field%%.*}"; done
+    while IFS= read -r line; do
+        if [[ $line =~ ^(${names#|})\.[a-z0-9-]+: ]]; then
+            key=${line%%:*}
+            keys_out+=("$key")
+            values_out[$key]=${line#*:}
+        elif [ -n "$key" ]; then
+            values_out[$key]+=$'\n'$line
+        fi
+    done < <(nmcli -e no -t -f "$2" connection show uuid "$1" 2>/dev/null)
+}
+
 # What this try changes on a saved sign-in, to put back if it fails. The
 # password isn't: NetworkManager saves the one just tried as soon as it has it.
 restore=()
@@ -117,13 +136,22 @@ retries=-1
 if [ -n "$uuid" ]; then
     retries=$(nmcli -g connection.auth-retries connection show uuid "$uuid" 2>/dev/null)
     retries=${retries:--1}
-    case $(nmcli -g 802-11-wireless-security.key-mgmt connection show uuid "$uuid" 2>/dev/null) in
+    case $saved_key_mgmt in
         wpa-eap*)
+            # nmcli reads settings by their full names only.
+            fields=""
+            for ((i = 0; i < ${#settings[@]}; i += 2)); do
+                [ "${settings[i]}" = connection.auth-retries ] || fields+=,${settings[i]/#wifi-sec./802-11-wireless-security.}
+            done
+            saved_keys=()
+            declare -A saved=()
+            read_settings "$uuid" "${fields#,}" saved_keys saved
             for ((i = 0; i < ${#settings[@]}; i += 2)); do
                 key=${settings[i]}
                 [ "$key" = connection.auth-retries ] && continue
-                # nmcli reads settings by their full names only.
-                value=$(nmcli -e no -g "${key/#wifi-sec./802-11-wireless-security.}" connection show uuid "$uuid" 2>/dev/null) || continue
+                full=${key/#wifi-sec./802-11-wireless-security.}
+                [[ -v saved[$full] ]] || continue
+                value=${saved[$full]}
                 case $key in
                     802-1x.private-key | 802-1x.client-cert | 802-1x.ca-cert)
                         # A file or a smart card can be named again; a key stored in the profile can't.
@@ -169,28 +197,12 @@ copy_fields=ipv4,ipv6,proxy,connection.metered,connection.autoconnect-priority,c
 copy_fields+=,802-11-wireless.cloned-mac-address,802-11-wireless.mac-address-randomization
 copy_fields+=,802-11-wireless.band,802-11-wireless.channel,802-11-wireless.bssid
 
-# One "setting.property:value" line each, in nmcli's order; a value with line
-# breaks, such as a proxy script, goes on over the lines after it.
-read_settings() {
-    local -n keys_out=$2 values_out=$3
-    local line key=""
-    while IFS= read -r line; do
-        if [[ $line =~ ^(ipv4|ipv6|proxy|connection|802-11-wireless)\.[a-z0-9-]+: ]]; then
-            key=${line%%:*}
-            keys_out+=("$key")
-            values_out[$key]=${line#*:}
-        elif [ -n "$key" ]; then
-            values_out[$key]+=$'\n'$line
-        fi
-    done < <(nmcli -e no -t -f "$copy_fields" connection show uuid "$1" 2>/dev/null)
-}
-
 copy_home_settings() {
     local -a home_keys=() new_keys=() changes=() methods=()
     local -A home_values=() new_values=()
     local key i
-    read_settings "$home" home_keys home_values
-    read_settings "$uuid" new_keys new_values
+    read_settings "$home" "$copy_fields" home_keys home_values
+    read_settings "$uuid" "$copy_fields" new_keys new_values
     for key in "${home_keys[@]}"; do
         [ "${new_values[$key]-}" = "${home_values[$key]}" ] && continue
         # A manual method is refused until its addresses are in.
