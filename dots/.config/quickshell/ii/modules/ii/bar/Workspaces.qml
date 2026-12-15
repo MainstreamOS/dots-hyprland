@@ -290,11 +290,14 @@ ButtonMouseArea {
             visible: false
             live: numbersMaskFadeTimer.running
 
+            // Qt.callLater merges repeated calls only for the same function, so a
+            // burst of change signals queues one refresh.
             function requestRefresh() {
-                Qt.callLater(() => {
-                    if (numbersMask && numbersGrid.width > 0 && numbersGrid.height > 0)
-                        numbersMask.scheduleUpdate();
-                });
+                Qt.callLater(numbersMask.refreshNow);
+            }
+            function refreshNow() {
+                if (numbersGrid.width > 0 && numbersGrid.height > 0)
+                    numbersMask.scheduleUpdate();
             }
             function requestAnimatedRefresh() {
                 numbersMaskFadeTimer.restart();
