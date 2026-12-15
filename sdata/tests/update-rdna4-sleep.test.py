@@ -6,10 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import function
+
 ROOT = Path(__file__).resolve().parents[2]
 system_source = (ROOT / 'sdata/update/updatems-system').read_text()
-step_start = system_source.index('_rdna4_sleep_guards() {')
-STEP = system_source[step_start:system_source.index('\n}\n', step_start) + 3]
+STEP = function(system_source, '_rdna4_sleep_guards')
 
 RDNA4 = '03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 48 [Radeon RX 9070 XT] [1002:7550] (rev c0)'
 INTEL = '00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake-S GT1 [UHD Graphics 770] [8086:a780] (rev 04)'

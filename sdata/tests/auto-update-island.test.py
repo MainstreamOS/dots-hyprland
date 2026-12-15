@@ -20,23 +20,17 @@ from pathlib import Path
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import textwrap
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-SHELL = ROOT / 'dots/.config/quickshell/ii'
+import qs_harness
+from qs_harness import QS, REAL, SHELL, executable
+
 ISLAND = SHELL / 'modules/ii/dynamicIsland/DynamicIsland.qml'
 KIT = Path(__file__).resolve().parent / 'auto-update-island'
 # The service test's stand-ins for the account and for a running update.
 STUBS = Path(__file__).resolve().parent / 'auto-update-service/stubs'
-QS = shutil.which('qs', path='/usr/bin:/usr/local/bin')
-
-# Plain tools the facts script and the cases' own commands use.
-REAL = ['bash', 'sh', 'cat', 'sed', 'awk', 'tail', 'head', 'stat', 'date', 'grep', 'rm', 'touch',
-        'mkdir', 'dirname', 'readlink', 'sleep', 'env', 'tr', 'mv', 'cp', 'ls', 'basename',
-        'find', 'whoami', 'printf', 'true', 'chmod']
 # Never for real from a test: each is the stand-in that records the attempt and fails.
 REFUSED = ['sudo', 'pkexec', 'run0', 'pacman', 'makepkg', 'systemd-inhibit', 'systemctl', 'notify-send',
            'quickshell', 'checkupdates', 'loginctl', 'flock', 'setsid', 'pkill', 'pgrep']
@@ -224,18 +218,9 @@ Item {{
 '''
 
 
-def executable(path, text):
-    path.write_text(text)
-    path.chmod(0o755)
-
-
 def build_tree(base):
     """A copy of the shell with the lifted parts, the stand-ins and the test driver in it."""
-    tree = base / 'quickshell/ii'
-    shutil.copytree(SHELL, tree, symlinks=True)
-    # These two open a panel, which needs a compositor. Nothing here uses them.
-    for name in ('Idle.qml', 'NotificationImageCache.qml'):
-        (tree / 'services' / name).write_text('pragma Singleton\nimport Quickshell\n\nSingleton {}\n')
+    tree = qs_harness.copy_shell(base)
     (tree / 'modules/ii/bar/StyledPopup.qml').write_text(POPUP)
     executable(tree / 'scripts/settings/open-settings.sh', OPEN_SETTINGS)
     for name in ('update-live.sh', 'update-blocked.sh'):
@@ -246,23 +231,9 @@ def build_tree(base):
 
 
 def build_bin(base):
-    """The only folder on PATH. Refuses to go on when anything would resolve elsewhere."""
-    bin_dir = base / 'bin'
-    bin_dir.mkdir()
-    for name in REAL:
-        os.symlink(f'/usr/bin/{name}', bin_dir / name)
-    for name in PLAYED:
-        shutil.copy(STUBS / name, bin_dir / name)
-    for name in REFUSED:
-        shutil.copy(STUBS / 'refuse', bin_dir / name)
-    for name in QUIET:
-        shutil.copy(STUBS / 'quiet', bin_dir / name)
-    for name in PLAYED + REFUSED + QUIET:
-        found = subprocess.run(['/usr/bin/bash', '-c', f'command -v {name}'], env={'PATH': str(bin_dir)},
-                               capture_output=True, text=True).stdout.strip()
-        if found != str(bin_dir / name) or (bin_dir / name).is_symlink():
-            raise RuntimeError(f'{name} would run {found!r}, not its stand-in; nothing was started')
-    return bin_dir
+    return qs_harness.build_bin(base, REAL, {**{name: STUBS / name for name in PLAYED},
+                                             **dict.fromkeys(REFUSED, STUBS / 'refuse'),
+                                             **dict.fromkeys(QUIET, STUBS / 'quiet')})
 
 
 class Bench:
@@ -297,47 +268,13 @@ class Bench:
     def run_case(self, case):
         """Problems found, as text; empty when the case passed."""
         place = self.place()
-        env = {
-            'PATH': str(self.bin),
-            'HOME': str(place / 'home'),
-            'XDG_CONFIG_HOME': str(place / 'config'),
-            'XDG_STATE_HOME': str(place / 'state'),
-            'XDG_CACHE_HOME': str(place / 'cache'),
-            'XDG_DATA_HOME': str(place / 'data'),
-            'XDG_RUNTIME_DIR': str(place / 'run'),
-            'XDG_DATA_DIRS': '/usr/share',
-            'QT_QPA_PLATFORM': 'offscreen',
-            'DBUS_SYSTEM_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'LANG': 'C.UTF-8',
-            'TZ': ZONE,
-            'MAINSTREAM_DOTFILES_DIR': str(place / 'sys/clone'),
-            'AU_CASE': case,
-            'AU_CTL': str(place / 'ctl'),
-            'AU_SYS': str(place / 'sys'),
-            'AU_SHOTS': os.environ.get('AU_ISLAND_SHOTS', ''),
-        }
-        try:
-            done = subprocess.run([QS, '-p', str(self.tree / 'islandtest.qml')], env=env, text=True,
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  timeout=150)
-            out = done.stdout
-        except subprocess.TimeoutExpired as late:
-            out = (late.stdout or b'').decode(errors='replace') + '\nTEST FAIL: Quickshell did not exit\n'
-        lines = [re.sub(r'\x1b\[[0-9;]*m', '', line) for line in out.splitlines()]
-        problems = [line.split('TEST ', 1)[1] for line in lines if 'TEST FAIL' in line]
-        problems += [line.strip() for line in lines
-                     if WATCHED.search(line) and TROUBLE.search(line) and 'TEST ' not in line
-                     and not EXPECTED.search(line)]
-        finished = [line for line in lines if f'TEST DONE {case} ' in line]
-        if not finished:
-            problems.append('the case did not finish:\n' + '\n'.join(lines[-25:]))
-        elif ' checks=0 ' in finished[0]:
-            problems.append('the case checked nothing')
-        for log in ('refused.log', 'misuse.log'):
-            if (place / 'ctl' / log).exists():
-                problems.append(f'{log}: ' + (place / 'ctl' / log).read_text().strip())
-        return problems
+        env = qs_harness.sealed_env(self.bin, place / 'home', place / 'run', xdg=place, TZ=ZONE,
+                                    MAINSTREAM_DOTFILES_DIR=str(place / 'sys/clone'), AU_CASE=case,
+                                    AU_CTL=str(place / 'ctl'), AU_SYS=str(place / 'sys'),
+                                    AU_SHOTS=os.environ.get('AU_ISLAND_SHOTS', ''))
+        out = qs_harness.run_qs(self.tree / 'islandtest.qml', env, 150)
+        _, problems, _ = qs_harness.read_run(out, f'TEST DONE {case} ', WATCHED, TROUBLE, EXPECTED)
+        return problems + qs_harness.logged(place / 'ctl', ('refused.log', 'misuse.log'))
 
 
 @unittest.skipUnless(QS, 'Quickshell (qs) is not installed')

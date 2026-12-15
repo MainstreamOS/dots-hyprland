@@ -6,13 +6,12 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import function, lift
+
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'sdata/update/mainstream-update-helper').read_text()
-start = source.index('EAC_HOLD_ARGS=()\n')
-end = source.index('\n}\n', source.index('eac_nvidia_holds() {')) + 3
-FUNCTIONS = source[start:end]
-notice_start = source.index('held_packages_notice() {')
-NOTICE = source[notice_start:source.index('\n}\n', notice_start) + 3]
+FUNCTIONS = lift(source, 'EAC_HOLD_ARGS=()\n', 'eac_nvidia_holds() {')
+NOTICE = function(source, 'held_packages_notice')
 
 OPEN = 'mainstream-performance-eac-nvidia-open'
 F580 = 'mainstream-performance-eac-nvidia-580xx'

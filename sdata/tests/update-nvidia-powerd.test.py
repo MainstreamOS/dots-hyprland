@@ -6,10 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import lift
+
 ROOT = Path(__file__).resolve().parents[2]
 system_source = (ROOT / 'sdata/update/updatems-system').read_text()
-step_start = system_source.index('NVIDIA_POWERD_STAMP="${NVIDIA_POWERD_STAMP:-')
-STEP = system_source[step_start:system_source.index('\n}\n', step_start) + 3]
+STEP = lift(system_source, 'NVIDIA_POWERD_STAMP="${NVIDIA_POWERD_STAMP:-')
 
 TURNED_OFF = "OK Turned off nvidia-powerd, since your PC doesn't support NVIDIA Dynamic Boost"
 FAILED = "WARN Couldn't turn off nvidia-powerd. The next update will try again."

@@ -10,10 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-
-def function(source, name):
-    start = source.index(f'{name}() {{')
-    return source[start:source.index('\n}\n', start) + 3]
+from bash_lift import function
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / 'sdata/update/mainstream-update-helper').read_text()

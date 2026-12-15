@@ -26,10 +26,10 @@ import tempfile
 import time
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-SHELL = ROOT / 'dots/.config/quickshell/ii'
+import qs_harness
+from qs_harness import QS, SHELL, executable
+
 KIT = Path(__file__).resolve().parent / 'auto-update-settings'
-QS = shutil.which('qs', path='/usr/bin:/usr/local/bin')
 
 SETUP_ON = '/usr/lib/mainstream/auto-update-setup on'
 SETUP_OFF = '/usr/lib/mainstream/auto-update-setup off'
@@ -101,48 +101,21 @@ GUARDED = ['pkexec', 'sudo', 'run0', 'systemctl', 'notify-send']
 # Warnings from these files fail a case even when its own checks pass.
 WATCHED = re.compile(r'UpdateConfig\.qml|settingstest\.qml|ConfigComboBox\.qml|ConfigSelectionArray\.qml|'
                      r'TimeField\.qml|AutoUpdate\.qml|SubtleNoticeBox\.qml')
-TROUBLE = re.compile(r'WARN|ERROR|ReferenceError|TypeError|is not a type|not defined|Cannot ')
 EXPECTED = re.compile(r'Read of .* failed: File does not exist')
-
-
-def executable(path, text):
-    path.write_text(text)
-    path.chmod(0o755)
 
 
 def build_tree(base):
     """A copy of the shell with the test driver in it."""
-    tree = base / 'quickshell/ii'
-    shutil.copytree(SHELL, tree, symlinks=True)
-    # These two open a panel, which needs a compositor. Nothing here uses them.
-    for name in ('Idle.qml', 'NotificationImageCache.qml'):
-        (tree / 'services' / name).write_text('pragma Singleton\nimport Quickshell\n\nSingleton {}\n')
+    tree = qs_harness.copy_shell(base)
     shutil.copy(KIT / 'driver.qml', tree / 'settingstest.qml')
     executable(tree / 'scripts/update/finished-sound.sh', '#!/usr/bin/bash\nexit 0\n')
     return tree
 
 
 def build_bin(base):
-    """The only folder on PATH. Refuses to go on when anything would resolve elsewhere."""
-    bin_dir = base / 'bin'
-    bin_dir.mkdir()
-    for name in REAL:
-        os.symlink(f'/usr/bin/{name}', bin_dir / name)
-    for name, text in STUBS.items():
-        executable(bin_dir / name, text)
-    for name in REFUSED:
-        executable(bin_dir / name, REFUSE)
-    for name in QUIET:
-        executable(bin_dir / name, '#!/usr/bin/bash\nexit 1\n')
-    for name in list(STUBS) + REFUSED + QUIET:
-        found = subprocess.run(['/usr/bin/bash', '-c', f'command -v {name}'], env={'PATH': str(bin_dir)},
-                               capture_output=True, text=True).stdout.strip()
-        if found != str(bin_dir / name) or (bin_dir / name).is_symlink():
-            raise RuntimeError(f'{name} would run {found!r}, not its stand-in; nothing was started')
-    for name in GUARDED:
-        if not (bin_dir / name).is_file() or (bin_dir / name).is_symlink():
-            raise RuntimeError(f'{name} has no stand-in; nothing was started')
-    return bin_dir
+    return qs_harness.build_bin(base, REAL, {**STUBS, **dict.fromkeys(REFUSED, REFUSE),
+                                             **dict.fromkeys(QUIET, '#!/usr/bin/bash\nexit 1\n')},
+                                guarded=GUARDED)
 
 
 @unittest.skipUnless(QS, 'Quickshell (qs) is not installed')
@@ -169,23 +142,9 @@ class AutomaticUpdatesSectionTests(unittest.TestCase):
         (self.place / 'run').chmod(0o700)
         # Installed by default: the entry script is there, and the marker folder with it.
         self.entry(True)
-        self.env = {
-            'PATH': str(self.bin),
-            'HOME': str(self.home),
-            'XDG_CONFIG_HOME': str(self.home / '.config'),
-            'XDG_STATE_HOME': str(self.home / '.local/state'),
-            'XDG_CACHE_HOME': str(self.home / '.cache'),
-            'XDG_DATA_HOME': str(self.home / '.local/share'),
-            'XDG_RUNTIME_DIR': str(self.place / 'run'),
-            'XDG_DATA_DIRS': '/usr/share',
-            'QT_QPA_PLATFORM': 'offscreen',
-            'DBUS_SYSTEM_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'LANG': 'C.UTF-8',
-            'PAGE_CTL': str(self.ctl),
-            'PAGE_SYS': str(self.sys),
-            'PAGE_SHOTS': os.environ.get('AU_SETTINGS_SHOTS', str(self.place / 'shots')),
-        }
+        self.env = qs_harness.sealed_env(self.bin, self.home, self.place / 'run', PAGE_CTL=str(self.ctl),
+                                         PAGE_SYS=str(self.sys),
+                                         PAGE_SHOTS=os.environ.get('AU_SETTINGS_SHOTS', str(self.place / 'shots')))
 
     def entry(self, present):
         entry = self.sys / 'entry'
@@ -214,27 +173,10 @@ class AutomaticUpdatesSectionTests(unittest.TestCase):
         return path.read_text() if path.exists() else ''
 
     def run_case(self, case):
-        # Into a file: a pipe would be held open by whatever the case leaves running.
-        with open(self.place / 'qs.out', 'w+') as said:
-            try:
-                subprocess.run([QS, '-p', str(self.tree / 'settingstest.qml')], env={**self.env, 'PAGE_CASE': case},
-                               stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, timeout=120)
-                late = ''
-            except subprocess.TimeoutExpired:
-                late = '\nTEST FAIL: Quickshell did not exit\n'
-            said.seek(0)
-            out = said.read() + late
-        lines = [re.sub(r'\x1b\[[0-9;]*m', '', line) for line in out.splitlines()]
-        problems = [line.split('TEST ', 1)[1] for line in lines if 'TEST FAIL' in line]
-        problems += [line.strip() for line in lines if WATCHED.search(line) and TROUBLE.search(line)
-                     and 'TEST ' not in line and not EXPECTED.search(line)]
-        finished = [line for line in lines if f'TEST DONE {case} ' in line]
-        if not finished:
-            problems.append('the case did not finish:\n' + '\n'.join(lines[-25:]))
-        elif ' checks=0 ' in finished[0]:
-            problems.append('the case checked nothing')
-        if (self.ctl / 'refused.log').exists():
-            problems.append('refused.log: ' + self.read('refused.log').strip())
+        out = qs_harness.run_qs(self.tree / 'settingstest.qml', {**self.env, 'PAGE_CASE': case}, 120,
+                                out_file=self.place / 'qs.out')
+        lines, problems, _ = qs_harness.read_run(out, f'TEST DONE {case} ', WATCHED, expected=EXPECTED)
+        problems += qs_harness.logged(self.ctl)
         self.assertEqual(problems, [], '\n'.join(problems))
         return [line.split('TEST NOTE ', 1)[1] for line in lines if 'TEST NOTE ' in line]
 

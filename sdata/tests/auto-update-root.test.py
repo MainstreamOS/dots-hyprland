@@ -16,6 +16,8 @@ import time
 import unittest
 import xml.etree.ElementTree as ET
 
+from bash_lift import function
+
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / 'sdata/dist-arch/mainstream-system'
 ENTRY = PKG / 'auto-update'
@@ -1386,8 +1388,7 @@ class UserManagerTests(unittest.TestCase):
 
     def setUp(self):
         source = USER_MANAGER.read_text()
-        start = source.index('_auto_update_forget() {')
-        self.function = source[start:source.index('\n}\n', start) + 3]
+        self.function = function(source, '_auto_update_forget')
         self.source = source
         self._tmp = tempfile.TemporaryDirectory()
         self.rules = Path(self._tmp.name) / 'sudoers.d'

@@ -5,10 +5,11 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import function
+
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'sdata/update/mainstream-update-helper').read_text()
-start = source.index('held_packages_notice() {')
-FUNCTION = source[start:source.index('\n}\n', start) + 3]
+FUNCTION = function(source, 'held_packages_notice')
 
 FAILED = 'error: failed to prepare transaction (could not satisfy dependencies)\n'
 HELD = ''.join(f'warning: {name}: ignoring package upgrade (1-1 => 2-1)\n'

@@ -21,16 +21,11 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-SHELL = ROOT / 'dots/.config/quickshell/ii'
+import qs_harness
+from qs_harness import QS, REAL, SHELL
+
 KIT = Path(__file__).resolve().parent / 'auto-update-service'
 FACTS = SHELL / 'scripts/update/auto-update-facts.sh'
-QS = shutil.which('qs', path='/usr/bin:/usr/local/bin')
-
-# Plain tools the service's scripts and the cases' own commands use.
-REAL = ['bash', 'sh', 'cat', 'sed', 'awk', 'tail', 'head', 'stat', 'date', 'grep', 'rm', 'touch',
-        'mkdir', 'dirname', 'readlink', 'sleep', 'env', 'tr', 'mv', 'cp', 'ls', 'basename',
-        'find', 'whoami', 'printf', 'true', 'chmod']
 # Never for real from a test: each is the stand-in that records the attempt and fails.
 REFUSED = ['sudo', 'pkexec', 'run0', 'pacman', 'makepkg', 'systemd-inhibit', 'systemctl',
            'quickshell', 'checkupdates', 'loginctl', 'flock', 'setsid', 'pkill', 'pgrep']
@@ -44,23 +39,14 @@ STAND_INS = ['update-live.sh', 'update-blocked.sh', 'auto-update-precheck.sh',
 # Warnings from these files fail a case even when its own checks pass.
 WATCHED = re.compile(r'AutoUpdate|autest|HyprlandConfig\.qml|GameModeToggle\.qml|Battery\.qml|'
                      r'Network\.qml|ReleaseUpdates\.qml|SessionWarnings\.qml|Directories\.qml')
-TROUBLE = re.compile(r'WARN|ERROR|ReferenceError|TypeError|is not a type|not defined|Cannot ')
 # A state file that is not there yet is how a first start looks.
 EXPECTED = re.compile(r'Read of .* failed: File does not exist')
 ZONE = 'America/Chicago'
 
 
-def stub_singleton(path):
-    # These two open a panel, which needs a compositor. Nothing here uses them.
-    path.write_text('pragma Singleton\nimport Quickshell\n\nSingleton {}\n')
-
-
 def build_tree(base):
     """A copy of the shell with the stand-in scripts and the test driver in it."""
-    tree = base / 'quickshell/ii'
-    shutil.copytree(SHELL, tree, symlinks=True)
-    for name in ('Idle.qml', 'NotificationImageCache.qml'):
-        stub_singleton(tree / 'services' / name)
+    tree = qs_harness.copy_shell(base)
     shutil.copy(KIT / 'driver.qml', tree / 'autest.qml')
     shutil.copy(KIT / 'cases.js', tree / 'autest-cases.js')
     shutil.copy(KIT / 'schedule-cases.js', tree / 'autest-schedule.js')
@@ -70,23 +56,9 @@ def build_tree(base):
 
 
 def build_bin(base):
-    """The only folder on PATH. Refuses to go on when anything would resolve elsewhere."""
-    bin_dir = base / 'bin'
-    bin_dir.mkdir()
-    for name in REAL:
-        os.symlink(f'/usr/bin/{name}', bin_dir / name)
-    for name in PLAYED:
-        shutil.copy(KIT / 'stubs' / name, bin_dir / name)
-    for name in REFUSED:
-        shutil.copy(KIT / 'stubs/refuse', bin_dir / name)
-    for name in QUIET:
-        shutil.copy(KIT / 'stubs/quiet', bin_dir / name)
-    for name in PLAYED + REFUSED + QUIET:
-        found = subprocess.run(['/usr/bin/bash', '-c', f'command -v {name}'], env={'PATH': str(bin_dir)},
-                               capture_output=True, text=True).stdout.strip()
-        if found != str(bin_dir / name) or (bin_dir / name).is_symlink():
-            raise RuntimeError(f'{name} would run {found!r}, not its stand-in; nothing was started')
-    return bin_dir
+    return qs_harness.build_bin(base, REAL, {**{name: KIT / 'stubs' / name for name in PLAYED},
+                                             **dict.fromkeys(REFUSED, KIT / 'stubs/refuse'),
+                                             **dict.fromkeys(QUIET, KIT / 'stubs/quiet')})
 
 
 class Bench:
@@ -125,57 +97,28 @@ class Bench:
         return place
 
     def env(self, place, zone=ZONE):
-        return {
-            'PATH': str(self.bin),
-            'HOME': str(place / 'home'),
-            'XDG_CONFIG_HOME': str(place / 'config'),
-            'XDG_STATE_HOME': str(place / 'state'),
-            'XDG_CACHE_HOME': str(place / 'cache'),
-            'XDG_DATA_HOME': str(place / 'data'),
-            'XDG_RUNTIME_DIR': str(place / 'run'),
-            'XDG_DATA_DIRS': '/usr/share',
-            'QT_QPA_PLATFORM': 'offscreen',
-            'DBUS_SYSTEM_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent',
-            'LANG': 'C.UTF-8',
-            'TZ': zone,
-            'MAINSTREAM_DOTFILES_DIR': str(place / 'sys/clone'),
-            'AU_CTL': str(place / 'ctl'),
-            'AU_SYS': str(place / 'sys'),
-        }
+        return qs_harness.sealed_env(self.bin, place / 'home', place / 'run', xdg=place, TZ=zone,
+                                     MAINSTREAM_DOTFILES_DIR=str(place / 'sys/clone'),
+                                     AU_CTL=str(place / 'ctl'), AU_SYS=str(place / 'sys'))
 
     def qs(self, place, case, phase=0, zone=ZONE):
         env = self.env(place, zone)
         env['AU_CASE'] = case
         env['AU_PHASE'] = str(phase)
-        try:
-            done = subprocess.run([QS, '-p', str(self.tree / 'autest.qml')], env=env, text=True,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
-            return done.stdout
-        except subprocess.TimeoutExpired as late:
-            return (late.stdout or b'').decode(errors='replace') + '\nTEST FAIL: Quickshell did not exit\n'
+        return qs_harness.run_qs(self.tree / 'autest.qml', env, 120, stdin=None)
 
     def run_case(self, case, phases=1, zone=ZONE):
         """Problems found, as text; empty when the case passed."""
         place = self.place()
         problems = []
         for phase in range(phases):
-            out = self.qs(place, case, phase, zone)
-            lines = [re.sub(r'\x1b\[[0-9;]*m', '', line) for line in out.splitlines()]
-            problems += [line.split('TEST ', 1)[1] for line in lines if 'TEST FAIL' in line]
-            problems += [line.strip() for line in lines
-                         if WATCHED.search(line) and TROUBLE.search(line) and 'TEST ' not in line
-                         and not EXPECTED.search(line)]
-            done = [line for line in lines if f'TEST DONE {case} phase={phase} ' in line]
-            if not done:
-                problems.append(f'phase {phase} did not finish:\n' + '\n'.join(lines[-25:]))
+            _, found, finished = qs_harness.read_run(self.qs(place, case, phase, zone),
+                                                     f'TEST DONE {case} phase={phase} ', WATCHED,
+                                                     expected=EXPECTED, label=f'phase {phase} ')
+            problems += found
+            if not finished:
                 break
-            if ' checks=0 ' in done[0]:
-                problems.append(f'phase {phase} checked nothing')
-        for log in ('refused.log', 'misuse.log'):
-            if (place / 'ctl' / log).exists():
-                problems.append(f'{log}: ' + (place / 'ctl' / log).read_text().strip())
-        return problems
+        return problems + qs_harness.logged(place / 'ctl', ('refused.log', 'misuse.log'))
 
     def listing(self):
         out = self.qs(self.place(), '')

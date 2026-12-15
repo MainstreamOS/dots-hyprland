@@ -6,17 +6,13 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import function
+
 ROOT = Path(__file__).resolve().parents[2]
 system_source = (ROOT / 'sdata/update/updatems-system').read_text()
 
-
-def function(name):
-    start = system_source.index(f'{name}() {{')
-    return system_source[start:system_source.index('\n}\n', start) + 3]
-
-
 drop_start = system_source.index('_eac_drop_headers() {')
-DROP = function('_drop_header_pkgs') + function('_eac_drop_headers')
+DROP = function(system_source, '_drop_header_pkgs') + function(system_source, '_eac_drop_headers')
 
 KERNEL = 'mainstream-performance-eac'
 
@@ -47,7 +43,7 @@ def drop_headers(installed, needed=(), locked=False, step='_eac_drop_headers'):
 }
 '''
         script = ('t() { printf "%s" "$1"; }; say() { echo "SAY $*"; }; ok() { echo "OK $*"; }; warn() { echo "WARN $*"; }\n'
-                  + stub + function('_drop_header_pkgs') + function(step)
+                  + stub + function(system_source, '_drop_header_pkgs') + function(system_source, step)
                   + f'\n{step}; echo "RC=$?"; {step} >/dev/null')
         out = subprocess.run(['bash', '-uc', script], capture_output=True, text=True,
                              env={'S': tmp, 'PACMAN_DB_LOCK': str(state / 'db.lck'), 'PATH': '/usr/bin:/bin'})

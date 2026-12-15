@@ -5,10 +5,11 @@ import subprocess
 import tempfile
 import unittest
 
+from bash_lift import function
+
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'sdata/update/mainstream-update-helper').read_text()
-start = source.index('hyprland_lua_preflight() {')
-FUNCTION = source[start:source.index('\n}\n', start) + 3]
+FUNCTION = function(source, 'hyprland_lua_preflight')
 
 class UpgradeTests(unittest.TestCase):
     def test_configs_before_package_upgrade(self):
