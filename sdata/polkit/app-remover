@@ -131,25 +131,51 @@ desktop_value() {  # $1 = file  $2 = key
     awk -v k="$2=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }' "$1"
 }
 
-# Sum of the installed sizes a bundle removal would reclaim (its whole
-# cascade when the dry run resolves, else just the meta itself).
 # Size of the installed revision's .snap file.
-snap_size() {  # $1 = snap name
-    local rev file
-    rev="$(snap list "$1" 2>/dev/null | awk 'NR==2 {print $3}')"
-    file="/var/lib/snapd/snaps/${1}_${rev}.snap"
-    [ -n "$rev" ] && [ -f "$file" ] || return 0
+snap_size() {  # $1 = snap name  $2 = its installed revision
+    local file="/var/lib/snapd/snaps/${1}_${2}.snap"
+    [ -n "$2" ] && [ -f "$file" ] || return 0
     stat -c %s "$file" | awk '{ s = $1; u = "B"; split("KiB MiB GiB TiB", a, " ")
         for (i = 0; s >= 1024 && i < 4; ) { s /= 1024; u = a[++i] }
         printf (i ? "%.1f %s\n" : "%d %s\n"), s, u }'
 }
 
+# Sum of the installed sizes a bundle removal would reclaim (its whole
+# cascade when the dry run resolves, else just the meta itself).
 bundle_size() {  # $1 = bundle pkgname
     local members
     members="$(pacman -Rs --print --print-format '%n' -- "$1" 2>/dev/null)" || members="$1"
     pacman -Qi $members 2>/dev/null | awk '
         /^Installed Size/ { v=$4; u=$5; if (u=="B") v/=1048576; else if (u=="KiB") v/=1024; else if (u=="GiB") v*=1024; s+=v }
         END { printf "%.2f MiB", s }'
+}
+
+# Sets the caller's name, icon and comment from desktop file $1, falling back
+# to $3 and $4, then applies the user's override for desktop id $2 (the one
+# the launcher shows).
+entry_fields() {  # $1 = file  $2 = desktop id  $3 = fallback name  $4 = fallback icon
+    local override="$user_apps/$2.desktop" oname oicon
+    name="$(desktop_value "$1" Name)"
+    icon="$(desktop_value "$1" Icon)"
+    comment="$(desktop_value "$1" Comment)"
+    if [ -f "$override" ]; then
+        oname="$(desktop_value "$override" Name)"
+        oicon="$(desktop_value "$override" Icon)"
+        [ -n "$oname" ] && name="$oname"
+        [ -n "$oicon" ] && icon="$oicon"
+    fi
+    [ -n "$name" ] || name="$3"
+    [ -n "$icon" ] || icon="$4"
+}
+
+# One list row from the caller's name, icon and comment; a Flatpak row also
+# carries its installation.
+emit_row() {  # $1 = pkg  $2 = desktop id  $3 = size  $4 = kind  [$5 = installation]
+    if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
+    jq -nc --arg pkg "$1" --arg did "$2" --arg name "$name" --arg icon "$icon" \
+        --arg comment "$comment" --arg size "$3" --arg kind "$4" --arg inst "${5:-}" \
+        '{pkg:$pkg,desktopId:$did,name:$name,icon:$icon,comment:$comment,size:$size,kind:$kind}
+         + if $kind == "flatpak" then {installation:$inst} else {} end'
 }
 
 cmd_list() {
@@ -194,31 +220,18 @@ _list_entries() {
     # so the list matches what the user sees in the launcher.
     local user_apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
-    local first=1 pkg dfile did name icon comment size override oname oicon
+    local first=1 pkg dfile did name icon comment size
     printf '['
     while IFS=$'\t' read -r pkg dfile; do
         [ -n "$pkg" ] && [ -n "$dfile" ] || continue
         did="$(basename "$dfile" .desktop)"
-        name="$(desktop_value "$dfile" Name)"
-        icon="$(desktop_value "$dfile" Icon)"
-        comment="$(desktop_value "$dfile" Comment)"
-        override="$user_apps/$did.desktop"
-        if [ -f "$override" ]; then
-            oname="$(desktop_value "$override" Name)"
-            oicon="$(desktop_value "$override" Icon)"
-            [ -n "$oname" ] && name="$oname"
-            [ -n "$oicon" ] && icon="$oicon"
-        fi
-        [ -n "$name" ] || name="$pkg"
+        entry_fields "$dfile" "$did" "$pkg" ""
         if is_bundle "$pkg"; then
             size="$(bundle_size "$pkg")"
         else
             size="$(pacman -Qi "$pkg" 2>/dev/null | awk -F': *' '/^Installed Size/{print $2; exit}')"
         fi
-        if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
-        jq -nc --arg pkg "$pkg" --arg did "$did" --arg name "$name" --arg icon "$icon" \
-            --arg comment "$comment" --arg size "$size" \
-            '{pkg:$pkg,desktopId:$did,name:$name,icon:$icon,comment:$comment,size:$size,kind:"native"}'
+        emit_row "$pkg" "$did" "$size" native
     done <<< "$entries"
 
     # Flatpak apps whose exported launcher entry is visible — the same set
@@ -235,28 +248,18 @@ _list_entries() {
             fdfile="$fdir/$app.desktop"
             [ -f "$fdfile" ] || continue
             grep -qiE '^NoDisplay=true' "$fdfile" && continue
-            name="$(desktop_value "$fdfile" Name)"
-            [ -n "$name" ] || name="$fname"
-            icon="$(desktop_value "$fdfile" Icon)"
-            [ -n "$icon" ] || icon="$app"
-            comment="$(desktop_value "$fdfile" Comment)"
-            override="$user_apps/$app.desktop"
-            if [ -f "$override" ]; then
-                oname="$(desktop_value "$override" Name)"
-                oicon="$(desktop_value "$override" Icon)"
-                [ -n "$oname" ] && name="$oname"
-                [ -n "$oicon" ] && icon="$oicon"
-            fi
-            if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
-            jq -nc --arg pkg "$app" --arg did "$app" --arg name "$name" --arg icon "$icon" \
-                --arg comment "$comment" --arg size "$fsize" --arg inst "$finst" \
-                '{pkg:$pkg,desktopId:$did,name:$name,icon:$icon,comment:$comment,size:$size,kind:"flatpak",installation:$inst}'
+            entry_fields "$fdfile" "$app" "$fname" "$app"
+            emit_row "$app" "$app" "$fsize" flatpak "$finst"
         done < <(flatpak list --app --columns=application,name,size,installation 2>/dev/null)
     fi
 
     # Snap apps whose launcher entry is visible, one row per snap.
-    local sdir=/var/lib/snapd/desktop/applications sfile sname sseen=" "
+    local sdir=/var/lib/snapd/desktop/applications sfile sname sseen=" " srev
+    local -A snap_revs=()
     if command -v snap >/dev/null 2>&1 && [ -d "$sdir" ]; then
+        while read -r sname srev; do
+            snap_revs[$sname]=$srev
+        done < <(snap list 2>/dev/null | awk 'NR > 1 && NF {print $1, $3}')
         for sfile in "$sdir"/*.desktop; do
             [ -f "$sfile" ] || continue
             grep -qiE '^NoDisplay=true' "$sfile" && continue
@@ -264,22 +267,8 @@ _list_entries() {
             sname="${did%%_*}"
             case "$sseen" in *" $sname "*) continue ;; esac
             sseen+="$sname "
-            name="$(desktop_value "$sfile" Name)"
-            [ -n "$name" ] || name="$sname"
-            icon="$(desktop_value "$sfile" Icon)"
-            [ -n "$icon" ] || icon="$sname"
-            comment="$(desktop_value "$sfile" Comment)"
-            override="$user_apps/$did.desktop"
-            if [ -f "$override" ]; then
-                oname="$(desktop_value "$override" Name)"
-                oicon="$(desktop_value "$override" Icon)"
-                [ -n "$oname" ] && name="$oname"
-                [ -n "$oicon" ] && icon="$oicon"
-            fi
-            if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
-            jq -nc --arg pkg "$sname" --arg did "$did" --arg name "$name" --arg icon "$icon" \
-                --arg comment "$comment" --arg size "$(snap_size "$sname")" \
-                '{pkg:$pkg,desktopId:$did,name:$name,icon:$icon,comment:$comment,size:$size,kind:"snap"}'
+            entry_fields "$sfile" "$did" "$sname" "$sname"
+            emit_row "$sname" "$did" "$(snap_size "$sname" "${sname:+${snap_revs[$sname]:-}}")" snap
         done
     fi
     printf ']\n'
