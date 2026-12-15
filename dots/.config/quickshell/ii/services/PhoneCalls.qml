@@ -39,29 +39,26 @@ Singleton {
     property int _probeSettleRemaining: 0
     readonly property bool _probeNeeded: Config.ready && root.alertsWanted && !root.pairedBluetoothPhone && !root.devices.length
 
-    function _startProbe(settleRetries) {
+    function _startProbe() {
         if (!root._probeNeeded) return;
-        root._probeSettleRemaining = settleRetries;
+        root._probeSettleRemaining = root.connectedPeers.length > 0 ? 2 : 0;
         probe.running = true;
     }
 
     // Some Bluetooth devices have no phone icon. Ask the actual backends
     // (also oFono modems) whenever phone services turn on or a paired device
     // connects or goes, and recheck twice while its profiles settle.
-    Component.onCompleted: {
-        if (root._probeNeeded)
-            root._startProbe(root.connectedPeers.length > 0 ? 2 : 0);
-    }
+    Component.onCompleted: root._startProbe()
     on_ProbeNeededChanged: {
         if (root._probeNeeded)
-            root._startProbe(root.connectedPeers.length > 0 ? 2 : 0);
+            root._startProbe();
         else
             root._probeSettleRemaining = 0;
     }
     onConnectedPeersChanged: {
         if (!root._probeNeeded) return;
         if (root.connectedPeers.length > 0)
-            root._startProbe(2);
+            root._startProbe();
         else {
             root._probeSettleRemaining = 0;
             if (root.telephonyAvailable)
