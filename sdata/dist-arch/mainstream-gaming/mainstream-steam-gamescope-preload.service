@@ -2,6 +2,7 @@
 Description=Preload the Steam gamescope client on first boot
 After=network-online.target
 Wants=network-online.target
+ConditionPathExists=/usr/bin/steam
 ConditionPathExists=!/var/lib/mainstream-gaming/steam-preload.done
 
 [Service]

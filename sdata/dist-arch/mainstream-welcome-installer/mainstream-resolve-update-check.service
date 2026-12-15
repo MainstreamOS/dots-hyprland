@@ -1,5 +1,6 @@
 [Unit]
 Description=Check whether a newer DaVinci Resolve release is available
+ConditionPathExists=/opt/resolve
 
 [Service]
 Type=oneshot

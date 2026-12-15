@@ -14,6 +14,10 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Low priority, so a rebuild never slows down what is on screen.
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 ExecStart=/usr/lib/mainstream/hyprbars/rebuild.sh
 # rebuild.sh handles its own signaling (writes /var/lib/hyprbars/status
 # on transitions; read by hyprbars-status-notify from the user session).
@@ -22,5 +26,6 @@ ExecStart=/usr/lib/mainstream/hyprbars/rebuild.sh
 # and a desktop notification, not as a unit failure.
 StandardOutput=journal
 StandardError=journal
-# Cap runtime so a runaway clone doesn't pile up.
-TimeoutStartSec=15min
+# Cap runtime so a runaway clone doesn't pile up, with room for a build
+# that runs slowly beside a game at the priority above.
+TimeoutStartSec=1h
