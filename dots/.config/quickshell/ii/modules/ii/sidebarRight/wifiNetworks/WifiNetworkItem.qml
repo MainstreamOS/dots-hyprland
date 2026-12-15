@@ -14,22 +14,13 @@ DialogListItem {
 
     active: (wifiNetwork?.askingPassword || wifiNetwork?.active) ?? false
     readonly property bool isEnterprise: wifiNetwork?.isEnterprise ?? false
-    // A user name and password only sign in to a network with a sign-in saved. A
-    // new one needs its server domain or a certificate, which Settings asks for.
-    readonly property bool needsSetup: root.isEnterprise && !(wifiNetwork?.signInSaved ?? false)
-    readonly property bool canSignIn: userField.text.trim().length > 0 && passwordField.text.length > 0 && !Network.signInBusy
+    readonly property bool needsSetup: Network.needsSignInSetup(wifiNetwork)
+    readonly property bool canSignIn: Network.canSignInWith(userField.text, passwordField.text)
 
-    // A saved network keeps its method and certificate settings; More options
-    // opens the full form in Settings.
+    // More options opens the full form in Settings.
     function signIn() {
-        if (!root.canSignIn)
-            return;
-        Network.signIn(root.wifiNetwork, {
-            identity: userField.text.trim(),
-            password: passwordField.text,
-            mode: "credentials"
-        });
-        passwordField.text = "";
+        if (Network.signInWithCredentials(root.wifiNetwork, userField.text, passwordField.text))
+            passwordField.text = "";
     }
 
     function openSignInForm() {

@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import qs.modules.common
+import qs.modules.common.utils
 import qs.services.network
 import "network-rates.js" as Rates
 
@@ -183,9 +184,7 @@ Singleton {
         network.connectionError = ""; // Clear previous errors
         root.wifiConnectTarget = network;
         // The password goes to the script on stdin, never on a command line.
-        changePasswordProc.input = root.passwdLine("802-11-wireless-security.psk", password);
-        changePasswordProc.stdinEnabled = true;
-        changePasswordProc.exec(["bash", root.passwordScript, network.ssid]);
+        changePasswordProc.execWith(["bash", root.passwordScript, network.ssid], root.passwdLine("802-11-wireless-security.psk", password));
         connectionTimeoutTimer.restart(); // Start timeout
     }
 
@@ -300,13 +299,35 @@ Singleton {
         signInProc.canceled = false;
         // TLS asks for the certificate's password under its own name. Both are sent,
         // so a saved network's method needn't be known here.
-        signInProc.input = root.passwdLine("802-1x.identity", d.identity) + root.passwdLine("802-1x.password", d.password)
-            + root.passwdLine("802-1x.private-key-password", d.password);
-        signInProc.stdinEnabled = true;
-        signInProc.exec(["bash", root.signInScript, "connect", ap ? root.rawSsid(ap.ssid) : ssid, (ap ? false : d.hidden) ? "yes" : "no", d.mode,
+        signInProc.execWith(["bash", root.signInScript, "connect", ap ? root.rawSsid(ap.ssid) : ssid, (ap ? false : d.hidden) ? "yes" : "no", d.mode,
             d.eap, d.phase2, d.identity, d.anonymousIdentity, d.domain, d.ca, d.caFile,
             ap && ap.device.length > 0 && !ap.onFrameAdapter ? ap.device : "", d.clientCert,
-            ap?.isSuiteB ? "wpa-eap-suite-b-192" : "wpa-eap"]);
+            ap?.isSuiteB ? "wpa-eap-suite-b-192" : "wpa-eap"],
+            root.passwdLine("802-1x.identity", d.identity) + root.passwdLine("802-1x.password", d.password)
+            + root.passwdLine("802-1x.private-key-password", d.password));
+    }
+
+    // A user name and password only sign in to a network with a sign-in saved. A
+    // new one needs its server domain or a certificate, which Settings asks for.
+    function needsSignInSetup(ap): bool {
+        return (ap?.isEnterprise ?? false) && !(ap?.signInSaved ?? false);
+    }
+
+    function canSignInWith(user: string, password: string): bool {
+        return user.trim().length > 0 && password.length > 0 && !root.signInBusy;
+    }
+
+    // A saved network keeps its method and certificate settings. Returns
+    // whether the sign-in started.
+    function signInWithCredentials(ap, user: string, password: string): bool {
+        if (!root.canSignInWith(user, password))
+            return false;
+        root.signIn(ap, {
+            identity: user.trim(),
+            password: password,
+            mode: "credentials"
+        });
+        return true;
     }
 
     function stopSignIn(): void {
@@ -348,13 +369,12 @@ Singleton {
         return reason.length > 0 ? message + " (" + reason.trim() + ")" : message;
     }
 
-    Process {
+    StdinProcess {
         id: signInProc
         property WifiAccessPoint target: null
         property string ssid: ""
         property string method: ""
         property bool canceled: false
-        property string input: ""
         environment: ({
             LANG: "C",
             LC_ALL: "C"
@@ -364,13 +384,6 @@ Singleton {
         }
         stderr: StdioCollector {
             id: signInErr
-        }
-        onRunningChanged: {
-            if (!running)
-                return;
-            write(input);
-            input = "";
-            stdinEnabled = false;
         }
         onExited: (exitCode, exitStatus) => {
             const target = signInProc.target;
@@ -483,20 +496,12 @@ Singleton {
         }
     }
 
-    Process {
+    StdinProcess {
         id: changePasswordProc
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
-        property string input: ""
-        onRunningChanged: {
-            if (!running)
-                return;
-            write(input);
-            input = "";
-            stdinEnabled = false;
-        }
         stderr: SplitParser {
             onRead: line => {
                 // Capture common error messages

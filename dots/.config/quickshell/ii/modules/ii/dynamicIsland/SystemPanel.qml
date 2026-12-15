@@ -529,9 +529,8 @@ ColumnLayout {
                     readonly property int totalCount: shownNetworks.networks.length
                     readonly property bool askingPassword: modelData?.askingPassword ?? false
                     readonly property bool isEnterprise: modelData?.isEnterprise ?? false
-                    // A new network needs its server domain or a certificate, which Settings asks for.
-                    readonly property bool needsSetup: isEnterprise && !(modelData?.signInSaved ?? false)
-                    readonly property bool canSignIn: userField.text.trim().length > 0 && pwdField.text.length > 0 && !Network.signInBusy
+                    readonly property bool needsSetup: Network.needsSignInSetup(modelData)
+                    readonly property bool canSignIn: Network.canSignInWith(userField.text, pwdField.text)
                     onAskingPasswordChanged: {
                         if (askingPassword) wifiListView.promptItem = wifiItem;
                         else if (wifiListView.promptItem === wifiItem) wifiListView.promptItem = null;
@@ -540,16 +539,10 @@ ColumnLayout {
                         Qt.callLater(wifiListView.centerPrompt);
                         prefillUser();
                     }
-                    // A saved network keeps its method and certificate settings; More options
-                    // opens the full form in Settings.
+                    // More options opens the full form in Settings.
                     function signIn(): void {
-                        if (!canSignIn) return;
-                        Network.signIn(modelData, {
-                            identity: userField.text.trim(),
-                            password: pwdField.text,
-                            mode: "credentials"
-                        });
-                        pwdField.text = "";
+                        if (Network.signInWithCredentials(modelData, userField.text, pwdField.text))
+                            pwdField.text = "";
                     }
                     function openSignInForm(): void {
                         const ssid = modelData.ssid;
