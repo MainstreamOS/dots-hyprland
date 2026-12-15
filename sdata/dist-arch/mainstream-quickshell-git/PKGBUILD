@@ -11,7 +11,7 @@ replaces=('illogical-impulse-quickshell-git')
 _pkgname=quickshell
 pkgname="$_prefix-$_pkgname-git"
 pkgver=0.3.2.r33
-pkgrel=1
+pkgrel=2
 pkgdesc="$_pkgname-git pinned commit and extra deps for $_prefix"
 arch=(x86_64 aarch64)
 url='https://github.com/MainstreamOS/quickshell'
@@ -35,12 +35,7 @@ depends=(
   qt6-avif-image-plugin
   qt6-imageformats
   qt6-multimedia
-  qt6-positioning
-  qt6-quicktimeline
-  qt6-sensors
-  qt6-tools
   qt6-translations
-  qt6-virtualkeyboard
   qt6-wayland
   kirigami
   syntax-highlighting

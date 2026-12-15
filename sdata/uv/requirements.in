@@ -1,13 +1,7 @@
-build
 pillow
-setuptools-scm
-wheel
-pywayland
-psutil
-kde-material-you-colors
-materialyoucolor
-material-color-utilities
-setproctitle
+# Pinned <2 / <3: materialyoucolor 3.x removes primary_paletteKeyColor used by generate_colors_material.py
+kde-material-you-colors<2
+materialyoucolor<3
 click
 loguru
 pycairo
@@ -15,5 +9,5 @@ pygobject
 tqdm
 numpy
 opencv-contrib-python-headless
-google-auth
-requests
+# [requests] extra is required at runtime by google.auth.transport.requests in token_from_key.py
+google-auth[requests]
