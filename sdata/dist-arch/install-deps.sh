@@ -280,114 +280,82 @@ install-group() {
   done
 }
 
-install-local-pkgbuild() {
+# The default or chosen apps (mainstream-extras optdepends), shared by the batch and the
+# per-package path so both install the same apps.
+install-mainstream-extras-optdepends() {
   local location=$1
   local installflags=$2
-  # Each recipe owns its metadata; absent arrays must not inherit the previous
-  # recipe's dependencies or conflicts when this function is called again.
   local pkgname
-  local depends=() optdepends=() conflicts=() replaces=()
+  local depends=() optdepends=() conflicts=() replaces=() failed_deps=()
 
-  x pushd $location
-
+  x pushd "$location"
   source ./PKGBUILD
 
-  # optdepends[] is only installed for mainstream-extras (default apps).
-  # For all other packages optdepends are intentionally skipped.
-  local failed_deps=() wanted=() missing=()
-  # pacman -T prints only what nothing installed provides yet, so a provider already in place stays.
-  (( ${#depends[@]} > 0 )) && mapfile -t missing < <(pacman -T "${depends[@]}" 2>/dev/null)
-  for dep in "${missing[@]}"; do
-    # Block anything on the KDE/Plasma blocklist
-    if _is_kde_blocked "$dep"; then
-      printf "${STY_YELLOW}[$0]: Skipping blocked KDE/Plasma dep '%s'${STY_RST}\n" "$dep"
+  # Drop pacman hooks BEFORE the optdepends loop so they're in place
+  # when the corresponding packages get installed below. Currently
+  # only one — nautilus-copy-path's bundled config.json defaults to
+  # 4 menu items; the hook flips uri to false after every
+  # install/upgrade so "Copy URI" is hidden (Path / Name / Content remain).
+  x sudo install -Dm 644 \
+      "${REPO_ROOT}/sdata/nautilus-copy-path/95-nautilus-copy-path-config.hook" \
+      /etc/pacman.d/hooks/95-nautilus-copy-path-config.hook
+
+  # A vulkan-driver provider must exist before the default apps (Steam etc.)
+  # install: those transactions run --noconfirm, so an unmet (lib32-)vulkan-
+  # driver silently resolves to the alphabetically-first provider,
+  # (lib32-)nvidia-utils, dragging the NVIDIA stack onto AMD/Intel systems.
+  # setup_gpu_drivers installs the real driver later; seed the software
+  # fallback now so pacman can never default to nvidia. (Mirrors archiso.)
+  if ! pacman -T vulkan-driver >/dev/null 2>&1; then
+    sudo pacman -S --needed --noconfirm vulkan-swrast || true
+  fi
+  if ! pacman -T lib32-vulkan-driver >/dev/null 2>&1 && pacman -Si lib32-vulkan-swrast >/dev/null 2>&1; then
+    sudo pacman -S --needed --noconfirm lib32-vulkan-swrast || true
+  fi
+
+  local _flathub_added=false
+  if [[ "${OS_ONLY_INSTALL:-false}" == true ]]; then
+    printf "${STY_CYAN}[$0]: OS-only install — skipping default apps (mainstream-extras optdepends).${STY_RST}\n"
+    optdepends=()
+  elif [[ ${MS_INSTALL_PROFILE:-} == custom ]]; then
+    printf '%s\n' 'Installing selected apps...'
+    optdepends=("${MS_SELECTED_APPS[@]}")
+  else
+    printf "${STY_CYAN}[$0]: Installing default apps from mainstream-extras optdepends...${STY_RST}\n"
+  fi
+  local natives=() dep
+  for dep in "${optdepends[@]}"; do
+    local pkg="${dep%%:*}"
+    [[ "$pkg" == *.* ]] || _is_kde_blocked "$pkg" || natives+=("$pkg")
+  done
+  install-group "$installflags" "${natives[@]}"
+  for dep in "${optdepends[@]}"; do
+    local pkg="${dep%%:*}"
+    if _is_kde_blocked "$pkg"; then
+      printf "${STY_YELLOW}[$0]: Skipping blocked KDE/Plasma extras dep '%s'${STY_RST}\n" "$pkg"
       continue
     fi
-    wanted+=("$dep")
-  done
-  install-group "$installflags" "${wanted[@]}"
-
-  # For mainstream-extras specifically, also install its optdepends —
-  # these are the default apps (calculator, office, media player, etc.) that
-  # should be present on every installation. The KDE blocklist and --ignore
-  # flag still apply, so no Plasma packages can sneak in via this path.
-  #
-  # Dual-source routing matches archiso's netinstall.conf:
-  #   - Name contains a dot (reverse-DNS, e.g. com.spotify.Client) → Flatpak,
-  #     installed via `flatpak install --system flathub <ref>` after a
-  #     one-shot remote-add for flathub.
-  #   - Anything else → native package (official repo or [mainstream]) installed
-  #     via pacman.
-  # The flatpak binary itself is in this optdepends list and gets installed
-  # via the pacman path before any Flatpak entries are reached (the list orders
-  # `flatpak:` first, ahead of the reverse-DNS entries).
-  if [[ "$pkgname" == "mainstream-extras" ]]; then
-    # Drop pacman hooks BEFORE the optdepends loop so they're in place
-    # when the corresponding packages get installed below. Currently
-    # only one — nautilus-copy-path's bundled config.json defaults to
-    # 4 menu items; the hook flips uri to false after every
-    # install/upgrade so "Copy URI" is hidden (Path / Name / Content remain).
-    x sudo install -Dm 644 \
-        "${REPO_ROOT}/sdata/nautilus-copy-path/95-nautilus-copy-path-config.hook" \
-        /etc/pacman.d/hooks/95-nautilus-copy-path-config.hook
-
-    # A vulkan-driver provider must exist before the default apps (Steam etc.)
-    # install: those transactions run --noconfirm, so an unmet (lib32-)vulkan-
-    # driver silently resolves to the alphabetically-first provider,
-    # (lib32-)nvidia-utils, dragging the NVIDIA stack onto AMD/Intel systems.
-    # setup_gpu_drivers installs the real driver later; seed the software
-    # fallback now so pacman can never default to nvidia. (Mirrors archiso.)
-    if ! pacman -T vulkan-driver >/dev/null 2>&1; then
-      sudo pacman -S --needed --noconfirm vulkan-swrast || true
-    fi
-    if ! pacman -T lib32-vulkan-driver >/dev/null 2>&1 && pacman -Si lib32-vulkan-swrast >/dev/null 2>&1; then
-      sudo pacman -S --needed --noconfirm lib32-vulkan-swrast || true
-    fi
-
-    local _flathub_added=false
-    if [[ "${OS_ONLY_INSTALL:-false}" == true ]]; then
-      printf "${STY_CYAN}[$0]: OS-only install — skipping default apps (mainstream-extras optdepends).${STY_RST}\n"
-      optdepends=()
-    elif [[ ${MS_INSTALL_PROFILE:-} == custom ]]; then
-      printf '%s\n' 'Installing selected apps...'
-      optdepends=("${MS_SELECTED_APPS[@]}")
-    else
-      printf "${STY_CYAN}[$0]: Installing default apps from mainstream-extras optdepends...${STY_RST}\n"
-    fi
-    local natives=()
-    for dep in "${optdepends[@]}"; do
-      local pkg="${dep%%:*}"
-      [[ "$pkg" == *.* ]] || _is_kde_blocked "$pkg" || natives+=("$pkg")
-    done
-    install-group "$installflags" "${natives[@]}"
-    for dep in "${optdepends[@]}"; do
-      local pkg="${dep%%:*}"
-      if _is_kde_blocked "$pkg"; then
-        printf "${STY_YELLOW}[$0]: Skipping blocked KDE/Plasma extras dep '%s'${STY_RST}\n" "$pkg"
+    # Flatpak ref → reverse-DNS app ID (dot in name).
+    if [[ "$pkg" == *.* ]]; then
+      if ! command -v flatpak >/dev/null 2>&1; then
+        printf "${STY_YELLOW}[$0]: WARNING: flatpak not installed yet, deferring '%s'${STY_RST}\n" "$pkg"
+        failed_deps+=("$pkg")
         continue
       fi
-      # Flatpak ref → reverse-DNS app ID (dot in name).
-      if [[ "$pkg" == *.* ]]; then
-        if ! command -v flatpak >/dev/null 2>&1; then
-          printf "${STY_YELLOW}[$0]: WARNING: flatpak not installed yet, deferring '%s'${STY_RST}\n" "$pkg"
-          failed_deps+=("$pkg")
-          continue
-        fi
-        # One-shot flathub remote-add the first time we see a Flatpak ref.
-        # --if-not-exists is idempotent, but caching saves a fork per package.
-        if ! $_flathub_added; then
-          x sudo flatpak remote-add --if-not-exists --system flathub \
-              https://flathub.org/repo/flathub.flatpakrepo || true
-          _flathub_added=true
-        fi
-        if ! sudo flatpak install --system --noninteractive --assumeyes \
-                flathub "$pkg"; then
-          printf "${STY_YELLOW}[$0]: WARNING: Failed to install Flatpak '%s', will retry after others.${STY_RST}\n" "$pkg"
-          failed_deps+=("$pkg")
-        fi
+      # One-shot flathub remote-add the first time we see a Flatpak ref.
+      # --if-not-exists is idempotent, but caching saves a fork per package.
+      if ! $_flathub_added; then
+        x sudo flatpak remote-add --if-not-exists --system flathub \
+            https://flathub.org/repo/flathub.flatpakrepo || true
+        _flathub_added=true
       fi
-    done
-  fi
+      if ! sudo flatpak install --system --noninteractive --assumeyes \
+              flathub "$pkg"; then
+        printf "${STY_YELLOW}[$0]: WARNING: Failed to install Flatpak '%s', will retry after others.${STY_RST}\n" "$pkg"
+        failed_deps+=("$pkg")
+      fi
+    fi
+  done
 
   # Retry failed deps once (they may have failed due to ordering/transient
   # issues — e.g. a Flatpak ref hit before `flatpak` itself was installed).
@@ -427,6 +395,45 @@ install-local-pkgbuild() {
     fi
   done
 
+  x popd
+}
+
+install-local-pkgbuild() {
+  local location=$1
+  local installflags=$2
+  # Each recipe owns its metadata; absent arrays must not inherit the previous
+  # recipe's dependencies or conflicts when this function is called again.
+  local pkgname
+  local depends=() optdepends=() conflicts=() replaces=()
+
+  x pushd $location
+
+  source ./PKGBUILD
+
+  # optdepends[] is only installed for mainstream-extras (default apps).
+  # For all other packages optdepends are intentionally skipped.
+  local failed_deps=() wanted=() missing=()
+  # pacman -T prints only what nothing installed provides yet, so a provider already in place stays.
+  (( ${#depends[@]} > 0 )) && mapfile -t missing < <(pacman -T "${depends[@]}" 2>/dev/null)
+  for dep in "${missing[@]}"; do
+    # Block anything on the KDE/Plasma blocklist
+    if _is_kde_blocked "$dep"; then
+      printf "${STY_YELLOW}[$0]: Skipping blocked KDE/Plasma dep '%s'${STY_RST}\n" "$dep"
+      continue
+    fi
+    wanted+=("$dep")
+  done
+  install-group "$installflags" "${wanted[@]}"
+
+  # Retry failed native depends once before makepkg.
+  for dep in "${failed_deps[@]}"; do
+    if _is_kde_blocked "$dep"; then continue; fi
+    if ! retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" --asdeps "$dep"; then
+      printf "${STY_RED}[$0]: ERROR: Failed to install dependency '%s'. You may need to install it manually.${STY_RST}\n" "$dep"
+      MS_INSTALL_MISSING_PACKAGES+=("$dep")
+    fi
+  done
+
   remove-previous-package-name .
 
   # man makepkg:
@@ -453,6 +460,10 @@ install-local-pkgbuild() {
   rm -rf -- src pkg ./*.pkg.tar.* 2>/dev/null || true
 
   x popd
+
+  if [[ "$pkgname" == "mainstream-extras" ]]; then
+    install-mainstream-extras-optdepends "$location" "$installflags"
+  fi
 }
 
 # Quickshell and MicroTeX are the only compiles here: install the signed [mainstream] prebuilts as the
@@ -495,15 +506,66 @@ metapkgs+=(./sdata/dist-arch/mainstream-bibata-modern-classic-bin)
 metapkgs+=(./sdata/dist-arch/mainstream-gaming)
 metapkgs+=(./sdata/dist-arch/mainstream-welcome-installer)
 
+metainstallflags="--needed"
+$ask || metainstallflags="$metainstallflags --noconfirm"
+
+# A recipe whose [mainstream] build is the same version as this checkout goes into one pacman
+# transaction, so the hooks run once; anything else takes the per-package path below, as before.
+declare -A _ms_repo_ver=() _ms_unbatched=() _ms_batched=()
+while read -r _ _p _v _; do
+  [[ -n "${_p:-}" ]] && _ms_repo_ver[$_p]=$_v
+done < <(pacman -Sl mainstream 2>/dev/null)
+
+_batch=()
 for i in "${metapkgs[@]}"; do
-  metainstallflags="--needed"
+  _pkg=$(basename "$i")
+  mapfile -t _recipe < <(cd "$i" && unset epoch pkgver pkgrel depends &&
+    source ./PKGBUILD >/dev/null 2>&1 && printf '%s\n' "${epoch:+$epoch:}$pkgver-$pkgrel" "${depends[@]}")
+  _ok=true
+  # Interactive runs confirm each package, and Quickshell and MicroTeX keep their linkage check.
+  case $_pkg in mainstream-quickshell-git|mainstream-microtex-git) _ok=false ;; esac
+  $ask && _ok=false
+  [[ -n "${_recipe[0]:-}" && "${_ms_repo_ver[$_pkg]:-}" == "${_recipe[0]}" ]] || _ok=false
+  # A recipe built here must be in place before one that depends on it, as in the old order.
+  for _dep in "${_recipe[@]:1}"; do
+    _dep=${_dep%%[<>=]*}
+    [[ -z "$_dep" || -z "${_ms_unbatched[$_dep]:-}" ]] || _ok=false
+  done
+  if $_ok; then _batch+=("$i"); else _ms_unbatched[$_pkg]=1; fi
+done
+
+if [[ ${#_batch[@]} -gt 0 ]]; then
+  _targets=()
+  for i in "${_batch[@]}"; do
+    remove-previous-package-name "$i"
+    _targets+=("mainstream/$(basename "$i")")
+    if declare -F ms_step >/dev/null 2>&1; then
+      ms_step installing "$(basename "$i")"
+    fi
+  done
+  # No --ask 4: a conflict fails the batch, and each package then goes the old way. No --needed:
+  # makepkg -i reinstalled every recipe too, which reruns its install script.
+  if sudo pacman -S --noconfirm --ignore "$KDE_IGNORE_ARG" "${_targets[@]}"; then
+    for i in "${_batch[@]}"; do _ms_batched[$(basename "$i")]=1; done
+  else
+    printf "${STY_YELLOW}[$0]: Installing these packages one at a time instead.${STY_RST}\n"
+  fi
+fi
+
+for i in "${metapkgs[@]}"; do
+  if [[ -n "${_ms_batched[$(basename "$i")]:-}" ]]; then
+    if [[ "$(basename "$i")" == mainstream-extras ]]; then
+      v install-mainstream-extras-optdepends "$i" "$metainstallflags"
+    fi
+    continue
+  fi
   installfn=install-local-pkgbuild
   prebuiltbin=
   case "$(basename "$i")" in
     mainstream-quickshell-git) installfn=install-prebuilt; prebuiltbin=/usr/bin/quickshell ;;
     mainstream-microtex-git) installfn=install-prebuilt; prebuiltbin=/opt/MicroTeX/LaTeX ;;
   esac
-  $ask && showfun "$installfn" || metainstallflags="$metainstallflags --noconfirm"
+  $ask && showfun "$installfn"
   if declare -F ms_step >/dev/null 2>&1; then
     ms_step installing "$(basename "$i")"
   fi

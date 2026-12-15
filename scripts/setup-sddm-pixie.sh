@@ -45,7 +45,7 @@ PIXIE_TMPDIR=$(mktemp -d)
 cleanup() { rm -rf "$PIXIE_TMPDIR"; }
 trap cleanup EXIT
 
-if git clone https://github.com/MainstreamOS/pixie-sddm.git "$PIXIE_TMPDIR" 2>/dev/null; then
+if git clone --depth=1 https://github.com/MainstreamOS/pixie-sddm.git "$PIXIE_TMPDIR" 2>/dev/null; then
     PIXIE_THEME_DIR="/usr/share/sddm/themes/pixie"
     if [[ -f "$PIXIE_THEME_DIR/theme.conf.user" && ! -L "$PIXIE_THEME_DIR/theme.conf.user" ]]; then
         cp "$PIXIE_THEME_DIR/theme.conf.user" "$PIXIE_TMPDIR/.theme.conf.user.saved"

@@ -25,7 +25,8 @@ case "${SKIP_QUICKSHELL}" in
   true) true;;
   *)
      # Should overwriting the whole directory not only ~/.config/quickshell/ii/ cuz https://github.com/end-4/dots-hyprland/issues/2294#issuecomment-3448671064
-    install_dir__sync dots/.config/quickshell "$XDG_CONFIG_HOME"/quickshell
+    install_dir__sync_exclude dots/.config/quickshell "$XDG_CONFIG_HOME"/quickshell \
+      "*/tests/" "__pycache__/" "*.pyc"
     ;;
 esac
 
@@ -120,4 +121,4 @@ xdg-user-dirs-update
 install_dir "dots/.local/share/icons" "${XDG_DATA_HOME}"/icons
 # The Files items for sharing a folder on the network. Copied without
 # deletions, since extensions a user added themselves live in the same folder.
-install_dir "dots/.local/share/nautilus-python" "${XDG_DATA_HOME}"/nautilus-python
+v _rsync_to_listfile "dots/.local/share/nautilus-python" "${XDG_DATA_HOME}"/nautilus-python --exclude='__pycache__/' --exclude='*.pyc'

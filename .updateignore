@@ -23,3 +23,8 @@
 # into shellOverrides/main.lua; the shipped copy is an empty stub. Replacing it
 # would turn Game mode off without the switch being touched.
 .config/hypr/hyprland/shellOverrides/
+
+# Python bytecode caches are generated locally by the interpreter and must
+# never be synced or flagged as user conflicts.
+__pycache__/
+*.pyc

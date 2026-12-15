@@ -227,7 +227,7 @@ if [[ ! -d "$CLONE_DIR/.git" ]]; then
         exit 0
     fi
     mkdir -p "$(dirname "$CLONE_DIR")" || die "could not create $(dirname "$CLONE_DIR")"
-    git clone --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || die "git clone failed"
+    git clone --filter=blob:none --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || die "git clone failed"
     git -C "$CLONE_DIR" submodule update --init --recursive 2>/dev/null \
         || warn "submodule init had non-zero exit (continuing)"
     ok "$(tf "Cloned dotfiles to %s" "$CLONE_DIR")"
@@ -258,7 +258,7 @@ _recover_corrupt_clone() {
     warn "$(tf "The dotfiles clone at %s is damaged. Setting it aside as %s and cloning again." "$CLONE_DIR" "$aside")"
     cd / || die "cannot leave $CLONE_DIR"
     mv "$CLONE_DIR" "$aside" || die "$(t "could not move the damaged clone aside")"
-    git clone --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || die "git clone failed"
+    git clone --filter=blob:none --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || die "git clone failed"
     git -C "$CLONE_DIR" submodule update --init --recursive 2>/dev/null \
         || warn "submodule init had non-zero exit (continuing)"
     [[ -n "$saved_marker" ]] && printf '%s\n' "$saved_marker" > "$MARKER"

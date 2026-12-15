@@ -2238,7 +2238,7 @@ if [[ -d "${HOME}/.local/bin" ]]; then
   if [[ "$DRY_RUN" == true ]]; then
     log_info "[DRY-RUN] Would update script permissions in ~/.local/bin"
   else
-    find "${HOME}/.local/bin" -type f -exec chmod +x {} \; 2>/dev/null || true
+    find "${HOME}/.local/bin" -type f -exec chmod +x {} + 2>/dev/null || true
     log_success "Updated ~/.local/bin script permissions"
   fi
 fi

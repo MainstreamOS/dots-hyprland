@@ -507,7 +507,10 @@ fi
 # entries that lead nowhere. Regeneration first, so the prune has the last word.
 # The prune runs either way: an install can carry the fallback entry from an
 # earlier run without having had systemd-boot on it at all.
-if [[ $_sdb_removed -eq 1 ]] && command -v limine-update >/dev/null 2>&1; then
+# When called from ./setup install with MAINSTREAM_DEFER_INITRAMFS=1, skip this
+# second limine-update pass because 2.setups.sh runs one consolidated
+# limine-mkinitcpio right after Plymouth and GPU autoconfig finish.
+if [[ $_sdb_removed -eq 1 && "${MAINSTREAM_DEFER_INITRAMFS:-0}" != 1 ]] && command -v limine-update >/dev/null 2>&1; then
     limine-update >/dev/null 2>&1 || warn "limine-update failed after removing systemd-boot."
 fi
 with_boot_lock prune_and_enroll

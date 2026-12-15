@@ -361,11 +361,12 @@ eac_nvidia_holds() {
 
 pacman_system_upgrade() {
     local targets=() replacements=()
+    local op="${PACMAN_UPGRADE_OP:--Syu}"
     mapfile -t targets < <(mainstream_replacement_targets)
     if (( ${#targets[@]} )); then
         replacements=(--ask 4 "${targets[@]}")
     fi
-    pacman_tx -Syu --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "$@"
+    pacman_tx "$op" --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "$@"
 }
 
 # A read-only root fails every step below in its own words, so say why once:
@@ -696,8 +697,11 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
     PACMAN_LOG=$(mktemp)
     # Says up front whether arriving packages replace parts of the running desktop.
     # --noconfirm: stdin is /dev/null, so a provider prompt would read EOF and empty
-    # the plan. The repeated database refresh is deliberate.
-    PLAN_OUT="$(pacman -Syu --print --print-format '%n' --noconfirm </dev/null 2>/dev/null | reboot_check plan)"
+    # the plan. Once this refresh succeeds, the re-plan and the upgrade reuse it through -Su.
+    _plan_rc=0
+    PLAN_OUT="$(pacman -Syu --print --print-format '%n' --noconfirm </dev/null 2>/dev/null | reboot_check plan; exit "${PIPESTATUS[0]}")" || _plan_rc=$?
+    _upgrade_op=-Syu
+    [[ "$_plan_rc" -eq 0 ]] && _upgrade_op=-Su
     # The first preview refreshed the databases. Re-plan with any explicit
     # migrations so reboot detection sees the transaction we will actually run.
     mapfile -t _replacement_targets < <(mainstream_replacement_targets)
@@ -705,7 +709,7 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
     if (( ${#_replacement_targets[@]} || ${#EAC_HOLD_ARGS[@]} )); then
         _plan_args=()
         (( ${#_replacement_targets[@]} )) && _plan_args=(--ask 4 "${_replacement_targets[@]}")
-        PLAN_OUT="$(pacman -Syu --print --print-format '%n' --noconfirm "${_plan_args[@]}" "${EAC_HOLD_ARGS[@]}" </dev/null 2>/dev/null | reboot_check plan)"
+        PLAN_OUT="$(pacman "$_upgrade_op" --print --print-format '%n' --noconfirm "${_plan_args[@]}" "${EAC_HOLD_ARGS[@]}" </dev/null 2>/dev/null | reboot_check plan)"
     fi
     reboot_marker PLAN "$PLAN_OUT"
     if [[ "${PLAN_OUT%%$'\n'*}" == 1 ]]; then
@@ -718,7 +722,7 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
         exit 107
     fi
     BOOT_TOUCHED=1
-    pacman_system_upgrade 2>&1 | tee "$PACMAN_LOG"
+    PACMAN_UPGRADE_OP="$_upgrade_op" pacman_system_upgrade 2>&1 | tee "$PACMAN_LOG"
     PACMAN_RC=${PIPESTATUS[0]}
     if [[ "$PACMAN_RC" -ne 0 ]]; then
         # An untrusted [mainstream] key aborts the whole transaction, core and extra

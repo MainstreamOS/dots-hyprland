@@ -751,11 +751,12 @@ function setup_fonts(){
   sync_google_sans_flex_systemwide
 
   # --- User fontconfig cache refresh ---
-  # The dots/.config/fontconfig/fonts.conf (deployed by 3.files.sh) rewrites
-  # sans-serif/Sans/system-ui to Google Sans Flex and biases the default
-  # weight to Medium. fc-cache ensures pango/cairo consumers pick it up on
-  # next app launch without waiting for the per-dir mtime timer.
-  v fc-cache -f >/dev/null 2>&1 || true
+  # During `./setup install`, 3.files.sh runs fc-cache once after deploying
+  # dots/.config/fontconfig/fonts.conf and Google Sans Flex; only run here on
+  # standalone setup_fonts / install-setups runs.
+  if [[ "${SUBCMD_NAME:-}" != "install" ]]; then
+    v fc-cache -f >/dev/null 2>&1 || true
+  fi
 }
 showfun setup_fonts
 v setup_fonts
@@ -786,9 +787,7 @@ function setup_default_video_player(){
     application/x-matroska application/x-ogm application/x-ogm-video
     application/vnd.rn-realmedia application/vnd.rn-realmedia-vbr
   )
-  for mime in "${video_types[@]}"; do
-    v xdg-mime default mpv.desktop "$mime"
-  done
+  v xdg-mime default mpv.desktop "${video_types[@]}"
 }
 showfun setup_default_video_player
 v setup_default_video_player
@@ -804,9 +803,7 @@ function setup_default_audio_player(){
     audio/x-mpeg audio/x-ms-wma audio/x-musepack audio/x-opus+ogg
     audio/x-scpls audio/x-vorbis+ogg audio/x-wav audio/x-wavpack
   )
-  for mime in "${audio_types[@]}"; do
-    v xdg-mime default mpv.desktop "$mime"
-  done
+  v xdg-mime default mpv.desktop "${audio_types[@]}"
 }
 showfun setup_default_audio_player
 v setup_default_audio_player
@@ -827,9 +824,7 @@ v setup_default_file_manager
 
 # AppImages open in Mainstream's installer, even where another tool had claimed them.
 function setup_default_appimage_installer(){
-  for mime in application/vnd.appimage application/x-iso9660-appimage; do
-    v xdg-mime default appimage-installer.desktop "$mime"
-  done
+  v xdg-mime default appimage-installer.desktop application/vnd.appimage application/x-iso9660-appimage
 }
 showfun setup_default_appimage_installer
 v setup_default_appimage_installer
@@ -859,9 +854,7 @@ function setup_default_browser(){
     x-scheme-handler/http x-scheme-handler/https
     text/html application/xhtml+xml
   )
-  for mime in "${web_types[@]}"; do
-    v xdg-mime default "$desktop" "$mime"
-  done
+  v xdg-mime default "$desktop" "${web_types[@]}"
 }
 showfun setup_default_browser
 v setup_default_browser
@@ -890,9 +883,7 @@ function setup_default_text_editor(){
     application/xml
     application/json
   )
-  for mime in "${text_types[@]}"; do
-    v xdg-mime default "$desktop" "$mime"
-  done
+  v xdg-mime default "$desktop" "${text_types[@]}"
 }
 showfun setup_default_text_editor
 v setup_default_text_editor
@@ -933,9 +924,7 @@ function setup_default_image_viewer(){
     image/heic
     image/jxl
   )
-  for mime in "${image_types[@]}"; do
-    v xdg-mime default "$desktop" "$mime"
-  done
+  v xdg-mime default "$desktop" "${image_types[@]}"
 }
 showfun setup_default_image_viewer
 v setup_default_image_viewer
@@ -959,9 +948,7 @@ function setup_default_font_viewer(){
     application/x-font-pcf
     application/x-font-type1
   )
-  for mime in "${font_types[@]}"; do
-    v xdg-mime default "$desktop" "$mime"
-  done
+  v xdg-mime default "$desktop" "${font_types[@]}"
 }
 showfun setup_default_font_viewer
 v setup_default_font_viewer
@@ -997,9 +984,7 @@ function setup_default_pdf_viewer(){
     application/x-cb7
     application/x-cbt
   )
-  for mime in "${document_types[@]}"; do
-    v xdg-mime default "$desktop" "$mime"
-  done
+  v xdg-mime default "$desktop" "${document_types[@]}"
 }
 showfun setup_default_pdf_viewer
 v setup_default_pdf_viewer
@@ -1036,7 +1021,9 @@ function setup_limine_snapper(){
   if [[ "$p" =~ ^[Yy]$ ]]; then
     # Before the menu is built: its default entry is the first kernel it lists.
     if $MAINSTREAM_KERNEL_ADDED; then _mainstream_kernel_boot_order; fi
-    x sudo bash "${REPO_ROOT}/scripts/limine-snapper/setup-limine-snapper.sh" --yes
+    x sudo env MAINSTREAM_DEFER_INITRAMFS="${MAINSTREAM_DEFER_INITRAMFS:-0}" \
+        bash "${REPO_ROOT}/scripts/limine-snapper/setup-limine-snapper.sh" --yes
+    [[ "${MAINSTREAM_DEFER_INITRAMFS:-0}" == 1 ]] && _INITRAMFS_REBUILD_NEEDED=1
   else
     echo -e "${STY_BLUE}[$0]: Skipping limine + snapper setup.${STY_RST}"
   fi
@@ -1287,6 +1274,10 @@ function _mkinitcpio_enforce_systemd_hooks(){
 # warning that plain `mkinitcpio -P` would emit). Falls back to `mkinitcpio -P`
 # when the hook isn't installed.
 function _initramfs_rebuild(){
+  if [[ "${MAINSTREAM_DEFER_INITRAMFS:-0}" == 1 ]]; then
+    _INITRAMFS_REBUILD_NEEDED=1
+    return 0
+  fi
   _mkinitcpio_ensure_systemd_stack || return 1
   _mkinitcpio_enforce_systemd_hooks || return 1
   if command -v limine-mkinitcpio >/dev/null 2>&1; then
@@ -1458,6 +1449,12 @@ v setup_updatems_system
 showfun setup_pacman_keyring
 v setup_pacman_keyring
 
+# Defer redundant initramfs/UKI rebuilds across Limine, Plymouth, and GPU
+# autoconfig into one consolidated rebuild once all three finish. Each helper
+# still rebuilds immediately when called standalone (MAINSTREAM_DEFER_INITRAMFS unset).
+MAINSTREAM_DEFER_INITRAMFS=1
+_INITRAMFS_REBUILD_NEEDED=0
+
 showfun setup_limine_snapper
 v setup_limine_snapper
 
@@ -1471,9 +1468,17 @@ v setup_plymouth
 
 # setup_gpu_autoconfig runs after setup_plymouth so its cmdline additions
 # accumulate on top of the plymouth/silencing args already in limine.conf, and
-# its initramfs rebuild picks up both the plymouth hook and any new GPU modules.
+# the single consolidated initramfs rebuild below picks up Limine, Plymouth,
+# GPU modules, and hardware quirks in one pass.
 showfun setup_gpu_autoconfig
 v setup_gpu_autoconfig
+
+MAINSTREAM_DEFER_INITRAMFS=0
+if [[ "${_INITRAMFS_REBUILD_NEEDED:-0}" == 1 ]]; then
+  _INITRAMFS_REBUILD_NEEDED=0
+  showfun _initramfs_rebuild
+  v _initramfs_rebuild
+fi
 
 # SDDM + pixie-sddm theme
 function setup_sddm_pixie(){

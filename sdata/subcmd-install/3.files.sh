@@ -236,7 +236,7 @@ function _build_hyprland_plugin_fresh(){
       git init -b "$branch" >/dev/null 2>&1
       git remote add origin "$repo_url" >/dev/null 2>&1
     fi
-    git fetch origin "$branch" && git reset --hard FETCH_HEAD
+    git fetch --depth=1 origin "$branch" && git reset --hard FETCH_HEAD
   ); then
     echo -e "${STY_YELLOW}[$0]: $name: cannot build (clone/pull failed — network issue?)${STY_RST}"
     return 1
@@ -346,6 +346,14 @@ function _ensure_hyprland_plugin(){
 
 _install_plugin_rebuild_hook(){
   local name="$1"
+  # mainstream-system ships /usr/share/libalpm/hooks/95-$name-rebuild.hook;
+  # installing a copy in /etc/pacman.d/hooks/ would shadow the packaged hook.
+  if [[ -f "/usr/share/libalpm/hooks/95-$name-rebuild.hook" ]]; then
+    try sudo rm -f "/etc/pacman.d/hooks/95-$name-rebuild.hook"
+    try sudo rm -rf "/usr/local/lib/$name"
+    echo -e "${STY_GREEN}[$0]: Using packaged pacman rebuild hook for $name (mainstream-system).${STY_RST}"
+    return 0
+  fi
   local _rebuild_src="$REPO_ROOT/sdata/$name/rebuild.sh"
   local _hook_src="$REPO_ROOT/sdata/$name/95-$name-rebuild.hook"
   local _conf_src="$REPO_ROOT/sdata/$name/$name.conf"
@@ -586,11 +594,11 @@ function install_google_sans_flex(){
   x cd "$src_dir"
   try git init -b main
   try git remote add origin "$src_url"
-  x git pull origin main 
-  x git submodule update --init --recursive
+  x git fetch --depth=1 origin main
+  x git reset --hard FETCH_HEAD
+  x git submodule update --init --recursive --depth=1
   warning_overwrite
   rsync_dir "$src_dir" "$target_dir" 
-  x fc-cache -fv
   x cd "$REPO_ROOT"
   record_installed "$target_dir"
 }
@@ -1150,6 +1158,10 @@ if [[ ! "$OS_GROUP_ID" == "fedora" ]]; then
     v sync_google_sans_flex_systemwide
   fi
 fi
+
+# Refresh user fontconfig cache once now that fonts.conf and Google Sans Flex
+# are in place (2.setups.sh defers its fc-cache run during `./setup install`).
+v fc-cache -f >/dev/null 2>&1 || true
 
 showfun setup_hyprland_plugins
 v setup_hyprland_plugins

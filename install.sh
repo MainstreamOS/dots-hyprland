@@ -96,7 +96,7 @@ if [[ -d "$CLONE_DIR/.git" ]]; then
 else
     say "Cloning $REPO_URL ($REPO_BRANCH) → $CLONE_DIR..."
     mkdir -p "$(dirname "$CLONE_DIR")"
-    git clone --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR"
+    git clone --filter=blob:none --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR"
 fi
 
 # Both channels land on a branch rather than a detached HEAD: setup's branch

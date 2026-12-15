@@ -133,6 +133,14 @@ PROVISION_SKEL_EXCLUDES=(
     '/.local/state/quickshell/user/first_run.txt'
 )
 
+# Test and bytecode paths that nothing in a home runs. Hide rules, so they are
+# never copied and --delete removes any stale copies.
+PROVISION_DEV_HIDES=(
+    '*/tests/'
+    '__pycache__/'
+    '*.pyc'
+)
+
 # skel is what the next account is seeded from. An empty exclusion list would
 # mirror the tree over it with deletions and nothing held back, taking the
 # pre-baked virtualenv and the plugin binaries with it, so that returns 2
@@ -141,6 +149,7 @@ provision_refresh_skel() {  # $1 = dotfiles tree
     local ex args=()
     for ex in "${PROVISION_SKEL_EXCLUDES[@]+"${PROVISION_SKEL_EXCLUDES[@]}"}"; do args+=( --exclude="$ex" ); done
     (( ${#args[@]} )) || return 2
+    for ex in "${PROVISION_DEV_HIDES[@]+"${PROVISION_DEV_HIDES[@]}"}"; do args+=( --filter="H $ex" ); done
     rsync -a --delete "${args[@]}" "$1/" /etc/skel/ >/dev/null 2>&1 || return 1
     chown -R root:root /etc/skel 2>/dev/null || true
 }
@@ -242,6 +251,7 @@ provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just crea
         return 0
     fi
     for ex in "${PROVISION_SKEL_EXCLUDES[@]}"; do args+=( --exclude="$ex" ); done
+    for ex in "${PROVISION_DEV_HIDES[@]+"${PROVISION_DEV_HIDES[@]}"}"; do args+=( --filter="H $ex" ); done
 
     # A home that useradd seeded moments ago holds nothing but skel's copy of
     # it, so a file skel has and the release does not is stale rather than the

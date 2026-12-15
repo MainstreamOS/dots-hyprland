@@ -10,7 +10,7 @@ install-Rubik(){
   x cd $REPO_ROOT/cache/Rubik
   try git init -b main
   try git remote add origin https://github.com/googlefonts/rubik.git
-  x git pull origin main && git submodule update --init --recursive
+  x git fetch --depth=1 origin main && git reset --hard FETCH_HEAD && git submodule update --init --recursive --depth=1
 	x sudo mkdir -p /usr/local/share/fonts/TTF/
 	x sudo cp fonts/variable/Rubik*.ttf /usr/local/share/fonts/TTF/
 	x sudo mkdir -p /usr/local/share/licenses/ttf-rubik/
@@ -24,7 +24,7 @@ install-Gabarito(){
   x cd $REPO_ROOT/cache/Gabarito
   try git init -b main
   try git remote add origin https://github.com/naipefoundry/gabarito.git
-  x git pull origin main && git submodule update --init --recursive
+  x git fetch --depth=1 origin main && git reset --hard FETCH_HEAD && git submodule update --init --recursive --depth=1
 	x sudo mkdir -p /usr/local/share/fonts/TTF/
 	x sudo cp fonts/ttf/Gabarito*.ttf /usr/local/share/fonts/TTF/
 	x sudo mkdir -p /usr/local/share/licenses/ttf-gabarito/
@@ -51,7 +51,7 @@ install-MicroTeX(){
   x cd $REPO_ROOT/cache/MicroTeX
   try git init -b master
   try git remote add origin https://github.com/NanoMichael/MicroTeX.git
-  x git pull origin master && git submodule update --init --recursive
+  x git fetch --depth=1 origin master && git reset --hard FETCH_HEAD && git submodule update --init --recursive --depth=1
   x mkdir -p build
   x cd build
   x cmake ..
