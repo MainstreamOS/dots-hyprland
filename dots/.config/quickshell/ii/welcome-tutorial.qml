@@ -5263,7 +5263,7 @@ ApplicationWindow {
         // animation is driven by AnimatedTabIndexPair off `currentWs`.
         Timer {
             interval: 1900
-            running: true
+            running: card2.visible
             repeat: true
             onTriggered: {
                 let next = card2.currentWs + card2.cycleDir
@@ -5512,11 +5512,12 @@ ApplicationWindow {
                                                     }
                                                     Image {
                                                         anchors.fill: parent
-                                                        source: card6.imageDir + "/spotify.png"
+                                                        source: card6.imageDir + "/spotify.webp"
+                                                        sourceSize: Qt.size(Math.max(1, Math.ceil(tile3.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(tile3.height * Screen.devicePixelRatio)))
                                                         fillMode: Image.PreserveAspectFit
                                                         smooth: true
                                                         asynchronous: true
-                                                        layer.enabled: true
+                                                        layer.enabled: parent.visible
                                                         layer.effect: OpacityMask {
                                                             maskSource: Rectangle {
                                                                 width: tile3.width
@@ -5700,11 +5701,12 @@ ApplicationWindow {
 
                                     Image {
                                         anchors.fill: parent
-                                        source: card6.imageDir + "/spotify.png"
+                                        source: card6.imageDir + "/spotify.webp"
+                                        sourceSize: Qt.size(Math.max(1, Math.ceil(thumbContainer.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(thumbContainer.height * Screen.devicePixelRatio)))
                                         fillMode: Image.PreserveAspectFit
                                         smooth: true
                                         asynchronous: true
-                                        layer.enabled: true
+                                        layer.enabled: previewPopup.visible
                                         layer.effect: OpacityMask {
                                             maskSource: Rectangle {
                                                 width: thumbContainer.width
@@ -8469,11 +8471,12 @@ readonly property var drawerApps: root.drawerApps
 
                                     Image {
                                         anchors.fill: parent
-                                        source: card5.imageDir + "/files-downloads.png"
+                                        source: card5.imageDir + "/files-downloads.webp"
+                                        sourceSize: Qt.size(Math.max(1, Math.ceil(sourceNautilus.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(sourceNautilus.height * Screen.devicePixelRatio)))
                                         fillMode: Image.PreserveAspectFit
                                         smooth: true
                                         asynchronous: true
-                                        layer.enabled: true
+                                        layer.enabled: card5.visible
                                         layer.effect: OpacityMask {
                                             maskSource: Rectangle {
                                                 width: sourceNautilus.width
@@ -8541,11 +8544,12 @@ readonly property var drawerApps: root.drawerApps
 
                                     Image {
                                         anchors.fill: parent
-                                        source: card5.imageDir + "/files-documents.png"
+                                        source: card5.imageDir + "/files-documents.webp"
+                                        sourceSize: Qt.size(Math.max(1, Math.ceil(destNautilus.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(destNautilus.height * Screen.devicePixelRatio)))
                                         fillMode: Image.PreserveAspectFit
                                         smooth: true
                                         asynchronous: true
-                                        layer.enabled: true
+                                        layer.enabled: card5.visible
                                         layer.effect: OpacityMask {
                                             maskSource: Rectangle {
                                                 width: destNautilus.width
@@ -8760,9 +8764,9 @@ readonly property var drawerApps: root.drawerApps
             Translation.tr("Open the App Store to browse curated categories, search by name, and install — or uninstall — anything you find. It also keeps every installed app up to date for you.")
         ]
         readonly property var sectionImages: [
-            ["files-home.png", "files-home-custom.png"],
-            ["settings-1.png", "settings-2.png", "settings-3.png", "settings-4.png", "settings-5.png", "settings-6.png", "settings-7.png"],
-            ["store-1.png", "store-2.png", "store-3.png"]
+            ["files-home.webp", "files-home-custom.webp"],
+            ["settings-1.webp", "settings-2.webp", "settings-3.webp", "settings-4.webp", "settings-5.webp", "settings-6.webp", "settings-7.webp"],
+            ["store-1.webp", "store-2.webp", "store-3.webp"]
         ]
         readonly property var sectionIcons: [
             "system-file-manager.svg",
@@ -9048,14 +9052,16 @@ readonly property var drawerApps: root.drawerApps
                                             required property string modelData
                                             anchors.fill: parent
                                             source: card7.imageDir + "/" + modelData
+                                            sourceSize: Qt.size(Math.max(1, Math.ceil(appWindow12.width * Screen.devicePixelRatio)), Math.max(1, Math.ceil(appWindow12.height * Screen.devicePixelRatio)))
                                             fillMode: Image.PreserveAspectFit
                                             smooth: true
                                             asynchronous: true
+                                            visible: opacity > 0
                                             opacity: card7.currentImage === index ? 1 : 0
                                             Behavior on opacity {
                                                 NumberAnimation { duration: 380; easing.type: Easing.InOutQuad }
                                             }
-                                            layer.enabled: true
+                                            layer.enabled: visible
                                             layer.effect: OpacityMask {
                                                 maskSource: Rectangle {
                                                     width: appWindow12.width
