@@ -259,8 +259,10 @@ adopt_schedule() {
 # of the schedule's. Noon names the day; a time the clock skips on a daylight saving change
 # lands an hour later, as the shell's own schedule has it.
 slot_on_day() {
-    local offset=$1 ymd wd first second at midnight
-    read -r ymd wd < <(tool date -d "@$(( noon + offset * 86400 ))" '+%F %w' 2>/dev/null) || return 1
+    local offset=$1 day_noon ymd wd first second at midnight
+    day_noon=$(( noon + offset * 86400 ))
+    printf -v ymd '%(%F)T' "$day_noon"
+    printf -v wd '%(%w)T' "$day_noon"
     first=$day second=$(( (day + 3) % 7 ))
     [[ $wd == "$first" ]] || { [[ $frequency == twice && $wd == "$second" ]] || return 1; }
     if ! at=$(tool date -d "$ymd $time" +%s 2>/dev/null); then
@@ -285,7 +287,7 @@ due_slot() {
 is_due() {
     local slot last=0
     printf -v now '%(%s)T' -1
-    today=$(tool date -d "@$now" +%F 2>/dev/null) || return 1
+    printf -v today '%(%F)T' "$now"
     noon=$(tool date -d "$today 12:00" +%s 2>/dev/null) || return 1
     slot=$(due_slot) || return 1
     (( slot - 3600 > set_at )) || return 1

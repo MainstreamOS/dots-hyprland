@@ -133,42 +133,37 @@ forget() {
     [[ ! -e $RULE && ! -L $RULE ]]
 }
 
-# Written under a name with a dot in it, which sudo skips, and moved to its real name
-# only once visudo has read it: sudo would otherwise meet a rule that is half written.
-write_rule() {
-    TMP=$(tool mktemp -- "$SUDOERS_DIR/.zz-mainstream-auto-update-$uid.XXXXXX") || { TMP=""; return 1; }
-    printf '#%s ALL=(root) NOPASSWD: %s\n' "$uid" "$ENTRY" >"$TMP" \
-        && tool visudo -cf "$TMP" >/dev/null \
-        && tool chmod 0440 -- "$TMP" \
-        && tool mv -fT -- "$TMP" "$RULE" \
+# Written under its name with a dot in front, and moved to its real name whole.
+write_file() {  # $1 = file, $2 = mode, $3 = content, then a check the copy must pass first
+    local target=$1 mode=$2 content=$3
+    shift 3
+    TMP=$(tool mktemp -- "${target%/*}/.${target##*/}.XXXXXX") || { TMP=""; return 1; }
+    printf '%s' "$content" >"$TMP" \
+        && { (( $# == 0 )) || "$@" "$TMP" >/dev/null; } \
+        && tool chmod "$mode" -- "$TMP" \
+        && tool mv -fT -- "$TMP" "$target" \
         && TMP="" && return 0
     tool rm -f -- "$TMP"
     TMP=""
     return 1
 }
 
+# sudo skips a name with a dot in it, and the rule takes its real name only once visudo
+# has read it: sudo would otherwise meet a rule that is half written.
+write_rule() {
+    local rule
+    printf -v rule '#%s ALL=(root) NOPASSWD: %s\n' "$uid" "$ENTRY"
+    write_file "$RULE" 0440 "$rule" tool visudo -cf
+}
+
 write_marker() {
-    TMP=$(tool mktemp -- "$STATE_DIR/.$uid.XXXXXX") || { TMP=""; return 1; }
-    printf '%s\n' "$login" >"$TMP" \
-        && tool chmod 0644 -- "$TMP" \
-        && tool mv -fT -- "$TMP" "$MARKER" \
-        && TMP="" && return 0
-    tool rm -f -- "$TMP"
-    TMP=""
-    return 1
+    write_file "$MARKER" 0644 "$login"$'\n'
 }
 
 # Its time of writing is when it took effect: auto-update lets go of slots whose notice
 # came before that, as the shell does when its schedule changes.
 write_schedule() {
-    TMP=$(tool mktemp -- "$STATE_DIR/.$uid.schedule.XXXXXX") || { TMP=""; return 1; }
-    printf 'frequency=%s\nday=%s\ntime=%s\n' "$frequency" "$day" "$time" >"$TMP" \
-        && tool chmod 0644 -- "$TMP" \
-        && tool mv -fT -- "$TMP" "$SCHEDULE" \
-        && TMP="" && return 0
-    tool rm -f -- "$TMP"
-    TMP=""
-    return 1
+    write_file "$SCHEDULE" 0644 "frequency=$frequency"$'\n'"day=$day"$'\n'"time=$time"$'\n'
 }
 
 # Asked as the account, the way the shell will ask: a rule further down in sudoers can still
