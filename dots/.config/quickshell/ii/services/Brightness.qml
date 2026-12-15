@@ -87,9 +87,17 @@ Singleton {
 
     reloadableId: "brightness"
 
+    function hasExternalMonitor(): bool {
+        return monitors.some(m => !/^(eDP|LVDS|DSI)/i.test(m.screen?.name ?? ""));
+    }
+
     onMonitorsChanged: {
         ddcMonitors = [];
-        ddcProc.running = true;
+        if (hasExternalMonitor()) {
+            ddcProc.running = true;
+        } else {
+            Qt.callLater(() => root.ddcDetectFinished());
+        }
     }
 
     function initializeMonitor(i: int): void {
@@ -164,7 +172,7 @@ Singleton {
             }
         }
         onMultipliedBrightnessChanged: {
-            if (monitor.animationEnabled) syncBrightness();
+            if (monitor.animateChanges) syncBrightness();
             else setTimer.restart();
         }
 
@@ -272,14 +280,12 @@ Singleton {
             Process {
                 id: screenshotProc
                 command: ["bash", "-c",
-                    `mkdir -p '${StringUtils.shellSingleQuoteEscape(root.screenshotDir)}'`
-                    + ` && grim -o '${StringUtils.shellSingleQuoteEscape(screenScope.screenName)}' -`
+                    `grim -o '${StringUtils.shellSingleQuoteEscape(screenScope.screenName)}' -`
                     + ` | magick png:- -colorspace Gray -format "%[fx:mean*100]" info:`
                 ]
                 stdout: StdioCollector {
                     id: lightnessCollector
                     onStreamFinished: {
-                        Quickshell.execDetached(["rm", screenScope.screenshotPath]); // Cleanup
                         const lightness = lightnessCollector.text
                         const newMultiplier = root.brightnessMultiplierForLightness(parseFloat(lightness))
                         Brightness.getMonitorForScreen(screenScope.modelData).setBrightnessMultiplier(newMultiplier)

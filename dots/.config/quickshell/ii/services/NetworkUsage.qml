@@ -38,7 +38,7 @@ Singleton {
     // A slot a narrow screen hides still counts: telling it apart would cost
     // more than one small read a second.
     readonly property bool watching: ObjectUtils.layoutHasEnabledWidget(Config.options.bar.layout, "network")
-        && GlobalStates.barOpen && !GlobalStates.screenLocked
+        && GlobalStates.barOpen && !GlobalStates.screenLocked && !Appearance.sizes.barIsIsland
 
     function formatRate(bytesPerSecond) {
         return Rates.formatRate(bytesPerSecond);

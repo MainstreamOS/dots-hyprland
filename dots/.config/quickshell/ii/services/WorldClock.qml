@@ -1,5 +1,6 @@
 pragma Singleton
 import qs
+import qs.services
 import qs.modules.common
 import QtQuick
 import Quickshell
@@ -143,13 +144,12 @@ Singleton {
     }
     readonly property bool use24h: root.ampmToken === ""
 
-    property var now: new Date()
-    Timer {
-        interval: 1000
-        running: root.active
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: root.now = new Date()
+    // Displays HH:MM only; bind to DateTime.clock.minutes instead of a 1s timer.
+    readonly property var now: {
+        if (root.active) {
+            void DateTime.clock.minutes
+        }
+        return new Date()
     }
 
     property var offsetCache: ({})

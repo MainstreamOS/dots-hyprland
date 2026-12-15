@@ -1,0 +1,33 @@
+#!/bin/bash
+# Stands in for hyprctl: logs each call and answers from canned JSON. The test switches
+# activeworkspace to "unsafe state" (as with no monitor focused) and moves the bar's
+# reserved space through files in $SVC_CTL.
+echo "hyprctl $*" >> "$SVC_CTL/calls.log"
+reserved=40
+[[ -r "$SVC_CTL/reserved" ]] && reserved=$(<"$SVC_CTL/reserved")
+answer() {
+  case "$1" in
+    clients) printf '[{"address": "0x1", "title": "a {b} \\"c\\"", "workspace": {"id": 1, "name": "1"}, "monitor": 0}]' ;;
+    monitors) printf '[{"id": 0, "name": "DP-1", "reserved": [0, %s, 0, 0], "dpmsStatus": true}]' "$reserved" ;;
+    layers) printf '{"DP-1": {"levels": {"0": [], "1": []}}}' ;;
+    workspaces) printf '[{"id": 1, "name": "1"}, {"id": 2147483646, "name": "lock"}]' ;;
+    activeworkspace)
+      if [[ -e "$SVC_CTL/unsafe" ]]; then printf 'unsafe state'; else printf '{"id": 1, "name": "1"}'; fi ;;
+    *) printf 'unknown request' ;;
+  esac
+}
+if [[ "$1" == "--batch" ]]; then
+  IFS=';' read -r -a parts <<< "$2"
+  first=1
+  for part in "${parts[@]}"; do
+    (( first )) || printf '\n\n'
+    first=0
+    answer "${part#j/}"
+  done
+  echo
+elif [[ "$1" == "-j" ]]; then
+  answer "$2"
+  echo
+else
+  exit 1
+fi

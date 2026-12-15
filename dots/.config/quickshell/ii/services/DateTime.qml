@@ -73,36 +73,43 @@ Singleton {
         return ((time.hour % 12) || 12) + ":" + String(time.minute).padStart(2, "0") + " " + (time.hour < 12 ? root.amText : root.pmText);
     }
 
+    function updateUptime() {
+        const textUptime = fileUptime.text();
+        const uptimeSeconds = Number(textUptime.split(" ")[0] ?? 0);
+
+        // Convert seconds to days, hours, and minutes
+        const days = Math.floor(uptimeSeconds / 86400);
+        const hours = Math.floor((uptimeSeconds % 86400) / 3600);
+        const minutes = Math.floor((uptimeSeconds % 3600) / 60);
+
+        // Build the formatted uptime string
+        let formatted = "";
+        if (days > 0)
+            formatted += `${days}d`;
+        if (hours > 0)
+            formatted += `${formatted ? ", " : ""}${hours}h`;
+        if (minutes > 0 || !formatted)
+            formatted += `${formatted ? ", " : ""}${minutes}m`;
+        uptime = formatted;
+        // Read again just after the uptime reaches its next whole minute.
+        if (uptimeSeconds >= 0)
+            uptimeTimer.interval = Math.ceil((60 - uptimeSeconds % 60) * 1000) + 50;
+    }
+
+    // Only the right sidebar shows uptime, so read it when the sidebar opens
+    // and on each uptime minute while it stays open.
     Timer {
-        interval: 10
-        running: true
+        id: uptimeTimer
+        running: GlobalStates.sidebarRightOpen
         repeat: true
-        onTriggered: {
-            fileUptime.reload();
-            const textUptime = fileUptime.text();
-            const uptimeSeconds = Number(textUptime.split(" ")[0] ?? 0);
-
-            // Convert seconds to days, hours, and minutes
-            const days = Math.floor(uptimeSeconds / 86400);
-            const hours = Math.floor((uptimeSeconds % 86400) / 3600);
-            const minutes = Math.floor((uptimeSeconds % 3600) / 60);
-
-            // Build the formatted uptime string
-            let formatted = "";
-            if (days > 0)
-                formatted += `${days}d`;
-            if (hours > 0)
-                formatted += `${formatted ? ", " : ""}${hours}h`;
-            if (minutes > 0 || !formatted)
-                formatted += `${formatted ? ", " : ""}${minutes}m`;
-            uptime = formatted;
-            interval = Config.options?.resources?.updateInterval ?? 3000;
-        }
+        triggeredOnStart: true
+        onTriggered: fileUptime.reload()
     }
 
     FileView {
         id: fileUptime
-
         path: "/proc/uptime"
+        preload: true
+        onLoaded: root.updateUptime()
     }
 }

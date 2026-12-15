@@ -9,7 +9,9 @@ pragma ComponentBehavior: Bound
 
 Singleton {
     id: root
-    property bool hdrActive: false
+    readonly property bool hdrActive: HyprlandData.monitors.some(m =>
+        m.colorManagementPreset === "hdr" || m.colorManagementPreset === "hdredid"
+    )
     property bool barOpen: true
     // The dock's edge rule lives in Appearance, which cannot reach this file,
     // and the Hug dock is free of the bar's edge while the bar is put away.
@@ -269,33 +271,9 @@ Singleton {
         }
     }
 
-    // ── HDR detection: poll hyprctl for active HDR color management ──
-    Process {
-        id: hdrCheckProc
-        command: ["hyprctl", "monitors", "-j"]
-        property string output: ""
-        stdout: SplitParser {
-            onRead: data => hdrCheckProc.output += data
-        }
-        onExited: {
-            try {
-                let monitors = JSON.parse(hdrCheckProc.output);
-                root.hdrActive = monitors.some(m =>
-                    m.colorManagementPreset === "hdr" || m.colorManagementPreset === "hdredid"
-                );
-            } catch(e) {
-                root.hdrActive = false;
-            }
-            hdrCheckProc.output = "";
-        }
-    }
-
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (event.name === "configreloaded" || event.name === "monitoraddedv2" || event.name === "monitorremoved")
-                hdrCheckProc.running = true;
-
             // Scroll-overview (Hyprland plugin) emits these on open/close via
             // g_pEventManager->postEvent. effectiveFakeScreenRounding follows
             // this flag, so the screen corners hide for the overview's lifetime
@@ -344,10 +322,6 @@ Singleton {
             if (root.sessionLockWatched && (answer === "true" || answer === "false"))
                 root._compositorLocked = answer === "true";
         }
-    }
-
-    Component.onCompleted: {
-        hdrCheckProc.running = true;
     }
 
     GlobalShortcut {

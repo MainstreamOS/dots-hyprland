@@ -31,17 +31,37 @@ Singleton {
         return Qt.locale().name;
     }
 
+    property bool _languagesScanned: false
+
+    function scanLanguages() {
+        if (root._languagesScanned)
+            return;
+        root._languagesScanned = true;
+        scanLanguagesProcess.running = true;
+        scanGeneratedLanguagesProcess.running = true;
+    }
+
+    // Only auxiliary windows (Settings, Welcome) show a language picker; defer
+    // via callLater so shell.qml marks Directories._clearCachesEnabled first.
+    Component.onCompleted: {
+        Qt.callLater(() => {
+            if (!Directories._clearCachesEnabled)
+                root.scanLanguages();
+        });
+    }
+
     TranslationScanner {
         id: scanLanguagesProcess
         translationsDir: root.translationsDir
         onLanguagesScanned: (languages) => {
-            root.availableLanguages = [...languages];
+            root.availableLanguages = languages.length > 0 ? [...languages] : ["en_US"];
         }
     }
 
     TranslationScanner {
         id: scanGeneratedLanguagesProcess
         translationsDir: root.generatedTranslationsDir
+        fallbackLanguages: []
         onLanguagesScanned: (languages) => {
             root.availableGeneratedLanguages = [...languages];
         }
@@ -51,7 +71,14 @@ Singleton {
         print("[Translation] Language changed to", root.languageCode);
         translationFileView.languageCode = root.languageCode;
         generatedTranslationFileView.languageCode = root.languageCode;
-        translationFileView.reread();
+        if (root.languageCode === "en_US") {
+            // Source strings are already en_US; skip reading/parsing en_US.json at runtime.
+            translationFileView.path = "";
+            root.translations = ({});
+            root.isLoading = false;
+        } else {
+            translationFileView.reread();
+        }
         generatedTranslationFileView.reread();
     }
 
@@ -100,23 +127,26 @@ Singleton {
     component TranslationScanner: Process {
         id: translationScanner
         required property string translationsDir
+        property var fallbackLanguages: ["en_US"]
         signal languagesScanned(var languages)
 
-        command: ["find", translationScanner.translationsDir, "-name", "*.json", "-exec", "basename", "{}", ".json", ";"]
-        running: true
+        command: ["find", translationScanner.translationsDir, "-maxdepth", "1", "-name", "*.json", "-printf", "%f\n"]
+        running: false
 
         stdout: StdioCollector {
             id: languagesCollector
             onStreamFinished: {
-                const output = languagesCollector.text;
-                const files = output.trim().split('\n').map(f => f.trim());
+                const output = languagesCollector.text.trim();
+                const files = output
+                    ? output.split('\n').map(f => f.trim().replace(/\.json$/, "")).filter(Boolean)
+                    : [];
                 translationScanner.languagesScanned(files);
             }
         }
 
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0) {
-                translationScanner.languagesScanned(["en_US"]);
+                translationScanner.languagesScanned(translationScanner.fallbackLanguages);
             }
         }
     }

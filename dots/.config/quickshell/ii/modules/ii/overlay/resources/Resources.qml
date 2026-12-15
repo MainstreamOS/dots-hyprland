@@ -54,7 +54,7 @@ StyledOverlayWidget {
             props.push({
                 icon: "bolt",
                 label: Translation.tr("Load:"),
-                value: ` ${Math.round(GpuUsage.dGpuUsage * 100)} %`
+                value: GpuUsage.dGpuAsleep ? "--" : ` ${Math.round(GpuUsage.dGpuUsage * 100)} %`
             })
         }
 
@@ -62,7 +62,7 @@ StyledOverlayWidget {
             props.push({
                 icon: "clock_loader_60",
                 label: Translation.tr("VRAM:"),
-                value: ` ${Math.round(GpuUsage.dGpuVramUsedGB * 10) / 10} / ${Math.round(GpuUsage.dGpuVramTotalGB * 10) / 10} GB`
+                value: GpuUsage.dGpuAsleep ? "--" : ` ${Math.round(GpuUsage.dGpuVramUsedGB * 10) / 10} / ${Math.round(GpuUsage.dGpuVramTotalGB * 10) / 10} GB`
             })
         }
 
@@ -70,7 +70,7 @@ StyledOverlayWidget {
             props.push({
                 icon: "thermometer",
                 label: Translation.tr("Temp:"),
-                value: `${GpuUsage.dGpuTemperature} °C`
+                value: GpuUsage.dGpuAsleep ? "--" : `${GpuUsage.dGpuTemperature} °C`
             })
         }
 
@@ -94,7 +94,8 @@ StyledOverlayWidget {
             props.push({
                 icon: "air",
                 label: Translation.tr("Fan:"),
-                value: GpuUsage.dGpuVendor === "nvidia" ? `${GpuUsage.dGpuFanUsage} %` :
+                value: GpuUsage.dGpuAsleep ? "--" :
+                       GpuUsage.dGpuVendor === "nvidia" ? `${GpuUsage.dGpuFanUsage} %` :
                        GpuUsage.dGpuFanRpm > 0 ? `${GpuUsage.dGpuFanRpm} RPM` : "0"
             })
         }
@@ -103,7 +104,7 @@ StyledOverlayWidget {
             props.push({
                 icon: "power",
                 label: Translation.tr("Power:"),
-                value: `${GpuUsage.dGpuPower} W / ${GpuUsage.dGpuPowerLimit} W`
+                value: GpuUsage.dGpuAsleep ? "--" : `${GpuUsage.dGpuPower} W / ${GpuUsage.dGpuPowerLimit} W`
             })
         }
 

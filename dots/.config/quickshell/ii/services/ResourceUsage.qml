@@ -78,16 +78,24 @@ Singleton {
         updateDiskUsageHistory();
     }
 
+    property bool _coretempReady: false
+
     Process {
         id: diskProc
-        command: ["sh", "-c", "df -k / | awk 'NR==2{print $2,$3,$4}'"]
+        command: ["df", "-Pk", "/"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const parts = text.trim().split(" ").map(Number);
-                if (parts.length >= 3 && parts[0] > 0) {
-                    root.diskTotal = parts[0];
-                    root.diskUsed = parts[1];
-                    root.diskFree = parts[2];
+                const lines = text.trim().split("\n");
+                if (lines.length >= 2) {
+                    const parts = lines[1].trim().split(/\s+/);
+                    const total = Number(parts[1]);
+                    const used = Number(parts[2]);
+                    const free = Number(parts[3]);
+                    if (total > 0 && !isNaN(used) && !isNaN(free)) {
+                        root.diskTotal = total;
+                        root.diskUsed = used;
+                        root.diskFree = free;
+                    }
                 }
             }
         }
@@ -153,9 +161,13 @@ Singleton {
             }
             
 
-            //read cpu temp
-            tempProc.running = true
-            diskProc.running = true
+            // Read CPU temp via FileView (no subprocess fork)
+            if (root._coretempReady)
+                fileCoretemp.reload();
+
+            // Only the desktop widget shows disk usage.
+            if (root.desktopWatching)
+                diskProc.running = true;
 
             root.updateHistories();
         }
@@ -191,23 +203,25 @@ Singleton {
       }
 
 
-    Process { // only run this once
-      id: fileCreationtempProc
-      running: true
-      command: ["bash", "-c", `${Directories.scriptPath}/cpu/coretemp.sh`.replace(/file:\/\//, "")]
-    }
-    
-      Process { // only run this once
-      id: tempProc
-      running: true
-      command: ["bash", "-c", "cat /tmp/quickshell/coretemp"]
-      stdout: StdioCollector {
-        onStreamFinished: {
-                cpuTemperature = Number(this.text) / 1000;
-
-            }
+    Process { // only run this once to create the /tmp/quickshell/coretemp symlink
+        id: fileCreationtempProc
+        running: true
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/cpu/coretemp.sh`)]
+        onExited: {
+            root._coretempReady = true;
+            fileCoretemp.reload();
         }
+    }
 
+    FileView {
+        id: fileCoretemp
+        path: root._coretempReady ? "/tmp/quickshell/coretemp" : ""
+        printErrors: false
+        onLoaded: {
+            const raw = Number(fileCoretemp.text().trim());
+            if (!isNaN(raw))
+                root.cpuTemperature = raw / 1000;
+        }
     }
 
 }

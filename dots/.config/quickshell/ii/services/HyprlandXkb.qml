@@ -36,50 +36,57 @@ Singleton {
     // Update the layout code according to the layout name (Hyprland gives the name not the code)
     onCurrentLayoutNameChanged: root.updateLayoutCode()
     function updateLayoutCode() {
+        if (!currentLayoutName)
+            return;
         if (cachedLayoutCodes.hasOwnProperty(currentLayoutName)) {
             root.currentLayoutCode = cachedLayoutCodes[currentLayoutName];
+        } else if (baseLayoutFile.loaded) {
+            root._resolveLayoutCode(baseLayoutFile.text());
         } else {
-            getLayoutProc.running = true;
+            if (baseLayoutFile.path !== root.baseLayoutFilePath)
+                baseLayoutFile.path = root.baseLayoutFilePath;
+            else
+                baseLayoutFile.reload();
         }
     }
 
-    // Get the layout code from the base.lst file by grabbing the line with the current layout name
-    Process {
-        id: getLayoutProc
-        command: ["cat", root.baseLayoutFilePath]
+    function _resolveLayoutCode(text) {
+        const targetDescription = root.currentLayoutName;
+        if (!targetDescription || !text)
+            return;
+        const lines = text.split("\n");
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i];
+            const trimmed = line.trim();
+            // Skip comment lines and empty lines
+            if (!trimmed || trimmed.startsWith('!'))
+                continue;
 
-        stdout: StdioCollector {
-            id: layoutCollector
+            // Match layout: (whitespace + ) key + whitespace + description
+            const matchLayout = line.match(/^\s*(\S+)\s+(.+)$/);
+            if (matchLayout && matchLayout[2] === targetDescription) {
+                root.cachedLayoutCodes[matchLayout[2]] = matchLayout[1];
+                root.currentLayoutCode = matchLayout[1];
+                return;
+            }
 
-            onStreamFinished: {
-                const lines = layoutCollector.text.split("\n");
-                const targetDescription = root.currentLayoutName;
-                const foundLine = lines.find(line => {
-                    // Skip comment lines and empty lines
-                    if (!line.trim() || line.trim().startsWith('!'))
-                        return false;
-
-                    // Match layout: (whitespace + ) key + whitespace + description
-                    const matchLayout = line.match(/^\s*(\S+)\s+(.+)$/);
-                    if (matchLayout && matchLayout[2] === targetDescription) {
-                        root.cachedLayoutCodes[matchLayout[2]] = matchLayout[1];
-                        root.currentLayoutCode = matchLayout[1];
-                        return true;
-                    }
-
-                    // Match variant: (whitespace + ) variant + whitespace + key + whitespace + description
-                    const matchVariant = line.match(/^\s*(\S+)\s+(\S+)\s+(.+)$/);
-                    if (matchVariant && matchVariant[3] === targetDescription) {
-                        const complexLayout = matchVariant[2] + matchVariant[1];
-                        root.cachedLayoutCodes[matchVariant[3]] = complexLayout;
-                        root.currentLayoutCode = complexLayout;
-                        return true;
-                    }
-                    
-                    return false;
-                });
+            // Match variant: (whitespace + ) variant + whitespace + key + whitespace + description
+            const matchVariant = line.match(/^\s*(\S+)\s+(\S+)\s+(.+)$/);
+            if (matchVariant && matchVariant[3] === targetDescription) {
+                const complexLayout = matchVariant[2] + matchVariant[1];
+                root.cachedLayoutCodes[matchVariant[3]] = complexLayout;
+                root.currentLayoutCode = complexLayout;
+                return;
             }
         }
+    }
+
+    // Read base.lst directly via FileView instead of forking `cat`.
+    FileView {
+        id: baseLayoutFile
+        path: ""
+        preload: true
+        onLoaded: root._resolveLayoutCode(baseLayoutFile.text())
     }
 
     // A layout change reaches here once per keyboard, and a mouse or a headset

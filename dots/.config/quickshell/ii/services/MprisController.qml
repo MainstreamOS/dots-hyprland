@@ -117,7 +117,14 @@ Singleton {
 		interval: 150
 		onTriggered: {
 			const names = Mpris.players.values.map(p => p.dbusName ?? "").filter(n => n.length > 0);
+			const hasBridge = names.some(n => root.isFirefoxMprisBridge(n) || root.isChromiumMprisBridge(n));
+			const hasBuiltin = hasBridge && names.some(n => root.isBuiltinBrowserPlayer(n));
 			coveredBuiltinsProc.running = false;
+			if (!hasBuiltin) {
+				if (root.coveredBuiltins.length > 0)
+					root.coveredBuiltins = [];
+				return;
+			}
 			coveredBuiltinsProc.command = [Quickshell.shellPath("scripts/mpris/covered-builtins.sh"), ...names];
 			coveredBuiltinsProc.running = true;
 		}

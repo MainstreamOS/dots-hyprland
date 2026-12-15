@@ -15,6 +15,8 @@ Singleton {
     property string dGpuName: ""
     property string dGpuVendor: ""
     property bool dGpuAvailable: false
+    // A sleeping card is listed without readings, since reading it would wake it.
+    property bool dGpuAsleep: false
     property double dGpuUsage: 0
     property double dGpuVramUsage: 0
     property double dGpuTemperature: 0
@@ -70,11 +72,24 @@ Singleton {
         && (GlobalStates.overlayOpen || Persistent.states.overlay.resources.pinned)
     property int islandWatchers: 0
 
+    readonly property bool watching: (Config.options?.resources?.enableGpu !== false)
+        && (root.barWatching || root.overlayWatching || root.islandWatchers > 0)
+    property bool _probedOnce: false
+
+    function _probeIfNeeded() {
+        if (root.watching && !root._probedOnce) {
+            root._probedOnce = true;
+            dGpuinfoProc.running = true;
+            iGpuinfoProc.running = true;
+        }
+    }
+
+    onWatchingChanged: root._probeIfNeeded()
+    Component.onCompleted: root._probeIfNeeded()
+
     Timer {
         interval: Config.options?.resources?.updateInterval ?? 3000
-        running: (Config.options?.resources?.enableGpu !== false)
-            && (root.barWatching || root.overlayWatching || root.islandWatchers > 0)
-            && (root.iGpuAvailable || root.dGpuAvailable)
+        running: root.watching && (root.iGpuAvailable || root.dGpuAvailable)
         repeat: true
         triggeredOnStart: true
         onTriggered: {
@@ -85,8 +100,8 @@ Singleton {
 
     Process {
         id: dGpuinfoProc
-        command: ["bash", "-c", `${Directories.scriptPath}/gpu/get_dgpuinfo.sh`.replace(/file:\/\//, "")]
-        running: true
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/gpu/get_dgpuinfo.sh`)]
+        running: false
         environment: {
             "AMD_GPU_CARD": Config.options?.resources?.gpu?.dgpuCard || "",
             "INTEL_GPU_CARD": Config.options?.resources?.gpu?.dgpuCard || ""
@@ -99,6 +114,7 @@ Singleton {
 
                     // Empty object means no GPU detected
                     dGpuAvailable = Object.keys(data).length > 0
+                    dGpuAsleep = dGpuAvailable && data.asleep === true
 
                     if (dGpuAvailable) {
                         dGpuVendor = data.vendor || ""
@@ -124,6 +140,7 @@ Singleton {
                 } catch (e) {
                     console.error("Failed to parse dGPU JSON:", e, "Raw output:", this.text)
                     dGpuAvailable = false
+                    dGpuAsleep = false
                 }
 
                 // Update history after data is processed
@@ -134,8 +151,8 @@ Singleton {
 
     Process {
         id: iGpuinfoProc
-        command: ["bash", "-c", `${Directories.scriptPath}/gpu/get_igpuinfo.sh`.replace(/file:\/\//, "")]
-        running: true
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/gpu/get_igpuinfo.sh`)]
+        running: false
         environment: {
             "AMD_GPU_CARD": Config.options?.resources?.gpu?.igpuCard || "",
             "INTEL_GPU_CARD": Config.options?.resources?.gpu?.igpuCard || ""

@@ -3,73 +3,111 @@ set -euo pipefail
 LC_NUMERIC=C
 
 # Intel iGPU (Iris Xe, UHD Graphics) monitoring
+# Caches static card path & lspci name once per session and trims awk/grep/tr forks.
 
-# Requires intel_gpu_top for usage monitoring
-if ! command -v intel_gpu_top &> /dev/null; then
+if ! command -v intel_gpu_top >/dev/null 2>&1; then
   echo '{}'
   exit 0
 fi
 
-CARD_PATH=""
+CACHE_DIR="${XDG_RUNTIME_DIR:-/tmp/quickshell}"
+CACHE_KEY="${INTEL_GPU_CARD:-auto}"
+CACHE_KEY="${CACHE_KEY//[^a-zA-Z0-9._-]/_}"
+CACHE_FILE="$CACHE_DIR/quickshell-intel-igpu-${CACHE_KEY}.cache"
 
-# Check for manual card override via INTEL_GPU_CARD env var
-if [[ -n "${INTEL_GPU_CARD:-}" ]]; then
-  if [[ -d "/sys/class/drm/${INTEL_GPU_CARD}/device" ]]; then
-    CARD_PATH="/sys/class/drm/${INTEL_GPU_CARD}/device"
+CARD_PATH=""
+gpu_name=""
+
+if [[ -r "$CACHE_FILE" ]]; then
+  {
+    IFS= read -r CARD_PATH || true
+    IFS= read -r gpu_name || true
+  } < "$CACHE_FILE"
+  if [[ -n "$CARD_PATH" && ! -d "$CARD_PATH" ]]; then
+    CARD_PATH=""
+    gpu_name=""
+  fi
+fi
+
+if [[ -z "$CARD_PATH" ]]; then
+  if [[ -n "${INTEL_GPU_CARD:-}" ]]; then
+    if [[ -d "/sys/class/drm/${INTEL_GPU_CARD}/device" ]]; then
+      CARD_PATH="/sys/class/drm/${INTEL_GPU_CARD}/device"
+    else
+      echo '{}'
+      exit 0
+    fi
   else
-    # User specified a card but it doesn't exist - fail instead of auto-detecting
+    for d in /sys/class/drm/card[0-9]*/device; do
+      [[ -r "$d/vendor" ]] || continue
+      vendor=$(<"$d/vendor")
+      [[ "${vendor,,}" == "0x8086" ]] || continue
+      # iGPU: should NOT have lmem_total_bytes (Arc dGPUs have this)
+      if [[ ! -r "$d/lmem_total_bytes" ]]; then
+        CARD_PATH="$d"
+        break
+      fi
+    done
+  fi
+
+  if [[ -z "$CARD_PATH" ]]; then
     echo '{}'
     exit 0
   fi
-else
-  for d in /sys/class/drm/card*/device; do
-    [[ -r "$d/vendor" ]] || continue
-    grep -qi "0x8086" "$d/vendor" || continue
 
-    # iGPU: should NOT have lmem_total_bytes (Arc dGPUs have this)
-    if [[ ! -r "$d/lmem_total_bytes" ]]; then
-      CARD_PATH="$d"
-      break
+  # Extract GPU name from lspci once and cache it
+  gpu_name="Intel Graphics"
+  if command -v lspci >/dev/null 2>&1; then
+    bdf="$(readlink -f "$CARD_PATH")"
+    bdf="${bdf##*/}"
+    desc="$(LC_ALL=C lspci -s "$bdf" 2>/dev/null || true)"
+    if [[ -n "$desc" ]]; then
+      re='(Iris[^(]+|UHD Graphics[^(]*)'
+      if [[ "$desc" =~ $re ]]; then
+        gpu_name="${BASH_REMATCH[0]}"
+        gpu_name="${gpu_name#"${gpu_name%%[![:space:]]*}"}"
+        gpu_name="${gpu_name%"${gpu_name##*[![:space:]]}"}"
+      fi
     fi
-  done
-fi
+  fi
 
-# No Intel iGPU found
-if [[ -z "$CARD_PATH" ]]; then
-  echo '{}'
-  exit 0
-fi
-
-# Extract GPU name from lspci
-gpu_name="Intel Graphics"
-bdf="$(basename "$(readlink -f "$CARD_PATH")")"
-
-if command -v lspci >/dev/null 2>&1; then
-  desc="$(LC_ALL=C lspci -s "$bdf" 2>/dev/null || true)"
-  if [[ -n "$desc" ]]; then
-    # Extract graphics name (Iris Xe, UHD Graphics, etc.)
-    if [[ "$desc" =~ (Iris[^(]+|UHD Graphics[^(]*) ]]; then
-      gpu_name=$(echo "${BASH_REMATCH[0]}" | xargs)
-    fi
+  if [[ -d "$CACHE_DIR" ]] || mkdir -p "$CACHE_DIR" 2>/dev/null; then
+    printf '%s\n%s\n' "$CARD_PATH" "$gpu_name" > "$CACHE_FILE" 2>/dev/null || true
   fi
 fi
 
 gpu_name_json=${gpu_name//\"/\\\"}
 
-# Read GPU usage via intel_gpu_top
+# Read GPU usage via intel_gpu_top (parse 3rd line in pure bash, no head/tail/awk/tr)
 usage=0
-usage_line=$(timeout 1s intel_gpu_top -o - 2>/dev/null | head -n 3 | tail -n 1 || echo "")
-if [[ -n "$usage_line" ]]; then
-  usage=$(echo "$usage_line" | awk '{print $9}' | tr -d '%' || echo "0")
-fi
+line_no=0
+while IFS= read -r line; do
+  line_no=$((line_no + 1))
+  if (( line_no == 3 )); then
+    read -r _ _ _ _ _ _ _ _ f9 _ <<< "$line" || true
+    f9="${f9%%%}"
+    f9="${f9%%.*}"
+    [[ "$f9" =~ ^[0-9]+$ ]] && usage="$f9"
+    break
+  fi
+done < <(timeout 1s intel_gpu_top -o - 2>/dev/null || true)
 
-# Read VRAM (iGPU uses system RAM)
-vram_total_kib=$(grep MemTotal /proc/meminfo | awk '{print $2}')
-vram_available_kib=$(grep MemAvailable /proc/meminfo | awk '{print $2}')
-vram_used_kib=$((vram_total_kib - vram_available_kib))
+# Read VRAM (iGPU uses system RAM) in pure bash (zero grep/awk forks)
+vram_total_kib=0
+vram_available_kib=0
+while IFS=': ' read -r key val _; do
+  case "$key" in
+    MemTotal) vram_total_kib="$val" ;;
+    MemAvailable) vram_available_kib="$val" ;;
+  esac
+  (( vram_total_kib > 0 && vram_available_kib > 0 )) && break
+done < /proc/meminfo
 
-vram_used_gb=$(awk -v u="$vram_used_kib" 'BEGIN{printf "%.1f", u/1024/1024}')
-vram_total_gb=$(awk -v t="$vram_total_kib" 'BEGIN{printf "%.1f", t/1024/1024}')
+vram_used_kib=$(( vram_total_kib > vram_available_kib ? vram_total_kib - vram_available_kib : 0 ))
+used_tenths=$(( (vram_used_kib * 10 + 524288) / 1048576 ))
+total_tenths=$(( (vram_total_kib * 10 + 524288) / 1048576 ))
+printf -v vram_used_gb '%d.%d' $(( used_tenths / 10 )) $(( used_tenths % 10 ))
+printf -v vram_total_gb '%d.%d' $(( total_tenths / 10 )) $(( total_tenths % 10 ))
 
 if (( vram_total_kib > 0 )); then
   vram_percent=$(( vram_used_kib * 100 / vram_total_kib ))
@@ -77,26 +115,36 @@ else
   vram_percent=0
 fi
 
-# Read temperature (iGPU shares CPU package temp)
+# Read temperature (iGPU shares CPU package temp) in pure bash (zero grep/awk forks)
 temperature="null"
+shopt -s nullglob
 for tz in /sys/class/thermal/thermal_zone*/type; do
-  if grep -q "x86_pkg_temp" "$tz" 2>/dev/null; then
+  [[ -r "$tz" ]] || continue
+  tname=$(<"$tz")
+  if [[ "$tname" == *x86_pkg_temp* ]]; then
     temp_file="${tz%/type}/temp"
     if [[ -r "$temp_file" ]]; then
-      temperature=$(awk '{printf "%.0f",$1/1000}' "$temp_file")
-      break
+      raw=$(<"$temp_file")
+      if [[ "$raw" =~ ^-?[0-9]+$ ]]; then
+        temperature=$(( (raw + 500) / 1000 ))
+        break
+      fi
     fi
   fi
 done
 
-# Fallback to coretemp if pkg_temp not found
 if [[ "$temperature" == "null" ]]; then
   for hm in /sys/class/hwmon/hwmon*; do
-    if [[ -r "$hm/name" ]] && grep -q "coretemp" "$hm/name"; then
+    [[ -r "$hm/name" ]] || continue
+    hname=$(<"$hm/name")
+    if [[ "$hname" == *coretemp* ]]; then
       for tin in "$hm"/temp*_input; do
         [[ -r "$tin" ]] || continue
-        temperature=$(awk '{printf "%.0f",$1/1000}' "$tin")
-        break
+        raw=$(<"$tin")
+        if [[ "$raw" =~ ^-?[0-9]+$ ]]; then
+          temperature=$(( (raw + 500) / 1000 ))
+          break
+        fi
       done
       [[ "$temperature" != "null" ]] && break
     fi
@@ -104,18 +152,5 @@ if [[ "$temperature" == "null" ]]; then
 fi
 
 # Output JSON
-printf '{'
-printf '"vendor": "intel", '
-printf '"name": "%s", ' "$gpu_name_json"
-printf '"usagePercent": %d, ' "$usage"
-printf '"vramUsedGB": %.1f, ' "$vram_used_gb"
-printf '"vramTotalGB": %.1f, ' "$vram_total_gb"
-printf '"vramPercent": %d, ' "$vram_percent"
-printf '"tempEdgeC": %s, ' "${temperature}"
-printf '"tempJunctionC": null, '
-printf '"tempMemC": null, '
-printf '"fanRpm": null, '
-printf '"fanPercent": null, '
-printf '"powerW": null, '
-printf '"powerLimitW": null'
-printf '}\n'
+printf '{"vendor": "intel", "name": "%s", "usagePercent": %d, "vramUsedGB": %s, "vramTotalGB": %s, "vramPercent": %d, "tempEdgeC": %s, "tempJunctionC": null, "tempMemC": null, "fanRpm": null, "fanPercent": null, "powerW": null, "powerLimitW": null}\n' \
+  "$gpu_name_json" "$usage" "$vram_used_gb" "$vram_total_gb" "$vram_percent" "$temperature"

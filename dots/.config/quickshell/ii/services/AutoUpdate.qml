@@ -369,6 +369,28 @@ Singleton {
     // True while a check or a launch is in flight.
     readonly property bool busy: probe.running || root.tickAgain || root.prechecking || root.launching || stateDirMaker.running
 
+    property real _lastProbeAt: 0
+
+    // Outside notice/run/wait windows the FileView watches cover external state
+    // changes; avoid spawning auto-update-facts.sh every minute while idle.
+    function needsMinuteTick(now, resumed) {
+        if (!root.ready)
+            return true;
+        if (root.running || root.launching || root.prechecking)
+            return true;
+        if (record.runSlot > 0 || record.pendingSlot > 0 || record.queuedNotice !== "" || root.doneDue || record.bootBroken)
+            return true;
+        if (!root.active)
+            return record.scheduleKey !== "";
+        if (resumed || record.scheduleKey !== root.scheduleKey)
+            return true;
+        if (Math.max(record.handledSlot, record.lastLaunchAt, record.lastAt) > now + root.farAhead)
+            return true;
+        if (Schedule.dueSlot(now, root.plan.frequency, root.plan.day, root.plan.time) > record.handledSlot)
+            return true;
+        return root._lastProbeAt <= 0 || Math.abs(now - root._lastProbeAt) >= 30 * root.minute;
+    }
+
     // The config file arrives after this singleton is built, so nothing is decided before it has.
     onReadyChanged: if (root.ready) root.tick()
     onScheduleKeyChanged: root.tick()
@@ -377,9 +399,10 @@ Singleton {
         root.clockNow = now;
         if (!root.main)
             return;
+        const resumed = root.lastSeenAt > 0 && Math.abs(now - root.lastSeenAt) > root.resumeGap;
         root.noteClock(now);
-        // With automatic updates off there is nothing to wait for; the file watches below cover the rest.
-        if (root.active || record.runSlot > 0 || record.queuedNotice !== "" || record.scheduleKey !== "")
+        // With automatic updates off or idle outside notice/run windows, the file watches below cover the rest.
+        if (root.needsMinuteTick(now, resumed))
             root.tick();
     }
     onLockedChanged: {
@@ -604,6 +627,7 @@ Singleton {
                 ? Schedule.parse(out["schedule.frequency"], out["schedule.day"], out["schedule.time"]) : null;
             root.probedOnce = true;
             root.clockNow = root.nowFn();
+            root._lastProbeAt = root.clockNow;
             if (root.main && root.ready)
                 root.decide(facts);
         }

@@ -144,25 +144,14 @@ Singleton {
     }
 
     function playSystemSound(soundName) {
-        const ogaPath = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}.oga`;
-        const oggPath = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}.ogg`;
-
-        // Try playing .oga first
-        let command = [
-            "ffplay",
-            "-nodisp",
-            "-autoexit",
-            ogaPath
-        ];
-        Quickshell.execDetached(command);
-
-        // Also try playing .ogg (ffplay will just fail silently if file doesn't exist)
-        command = [
-            "ffplay",
-            "-nodisp",
-            "-autoexit",
-            oggPath
-        ];
-        Quickshell.execDetached(command);
+        const base = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}`;
+        Quickshell.execDetached([
+            "sh", "-c",
+            'f=""; if [ -f "$1.oga" ]; then f="$1.oga"; elif [ -f "$1.ogg" ]; then f="$1.ogg"; else exit 0; fi; '
+            + 'if command -v pw-play >/dev/null 2>&1; then exec pw-play "$f"; '
+            + 'elif command -v paplay >/dev/null 2>&1; then exec paplay "$f"; '
+            + 'else exec ffplay -nodisp -autoexit "$f"; fi',
+            "sh", base
+        ]);
     }
 }

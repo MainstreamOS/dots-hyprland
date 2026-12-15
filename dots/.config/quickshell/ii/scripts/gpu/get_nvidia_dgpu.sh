@@ -5,20 +5,38 @@ LC_NUMERIC=C
 # NVIDIA dGPU monitoring via nvidia-smi
 
 # Check if nvidia-smi is available
-if ! command -v nvidia-smi &> /dev/null; then
+if ! command -v nvidia-smi >/dev/null 2>&1; then
   echo '{}'
   exit 0
 fi
 
-# Check if GPU is suspended/powered off
-# Note: nvidia-smi will fail if GPU is in D3cold (and querying would wake a
-# runtime-suspended card), so check the NVIDIA card's power state first.
+CACHE_DIR="${XDG_RUNTIME_DIR:-/tmp/quickshell}"
+CACHE_FILE="$CACHE_DIR/quickshell-nvidia-dgpu.cache"
+
+# Check if GPU is suspended/powered off without forking cat.
+# Querying nvidia-smi would wake a runtime-suspended Optimus card from D3cold,
+# so a sleeping card reports itself asleep with what it last showed.
 for dev in /sys/class/drm/card[0-9]*/device; do
-  [[ "$(cat "$dev/vendor" 2>/dev/null)" == "0x10de" ]] || continue
-  state=$(cat "$dev/power_state" 2>/dev/null || echo "unknown")
-  if [[ "$state" == "d3cold" ]]; then
-    echo '{}'
-    exit 0
+  [[ -r "$dev/vendor" ]] || continue
+  vendor=$(<"$dev/vendor")
+  [[ "${vendor,,}" == "0x10de" ]] || continue
+  if [[ -r "$dev/power_state" ]]; then
+    state=$(<"$dev/power_state")
+    if [[ "$state" == "d3cold" ]]; then
+      name="" vram_total=0 power_limit=null
+      if [[ -r "$CACHE_FILE" ]]; then
+        {
+          IFS= read -r name || true
+          IFS= read -r vram_total || true
+          IFS= read -r power_limit || true
+        } < "$CACHE_FILE"
+      fi
+      [[ "$vram_total" =~ ^[0-9]+(\.[0-9]+)?$ ]] || vram_total=0
+      [[ "$power_limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || power_limit=null
+      printf '{"vendor": "nvidia", "asleep": true, "name": "%s", "usagePercent": 0, "vramUsedGB": 0, "vramTotalGB": %s, "vramPercent": 0, "tempEdgeC": null, "tempJunctionC": null, "tempMemC": null, "fanRpm": null, "fanPercent": 0, "powerW": 0, "powerLimitW": %s}\n' \
+        "${name//\"/\\\"}" "$vram_total" "$power_limit"
+      exit 0
+    fi
   fi
 done
 
@@ -37,24 +55,40 @@ if [[ -z "$query_out" ]]; then
 fi
 IFS=',' read -r gpu_name gpu_usage vram_used_mib vram_total_mib temperature power_draw power_limit fan_speed <<< "$query_out"
 
-# Fields report "[N/A]"/"[Not Supported]" on some cards — map non-numeric values
-num_or() { local v="${1//[[:space:]]/}"; [[ "$v" =~ ^[0-9.]+$ ]] && echo "$v" || echo "$2"; }
+# Trim leading/trailing whitespace and map non-numeric "[N/A]"/"[Not Supported]" values without subshells
+num_or() {
+  local -n _dst=$1
+  local v="${2//[[:space:]]/}"
+  if [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    _dst="$v"
+  else
+    _dst="$3"
+  fi
+}
+
+gpu_name="${gpu_name#"${gpu_name%%[![:space:]]*}"}"
+gpu_name="${gpu_name%"${gpu_name##*[![:space:]]}"}"
 gpu_name="${gpu_name:-NVIDIA GPU}"
-gpu_usage=$(num_or "${gpu_usage:-}" 0)
-vram_used_mib=$(num_or "${vram_used_mib:-}" 0)
-vram_total_mib=$(num_or "${vram_total_mib:-}" 0)
-temperature=$(num_or "${temperature:-}" null)
-power_draw=$(num_or "${power_draw:-}" null)
-power_limit=$(num_or "${power_limit:-}" null)
-fan_speed=$(num_or "${fan_speed:-}" null)
+num_or gpu_usage "${gpu_usage:-}" 0
+num_or vram_used_mib "${vram_used_mib:-}" 0
+num_or vram_total_mib "${vram_total_mib:-}" 0
+num_or temperature "${temperature:-}" null
+num_or power_draw "${power_draw:-}" null
+num_or power_limit "${power_limit:-}" null
+num_or fan_speed "${fan_speed:-}" null
 
-# Convert MiB to GB
-vram_used_gb=$(awk -v u="$vram_used_mib" 'BEGIN{printf "%.1f", u/1024}')
-vram_total_gb=$(awk -v t="$vram_total_mib" 'BEGIN{printf "%.1f", t/1024}')
+# Pure-bash MiB -> GB (1 decimal place) and percentage (zero awk forks)
+vram_used_int=${vram_used_mib%%.*}
+vram_total_int=${vram_total_mib%%.*}
+gpu_usage_int=${gpu_usage%%.*}
 
-# Calculate VRAM percentage
-if [[ "$vram_total_mib" -gt 0 ]]; then
-  vram_percent=$(awk -v u="$vram_used_mib" -v t="$vram_total_mib" 'BEGIN{printf "%.0f", (u/t)*100}')
+used_tenths=$(( (vram_used_int * 10 + 512) / 1024 ))
+total_tenths=$(( (vram_total_int * 10 + 512) / 1024 ))
+printf -v vram_used_gb '%d.%d' $(( used_tenths / 10 )) $(( used_tenths % 10 ))
+printf -v vram_total_gb '%d.%d' $(( total_tenths / 10 )) $(( total_tenths % 10 ))
+
+if (( vram_total_int > 0 )); then
+  vram_percent=$(( (vram_used_int * 100 + vram_total_int / 2) / vram_total_int ))
 else
   vram_percent=0
 fi
@@ -62,19 +96,15 @@ fi
 # Escape GPU name for JSON
 gpu_name_json=${gpu_name//\"/\\\"}
 
+# What a sleeping card keeps showing; written only when it changes.
+printf -v cache_text '%s\n%s\n%s' "$gpu_name" "$vram_total_gb" "$power_limit"
+cached_text=""
+[[ -r "$CACHE_FILE" ]] && cached_text=$(<"$CACHE_FILE")
+if [[ "$cached_text" != "$cache_text" ]] && { [[ -d "$CACHE_DIR" ]] || mkdir -p "$CACHE_DIR" 2>/dev/null; }; then
+  printf '%s\n' "$cache_text" > "$CACHE_FILE" 2>/dev/null || true
+fi
+
 # Output JSON
-printf '{'
-printf '"vendor": "nvidia", '
-printf '"name": "%s", ' "$gpu_name_json"
-printf '"usagePercent": %d, ' "$gpu_usage"
-printf '"vramUsedGB": %.1f, ' "$vram_used_gb"
-printf '"vramTotalGB": %.1f, ' "$vram_total_gb"
-printf '"vramPercent": %d, ' "$vram_percent"
-printf '"tempEdgeC": %s, ' "${temperature}"
-printf '"tempJunctionC": null, '
-printf '"tempMemC": null, '
-printf '"fanRpm": null, '
-printf '"fanPercent": %s, ' "${fan_speed}"
-printf '"powerW": %s, ' "${power_draw}"
-printf '"powerLimitW": %s' "${power_limit}"
-printf '}\n'
+printf '{"vendor": "nvidia", "name": "%s", "usagePercent": %d, "vramUsedGB": %s, "vramTotalGB": %s, "vramPercent": %d, "tempEdgeC": %s, "tempJunctionC": null, "tempMemC": null, "fanRpm": null, "fanPercent": %s, "powerW": %s, "powerLimitW": %s}\n' \
+  "$gpu_name_json" "$gpu_usage_int" "$vram_used_gb" "$vram_total_gb" "$vram_percent" \
+  "$temperature" "$fan_speed" "$power_draw" "$power_limit"

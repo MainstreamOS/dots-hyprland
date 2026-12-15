@@ -37,9 +37,13 @@ Singleton {
     // The launcher sliders once held pixels, which stopped matching as soon as the icons
     // changed size. A size someone set becomes the same look in shares; the sizes before
     // those sliders are what stock is now, so a file that never set one has nothing to do.
-    function migrateDockLauncher() {
-        let stored;
-        try { stored = JSON.parse(configFileView.text()); } catch (e) { return false; }
+    function _parseStoredConfig(stored) {
+        if (stored !== undefined) return stored;
+        try { return JSON.parse(configFileView.text()); } catch (e) { return null; }
+    }
+
+    function migrateDockLauncher(stored) {
+        stored = root._parseStoredConfig(stored);
         const saved = stored?.dock;
         if (!saved || typeof saved !== "object" || Array.isArray(saved) || saved.launcherScale !== undefined) return false;
         const oldSize = saved.launcherIconSize;
@@ -58,9 +62,8 @@ Singleton {
 
     // A layout saved before the phone widget gets it once. The widget only shows with a
     // paired phone, and the ledger keeps one someone removed from coming back.
-    function seedPhoneWidget() {
-        let stored;
-        try { stored = JSON.parse(configFileView.text()); } catch (e) { return false; }
+    function seedPhoneWidget(stored) {
+        stored = root._parseStoredConfig(stored);
         if (!stored?.bar?.layout || stored.bar.phoneWidgetSeeded) return false;
         root.options.bar.phoneWidgetSeeded = true;
         const present = ["left", "center", "right"].some(side => (stored.bar.layout[side] ?? [])
@@ -140,13 +143,8 @@ Singleton {
         "volume": ["volumeControl", "enable"]
     })
 
-    function seedBarLayoutFromLegacySwitches() {
-        let stored = null
-        try {
-            stored = JSON.parse(configFileView.text())
-        } catch (e) {
-            return false
-        }
+    function seedBarLayoutFromLegacySwitches(stored) {
+        stored = root._parseStoredConfig(stored)
         if (!stored || !stored.bar || stored.bar.layout !== undefined) return false
 
         let changed = false
@@ -176,16 +174,19 @@ Singleton {
     readonly property var retiredBarModules: ["spacer"]
 
     function scrubRetiredBarModules() {
-        const sections = {}
-        for (const s of ["left", "center", "right"])
-            sections[s] = JSON.parse(JSON.stringify(root.options.bar.layout[s] ?? []))
-
         // A group may be a bare string or carry `items` instead of `widgets`;
         // reading `widgets` alone would see a full group as empty.
         function holdsSpacer(g) {
             return ObjectUtils.layoutGroupWidgets(g)
                 .some(w => root.retiredBarModules.indexOf(w.id) !== -1)
         }
+        const hasRetired = ["left", "center", "right"].some(s => (root.options.bar.layout[s] ?? []).some(holdsSpacer))
+        if (!hasRetired) return false
+
+        const sections = {}
+        for (const s of ["left", "center", "right"])
+            sections[s] = JSON.parse(JSON.stringify(root.options.bar.layout[s] ?? []))
+
         let changed = false
 
         // Groups inward of a side spacer rendered beside the center. Move them there
@@ -230,13 +231,8 @@ Singleton {
     // Carries a stored useUSCS false into `units` for files that predate it; a stored
     // true was the shipped default, so it may not be a choice. Reads the file, not the
     // adapter: a file that has `units` was already migrated and must not be revisited.
-    function migrateWeatherUnits() {
-        let stored = null
-        try {
-            stored = JSON.parse(configFileView.text())
-        } catch (e) {
-            return false
-        }
+    function migrateWeatherUnits(stored) {
+        stored = root._parseStoredConfig(stored)
         const weather = stored?.bar?.weather
         if (!weather || weather.units !== undefined || weather.useUSCS !== false) return false
         if (root.options.bar.weather.units !== "auto") return false
@@ -246,13 +242,8 @@ Singleton {
 
     // Files from before simpleMenu keep the full session menu their owner knows.
     // Fresh installs write the key with the other defaults and never get here.
-    function keepFullSessionMenu() {
-        let stored = null
-        try {
-            stored = JSON.parse(configFileView.text())
-        } catch (e) {
-            return false
-        }
+    function keepFullSessionMenu(stored) {
+        stored = root._parseStoredConfig(stored)
         if (!stored || stored.session?.simpleMenu !== undefined) return false
         root.options.session.simpleMenu = false
         return true
@@ -395,17 +386,21 @@ Singleton {
             // _reloading may still be set here and swallow onAdapterUpdated's write, so the
             // save is requested directly. Each migration fires only for an older file: a startup
             // write would overwrite the wallpaper path a first login seeds from outside.
-            const seeded = root.seedBarLayoutFromLegacySwitches()
+            const stored = root._parseStoredConfig()
+            const seeded = stored !== null && root.seedBarLayoutFromLegacySwitches(stored)
             const scrubbed = root.scrubRetiredBarModules()
-            const united = root.migrateWeatherUnits()
-            const kept = root.keepFullSessionMenu()
-            const launcher = root.migrateDockLauncher()
-            const phoneWidget = root.seedPhoneWidget()
+            const united = stored !== null && root.migrateWeatherUnits(stored)
+            const kept = stored !== null && root.keepFullSessionMenu(stored)
+            const launcher = stored !== null && root.migrateDockLauncher(stored)
+            const phoneWidget = stored !== null && root.seedPhoneWidget(stored)
             if (seeded || scrubbed || united || kept || launcher || phoneWidget) fileWriteTimer.restart()
         }
         onLoadFailed: error => {
             if (error == FileViewError.FileNotFound) {
                 writeAdapter();
+                // Reload once written so onLoaded sets ready=true and watchChanges attaches
+                // even when the parent directory did not exist before the first read.
+                fileReloadTimer.restart();
             }
         }
 

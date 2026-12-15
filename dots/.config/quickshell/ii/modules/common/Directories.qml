@@ -82,14 +82,11 @@ Singleton {
     // Every process makes sure these exist; only the main shell clears any
     // of them, below.
     Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", `${shellConfig}`])
-        Quickshell.execDetached(["mkdir", "-p", `${favicons}`])
-        Quickshell.execDetached(["mkdir", "-p", `${coverArt}`])
-        Quickshell.execDetached(["mkdir", "-p", `${booruPreviews}`])
-        Quickshell.execDetached(["mkdir", "-p", `${latexOutput}`])
-        Quickshell.execDetached(["mkdir", "-p", `${cliphistDecode}`])
-        Quickshell.execDetached(["mkdir", "-p", `${aiChats}`])
-        Quickshell.execDetached(["mkdir", "-p", `${userActions}`])
+        Quickshell.execDetached([
+            "mkdir", "-p",
+            `${shellConfig}`, `${favicons}`, `${coverArt}`, `${booruPreviews}`,
+            `${latexOutput}`, `${cliphistDecode}`, `${aiChats}`, `${userActions}`
+        ])
     }
 
     // Whatever writes into the folders below reads their paths from here

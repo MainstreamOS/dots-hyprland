@@ -570,11 +570,19 @@ Singleton {
         }
     }
 
+    Timer {
+        id: monitorDebounceTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.update()
+    }
+
     // A network joined or forgotten anywhere changes which rows offer Forget and Share.
+    // Debounce bursts of nmcli monitor lines into a single status refresh.
     function monitorEvent(line) {
         if (/: connection profile (created|removed)$/.test(line))
             getSavedConnections.running = true;
-        root.update();
+        monitorDebounceTimer.restart();
     }
 
     function applyStatus(text) {

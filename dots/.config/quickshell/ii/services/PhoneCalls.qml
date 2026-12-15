@@ -36,17 +36,47 @@ Singleton {
     readonly property string connectedPeers: Bluetooth.devices.values
         .filter(device => device.paired && device.connected).map(device => device.dbusPath).sort().join(" ")
     property bool telephonyAvailable: false
+    property int _probeSettleRemaining: 0
+    readonly property bool _probeNeeded: Config.ready && root.alertsWanted && !root.pairedBluetoothPhone && !root.devices.length
+
+    function _startProbe(settleRetries) {
+        if (!root._probeNeeded) return;
+        root._probeSettleRemaining = settleRetries;
+        probe.running = true;
+    }
 
     // Some Bluetooth devices have no phone icon. Ask the actual backends
-    // before starting a resident watcher, and recheck after profiles settle.
-    onConnectedPeersChanged: if (probeTimer.running) probe.running = true
+    // (also oFono modems) whenever phone services turn on or a paired device
+    // connects or goes, and recheck twice while its profiles settle.
+    Component.onCompleted: {
+        if (root._probeNeeded)
+            root._startProbe(root.connectedPeers.length > 0 ? 2 : 0);
+    }
+    on_ProbeNeededChanged: {
+        if (root._probeNeeded)
+            root._startProbe(root.connectedPeers.length > 0 ? 2 : 0);
+        else
+            root._probeSettleRemaining = 0;
+    }
+    onConnectedPeersChanged: {
+        if (!root._probeNeeded) return;
+        if (root.connectedPeers.length > 0)
+            root._startProbe(2);
+        else {
+            root._probeSettleRemaining = 0;
+            if (root.telephonyAvailable)
+                probe.running = true;
+        }
+    }
     Timer {
         id: probeTimer
         interval: 20000
         repeat: true
-        triggeredOnStart: true
-        running: Config.ready && root.alertsWanted && !root.pairedBluetoothPhone && !root.devices.length
-        onTriggered: probe.running = true
+        running: root._probeNeeded && root.connectedPeers.length > 0 && root._probeSettleRemaining > 0
+        onTriggered: {
+            root._probeSettleRemaining = Math.max(0, root._probeSettleRemaining - 1);
+            probe.running = true;
+        }
     }
     Process {
         id: probe

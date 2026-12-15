@@ -1,8 +1,10 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
+import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 
 import Quickshell
 import Quickshell.Io
@@ -82,20 +84,28 @@ Singleton {
         pomodoroSecondsLeft = pomodoroLapDuration - (getCurrentTimeInSeconds() - Persistent.states.timer.pomodoro.start);
     }
 
+    function msUntilNextSecond() {
+        return Math.max(50, 1000 - (Date.now() % 1000) + 15);
+    }
+
     Timer {
         id: pomodoroTimer
-        interval: 200
+        interval: 1000
         running: root.pomodoroRunning
         repeat: true
-        onTriggered: refreshPomodoro()
+        triggeredOnStart: true
+        onTriggered: {
+            refreshPomodoro();
+            interval = root.msUntilNextSecond();
+        }
     }
 
     function togglePomodoro() {
-        Persistent.states.timer.pomodoro.running = !pomodoroRunning;
-        if (Persistent.states.timer.pomodoro.running) {
+        if (!pomodoroRunning) {
             // Start/Resume
             Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds() + pomodoroSecondsLeft - pomodoroLapDuration;
         }
+        Persistent.states.timer.pomodoro.running = !pomodoroRunning;
     }
 
     function resetPomodoro() {
@@ -124,17 +134,41 @@ Singleton {
         }
     }
 
-    // Stopwatch
+    // Stopwatch: ticks every 10ms while centiseconds are shown, on each whole
+    // second for the seconds-only desktop widget, and not at all while hidden.
+    readonly property bool _stopwatchHighResVisible: !GlobalStates.screenLocked && (
+        GlobalStates.sidebarRightOpen
+        || Appearance.sizes.barIsIsland
+        || (GlobalStates.barOpen && ObjectUtils.layoutHasEnabledWidget(Config.options.bar.layout, "timers"))
+    )
+    readonly property bool _stopwatchLowResVisible: !GlobalStates.screenLocked
+        && Config.options.background.widgets.timers.enable
+
     function refreshStopwatch() {  // Stopwatch stores time in 10ms
         stopwatchTime = getCurrentTimeIn10ms() - stopwatchStart;
     }
 
+    // From a fresh stopwatchTime: the stored start overflows an int, the elapsed time doesn't.
+    function msUntilNextStopwatchSecond() {
+        const intoSecond = (stopwatchTime % 100) * 10 + Date.now() % 10;
+        return Math.max(50, 1000 - intoSecond + 15);
+    }
+
     Timer {
         id: stopwatchTimer
-        interval: 10
-        running: root.stopwatchRunning
+        running: root.stopwatchRunning && (root._stopwatchHighResVisible || root._stopwatchLowResVisible)
         repeat: true
-        onTriggered: refreshStopwatch()
+        triggeredOnStart: true
+        onTriggered: {
+            root.refreshStopwatch();
+            interval = root._stopwatchHighResVisible ? 10 : root.msUntilNextStopwatchSecond();
+        }
+    }
+    // A wait of up to a second for the desktop widget would show on a
+    // centisecond view that just opened.
+    on_StopwatchHighResVisibleChanged: {
+        if (root._stopwatchHighResVisible && stopwatchTimer.running)
+            stopwatchTimer.restart();
     }
 
     function toggleStopwatch() {
@@ -145,13 +179,15 @@ Singleton {
     }
 
     function stopwatchPause() {
+        if (root.stopwatchRunning)
+            refreshStopwatch();
         Persistent.states.timer.stopwatch.running = false;
     }
 
     function stopwatchResume() {
         if (stopwatchTime === 0) Persistent.states.timer.stopwatch.laps = [];
-        Persistent.states.timer.stopwatch.running = true;
         Persistent.states.timer.stopwatch.start = getCurrentTimeIn10ms() - stopwatchTime;
+        Persistent.states.timer.stopwatch.running = true;
     }
 
     function stopwatchReset() {
@@ -161,6 +197,8 @@ Singleton {
     }
 
     function stopwatchRecordLap() {
+        if (root.stopwatchRunning)
+            refreshStopwatch();
         Persistent.states.timer.stopwatch.laps.push(stopwatchTime);
     }
 
@@ -181,10 +219,14 @@ Singleton {
 
     Timer {
         id: countdownTimer
-        interval: 200
+        interval: 1000
         running: root.countdownRunning
         repeat: true
-        onTriggered: refreshCountdown()
+        triggeredOnStart: true
+        onTriggered: {
+            refreshCountdown();
+            interval = root.msUntilNextSecond();
+        }
     }
 
     // How a countdown reads wherever it shows.
@@ -267,10 +309,10 @@ Singleton {
             // Worked out at each start, so a pause doesn't move the time it goes off.
             root.setCountdownTime(root.secondsUntilClockTime(Persistent.states.timer.countdown.endTime));
         }
-        Persistent.states.timer.countdown.running = !countdownRunning;
-        if (Persistent.states.timer.countdown.running) {
+        if (!root.countdownRunning) {
             Persistent.states.timer.countdown.start = getCurrentTimeInSeconds() - (countdownDuration - countdownSecondsLeft);
         }
+        Persistent.states.timer.countdown.running = !countdownRunning;
     }
 
     function resetCountdown() {

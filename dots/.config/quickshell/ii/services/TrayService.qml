@@ -24,6 +24,7 @@ Singleton {
     // system bus client directly here rather than maintaining a companion
     // shell script with its own parsing and retry policy.
     property var _registrationQueue: []
+    property var _registeredServices: ({})
 
     function reregisterStatusNotifierItems() {
         if (sessionBusList.running)
@@ -32,11 +33,41 @@ Singleton {
     }
 
     function _queueRegistrations(output) {
+        const marker = "\n---\n";
+        const idx = output.indexOf(marker);
+        const registeredText = idx >= 0 ? output.slice(0, idx).trim() : "";
+        const listText = idx >= 0 ? output.slice(idx + marker.length).trim() : output.trim();
+        if (!listText)
+            return;
+
+        const registered = new Set();
+        if (registeredText) {
+            try {
+                const prop = JSON.parse(registeredText);
+                for (const item of (prop.data ?? [])) {
+                    const bus = String(item).split("/")[0];
+                    if (bus) registered.add(bus);
+                }
+            } catch (e) {}
+        }
+
         let services;
         try {
-            services = JSON.parse(output)
-                .map(entry => String(entry.name || ""))
-                .filter(name => /(^|\.)StatusNotifierItem(?:[-.]|$)/.test(name));
+            services = JSON.parse(listText)
+                .filter(entry => {
+                    const name = String(entry.name || "");
+                    if (!/(^|\.)StatusNotifierItem(?:[-.]|$)/.test(name))
+                        return false;
+                    if (root._registeredServices[name])
+                        return false;
+                    if (registered.has(name))
+                        return false;
+                    const conn = String(entry.connection || "");
+                    if (conn && registered.has(conn))
+                        return false;
+                    return true;
+                })
+                .map(entry => String(entry.name || ""));
         } catch (error) {
             console.warn("[Tray] Could not read StatusNotifier services:", error);
             return;
@@ -50,6 +81,7 @@ Singleton {
         if (registerItem.running || _registrationQueue.length === 0)
             return;
         const service = _registrationQueue.shift();
+        root._registeredServices[service] = true;
         registerItem.command = [
             "busctl", "--user", "call",
             "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
@@ -76,7 +108,10 @@ Singleton {
 
     Process {
         id: sessionBusList
-        command: ["busctl", "--user", "--no-pager", "--no-legend", "--json=short", "list"]
+        command: [
+            "sh", "-c",
+            'busctl --user --json=short get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems 2>/dev/null; printf "\\n---\\n"; busctl --user --no-pager --no-legend --json=short list'
+        ]
         stdout: StdioCollector {
             onStreamFinished: root._queueRegistrations(text)
         }

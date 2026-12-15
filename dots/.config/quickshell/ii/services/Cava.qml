@@ -9,9 +9,9 @@ import Quickshell
 import Quickshell.Io
 
 // Audio bars from cava for whatever is drawing a visualizer. The process
-// runs only while a visualizer is enabled and something is playing, so an
-// idle desktop never pays for it, and it is created on first use, so a
-// shell without a visualizer never starts it at all.
+// runs only while a visualizer is shown and a player is open, so an idle
+// desktop never pays for it, and it is created on first use, so a shell
+// without a visualizer never starts it at all.
 Singleton {
     id: root
     property list<real> points: []
@@ -29,9 +29,12 @@ Singleton {
 
     Process {
         id: cavaProc
-        running: (Config.options.background.widgets.visualizer.enable
-            && MprisController.activePlayer !== null)
-            || (root.viewers > 0 && (MprisController.activePlayer?.isPlaying ?? false))
+        // The desktop visualizer shows any sound, such as a game or a call
+        // while the player is paused. It hides on the lock screen, which runs
+        // its own cava.
+        running: !GlobalStates.screenLocked
+            && ((Config.options.background.widgets.visualizer.enable && MprisController.activePlayer !== null)
+                || (root.viewers > 0 && (MprisController.activePlayer?.isPlaying ?? false)))
         onRunningChanged: {
             if (!cavaProc.running) root.points = [];
         }

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in for the phone helper: logs what it was asked and finds no call source.
+echo "python3 ${*##*/}" >> "$SVC_CTL/calls.log"
+exit 1

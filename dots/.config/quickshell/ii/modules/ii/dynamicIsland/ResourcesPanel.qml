@@ -263,9 +263,9 @@ ColumnLayout {
                                     symbol: "empty_dashboard",
                                     label: "DGPU",
                                     readings: [
-                                        {icon: "bolt", label: Translation.tr("Load:"), value: root.load(GpuUsage.dGpuUsage), show: Config.options.resources.gpu.bar.dGpu.showUsage},
-                                        {icon: "clock_loader_60", label: Translation.tr("VRAM:"), value: GpuUsage.dGpuVramUsedGB.toFixed(1) + " / " + GpuUsage.dGpuVramTotalGB.toFixed(1) + " GB", show: Config.options.resources.gpu.bar.dGpu.showVram},
-                                        {icon: "thermometer", label: Translation.tr("Temp:"), value: GpuUsage.dGpuTemperature + " °C", show: Config.options.resources.gpu.bar.dGpu.showTemp}
+                                        {icon: "bolt", label: Translation.tr("Load:"), value: GpuUsage.dGpuAsleep ? "--" : root.load(GpuUsage.dGpuUsage), show: Config.options.resources.gpu.bar.dGpu.showUsage},
+                                        {icon: "clock_loader_60", label: Translation.tr("VRAM:"), value: GpuUsage.dGpuAsleep ? "--" : GpuUsage.dGpuVramUsedGB.toFixed(1) + " / " + GpuUsage.dGpuVramTotalGB.toFixed(1) + " GB", show: Config.options.resources.gpu.bar.dGpu.showVram},
+                                        {icon: "thermometer", label: Translation.tr("Temp:"), value: GpuUsage.dGpuAsleep ? "--" : GpuUsage.dGpuTemperature + " °C", show: Config.options.resources.gpu.bar.dGpu.showTemp}
                                     ]
                                 }
                             ]

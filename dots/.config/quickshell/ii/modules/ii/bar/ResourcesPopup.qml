@@ -174,21 +174,21 @@ StyledPopup {
                 StyledPopupValueRow {
                     icon: "bolt"
                     label: Translation.tr("Load:")
-                    value: (GpuUsage.dGpuUsage > 0.8 ? Translation.tr("High") : GpuUsage.dGpuUsage > 0.4 ? Translation.tr("Medium") : Translation.tr("Low")) + ` (${Math.round(GpuUsage.dGpuUsage  * 100)}%)`
+                    value: GpuUsage.dGpuAsleep ? "--" : (GpuUsage.dGpuUsage > 0.8 ? Translation.tr("High") : GpuUsage.dGpuUsage > 0.4 ? Translation.tr("Medium") : Translation.tr("Low")) + ` (${Math.round(GpuUsage.dGpuUsage  * 100)}%)`
                     visible: Config.options?.resources?.gpu?.bar?.dGpu?.showUsage !== false
                 }
 
                 StyledPopupValueRow {
                     icon: "clock_loader_60"
                     label: Translation.tr("VRAM:")
-                    value: ` ${Math.round(GpuUsage.dGpuVramUsedGB * 10) / 10} / ${Math.round(GpuUsage.dGpuVramTotalGB * 10) / 10} GB`
+                    value: GpuUsage.dGpuAsleep ? "--" : ` ${Math.round(GpuUsage.dGpuVramUsedGB * 10) / 10} / ${Math.round(GpuUsage.dGpuVramTotalGB * 10) / 10} GB`
                     visible: Config.options?.resources?.gpu?.bar?.dGpu?.showVram !== false
                 }
 
                 StyledPopupValueRow {
                     icon: "thermometer"
                     label: Translation.tr("Temp:")
-                    value: `${GpuUsage.dGpuTemperature} °C`
+                    value: GpuUsage.dGpuAsleep ? "--" : `${GpuUsage.dGpuTemperature} °C`
                     visible: Config.options?.resources?.gpu?.bar?.dGpu?.showTemp !== false
                 }
 

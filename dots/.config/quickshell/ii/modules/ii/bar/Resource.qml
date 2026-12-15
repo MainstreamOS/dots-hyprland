@@ -9,6 +9,7 @@ Item {
     property real uiScale: QsWindow.window?.uiScale ?? 1
     required property string iconName
     required property double percentage
+    property bool hasReading: true
     property int warningThreshold: 100
     property bool shown: true
     clip: true
@@ -68,7 +69,7 @@ Item {
                 anchors.centerIn: parent
                 color: Appearance.barContent.colOnLayer1
                 font.pixelSize: Appearance.font.basePixelSize.small * root.uiScale
-                text: `${Math.round(percentage * 100).toString()}`
+                text: root.hasReading ? `${Math.round(percentage * 100).toString()}` : "--"
             }
         }
 
