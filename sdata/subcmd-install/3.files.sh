@@ -749,8 +749,6 @@ function _install_ge_proton(){
   echo -e "${STY_CYAN}[$0]: Latest GE-Proton: $tag${STY_RST}"
 
   # ── Download + extract (skip if already present) ───────────────────────────
-  local compat_dir="$HOME/.local/share/Steam/compatibilitytools.d"
-
   # Newer releases ship "<tag>-x86_64.tar.gz", which unpacks to a folder of that
   # name; older ones drop the suffix. ARM archives and checksums never match.
   local release_name="" tarball_url=""
@@ -767,56 +765,7 @@ for name in (tag + "-x86_64", tag):
     echo -e "${STY_YELLOW}[$0]: No x86_64 GE-Proton archive found for $tag, skipping.${STY_RST}"
     return 1
   fi
-  local install_dir="$compat_dir/$release_name"
-
-  if [[ -f "$install_dir/compatibilitytool.vdf" ]]; then
-    echo -e "${STY_BLUE}[$0]: $release_name already installed, skipping download.${STY_RST}"
-  else
-    # Non-fatal: GE-Proton is an optional gaming extra, so a download/extract
-    # hiccup must skip rather than abort the whole install via x().
-    mkdir -p "$compat_dir" || true
-    # Unpack beside the final folder and move it in whole, so a failed run never
-    # leaves a half-unpacked tool that looks installed, and /tmp (RAM) is spared.
-    rm -rf "$compat_dir"/.ge-proton.*
-    local stage
-    if ! stage=$(mktemp -d "$compat_dir/.ge-proton.XXXXXX"); then
-      echo -e "${STY_YELLOW}[$0]: Could not create a GE-Proton download folder, skipping.${STY_RST}"
-      return 1
-    fi
-    echo -e "${STY_CYAN}[$0]: Downloading $release_name...${STY_RST}"
-    # Gives up on a stalled transfer, not on a slow one.
-    if ! curl -fL --connect-timeout 15 --speed-limit 10240 --speed-time 60 \
-        --max-time 2400 --progress-bar \
-        -o "$stage/download.tar.gz" "$tarball_url"; then
-      echo -e "${STY_YELLOW}[$0]: GE-Proton download failed, skipping (set a Proton version in Steam later).${STY_RST}"
-      rm -rf "$stage"
-      return 1
-    fi
-    echo -e "${STY_CYAN}[$0]: Extracting to $compat_dir...${STY_RST}"
-    if ! tar -xzf "$stage/download.tar.gz" -C "$stage" \
-      || [[ ! -f "$stage/$release_name/compatibilitytool.vdf" ]]; then
-      echo -e "${STY_YELLOW}[$0]: GE-Proton archive did not unpack to $release_name, skipping.${STY_RST}"
-      rm -rf "$stage"
-      return 1
-    fi
-    if ! { rm -rf "$install_dir" && mv "$stage/$release_name" "$install_dir"; }; then
-      echo -e "${STY_YELLOW}[$0]: Could not move $release_name into place, skipping.${STY_RST}"
-      rm -rf "$stage"
-      return 1
-    fi
-    rm -rf "$stage"
-    echo -e "${STY_GREEN}[$0]: Installed $release_name to $install_dir${STY_RST}"
-    record_installed "$install_dir" || true
-  fi
-
-  # Steam knows a tool by the name its compatibilitytool.vdf declares, which so
-  # far has always matched the folder.
-  tool_name=$(python3 -c '
-import re, sys
-m = re.search(r"\"compat_tools\"\s*\{\s*\"([^\"]+)\"", open(sys.argv[1], errors="replace").read())
-print(m.group(1) if m else "")
-' "$install_dir/compatibilitytool.vdf" 2>/dev/null) || true
-  [[ -n "$tool_name" ]] || tool_name="$release_name"
+  _install_compat_tool GE-Proton ge-proton "$release_name" "$tarball_url" z
 }
 
 function _install_proton_cachyos(){
@@ -866,40 +815,55 @@ for level in sys.argv[1].split():
   fi
   echo -e "${STY_CYAN}[$0]: Latest Proton CachyOS: $release_name${STY_RST}"
 
+  _install_compat_tool "Proton CachyOS" proton-cachyos "$release_name" "$tarball_url" J "$sum_url"
+}
+
+# Unpacks release $3 from $4 into Steam's compatibilitytools.d, unless it is there
+# already, and sets the caller's tool_name to it; returns 1 when nothing was set.
+# $1 names the tool in messages, $2 is its staging folder's prefix, $5 is tar's
+# z or J, and $6, when given, is the address of the release's sha512 checksum.
+function _install_compat_tool(){
+  local label=$1 prefix=$2 release_name=$3 tarball_url=$4 unpack=$5 sum_url=${6:-}
   local compat_dir="$HOME/.local/share/Steam/compatibilitytools.d"
-  local install_dir="$compat_dir/$release_name"
+  local install_dir="$compat_dir/$release_name" archive=download.tar.gz
+  [[ $unpack == J ]] && archive=download.tar.xz
   if [[ -f "$install_dir/compatibilitytool.vdf" ]]; then
     echo -e "${STY_BLUE}[$0]: $release_name already installed, skipping download.${STY_RST}"
   else
-    # Non-fatal like GE-Proton: a failed download skips rather than aborting the install.
+    # Non-fatal: these are optional gaming extras, so a download/extract
+    # hiccup must skip rather than abort the whole install via x().
     mkdir -p "$compat_dir" || true
-    rm -rf "$compat_dir"/.proton-cachyos.*
+    # Unpack beside the final folder and move it in whole, so a failed run never
+    # leaves a half-unpacked tool that looks installed, and /tmp (RAM) is spared.
+    rm -rf "$compat_dir"/."$prefix".*
     local stage expected actual
-    if ! stage=$(mktemp -d "$compat_dir/.proton-cachyos.XXXXXX"); then
-      echo -e "${STY_YELLOW}[$0]: Could not create a Proton CachyOS download folder, skipping.${STY_RST}"
+    if ! stage=$(mktemp -d "$compat_dir/.$prefix.XXXXXX"); then
+      echo -e "${STY_YELLOW}[$0]: Could not create a $label download folder, skipping.${STY_RST}"
       return 1
     fi
     echo -e "${STY_CYAN}[$0]: Downloading $release_name...${STY_RST}"
-    if ! curl -fsSL --connect-timeout 15 --max-time 60 -o "$stage/download.sha512sum" "$sum_url" \
+    # Gives up on a stalled transfer, not on a slow one.
+    if { [[ -n $sum_url ]] \
+        && ! curl -fsSL --connect-timeout 15 --max-time 60 -o "$stage/download.sha512sum" "$sum_url"; } \
       || ! curl -fL --connect-timeout 15 --speed-limit 10240 --speed-time 60 \
         --max-time 2400 --progress-bar \
-        -o "$stage/download.tar.xz" "$tarball_url"; then
-      echo -e "${STY_YELLOW}[$0]: Proton CachyOS download failed, skipping (set a Proton version in Steam later).${STY_RST}"
+        -o "$stage/$archive" "$tarball_url"; then
+      echo -e "${STY_YELLOW}[$0]: $label download failed, skipping (set a Proton version in Steam later).${STY_RST}"
       rm -rf "$stage"
       return 1
     fi
-    if ! read -r expected _ < "$stage/download.sha512sum" \
+    if [[ -n $sum_url ]] && { ! read -r expected _ < "$stage/download.sha512sum" \
       || [[ ! "$expected" =~ ^[0-9a-fA-F]{128}$ ]] \
-      || ! actual=$(sha512sum "$stage/download.tar.xz") \
-      || [[ "${actual%% *}" != "${expected,,}" ]]; then
+      || ! actual=$(sha512sum "$stage/$archive") \
+      || [[ "${actual%% *}" != "${expected,,}" ]]; }; then
       echo -e "${STY_YELLOW}[$0]: $release_name does not match its published checksum, skipping.${STY_RST}"
       rm -rf "$stage"
       return 1
     fi
     echo -e "${STY_CYAN}[$0]: Extracting to $compat_dir...${STY_RST}"
-    if ! tar -xJf "$stage/download.tar.xz" -C "$stage" \
+    if ! tar -x"$unpack"f "$stage/$archive" -C "$stage" \
       || [[ ! -f "$stage/$release_name/compatibilitytool.vdf" ]]; then
-      echo -e "${STY_YELLOW}[$0]: Proton CachyOS archive did not unpack to $release_name, skipping.${STY_RST}"
+      echo -e "${STY_YELLOW}[$0]: $label archive did not unpack to $release_name, skipping.${STY_RST}"
       rm -rf "$stage"
       return 1
     fi
@@ -913,7 +877,8 @@ for level in sys.argv[1].split():
     record_installed "$install_dir" || true
   fi
 
-  # Steam knows a tool by the name its compatibilitytool.vdf declares.
+  # Steam knows a tool by the name its compatibilitytool.vdf declares, which so
+  # far has always matched the folder.
   tool_name=$(python3 -c '
 import re, sys
 m = re.search(r"\"compat_tools\"\s*\{\s*\"([^\"]+)\"", open(sys.argv[1], errors="replace").read())
