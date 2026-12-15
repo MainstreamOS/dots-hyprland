@@ -194,14 +194,11 @@ ContentPage {
         Layout.bottomMargin: 4
     }
 
-    component PageNote: StyledText {
-        Layout.fillWidth: true
+    component PageNote: Caption {
         Layout.leftMargin: 8
         Layout.rightMargin: 8
         visible: text.length > 0
         wrapMode: Text.Wrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        color: Appearance.colors.colSubtext
     }
 
     // nmcli needs "hidden yes" to look for a network that doesn't broadcast

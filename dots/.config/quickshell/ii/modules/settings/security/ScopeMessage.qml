@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.modules.common
+import qs.modules.common.widgets
 
 // Under the section the change belongs to, where the page is already scrolled.
 ColumnLayout {
@@ -14,9 +15,8 @@ ColumnLayout {
     spacing: 2
     visible: root.hasError || root.hasStatus
 
-    Caption {
+    ErrorCaption {
         visible: root.hasError
-        color: Appearance.m3colors.m3error
         text: SystemSecurity.lastError
     }
     Caption {

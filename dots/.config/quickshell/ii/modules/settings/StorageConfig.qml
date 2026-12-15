@@ -350,18 +350,6 @@ ContentPage {
         }
     }
 
-    component Caption: StyledText {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        color: Appearance.colors.colSubtext
-    }
-
-    component ErrorCaption: Caption {
-        visible: text.length > 0
-        color: Appearance.m3colors.m3error
-    }
-
     component DiskHeadline: RowLayout {
         id: headline
         property real free
@@ -484,6 +472,7 @@ ContentPage {
             color: Appearance.colors.colOnLayer1
         }
         Caption {
+            wrapMode: Text.Wrap
             visible: strip.list.length > 0
             text: strip.list
         }
@@ -839,6 +828,7 @@ ContentPage {
         }
 
         ErrorCaption {
+            wrapMode: Text.Wrap
             text: root.cleanError
         }
 
@@ -893,6 +883,7 @@ ContentPage {
                                 }
                             }
                             Caption {
+                                wrapMode: Text.Wrap
                                 text: cleanRow.modelData.detail
                             }
                         }
@@ -980,6 +971,7 @@ ContentPage {
         }
 
         ErrorCaption {
+            wrapMode: Text.Wrap
             text: root.entryError
         }
 
@@ -1001,6 +993,7 @@ ContentPage {
         }
 
         Caption {
+            wrapMode: Text.Wrap
             visible: (root.browseResult?.entries.length ?? 0) > root.shownEntries
             text: Translation.tr("Showing the largest %1.").arg(root.shownEntries)
         }
@@ -1012,6 +1005,7 @@ ContentPage {
         visible: root.largeFiles.length > 0
 
         Caption {
+            wrapMode: Text.Wrap
             text: Translation.tr("The biggest files in Home, leaving out games and the hidden folders apps keep their data in.")
         }
 
@@ -1032,6 +1026,7 @@ ContentPage {
         visible: root.games.length > 0
 
         Caption {
+            wrapMode: Text.Wrap
             text: Translation.tr("Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.")
         }
 
