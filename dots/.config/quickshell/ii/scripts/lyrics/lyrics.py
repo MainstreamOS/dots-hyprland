@@ -76,25 +76,30 @@ def _retry_after(value) -> int:
     return min(max(seconds, 1), 24 * 60 * 60)
 
 
-def _get(endpoint: str, params: dict, user_agent: str):
-    """The decoded JSON answer, or None when LRCLIB has no such record."""
-    query = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+def _curl(url: str, user_agent: str, *extra: str):
+    """(HTTP status, body, Retry-After header) of one request."""
     # curl races IPv4/IPv6 connections and negotiates HTTP/2. urllib tries
     # addresses serially, which can strand a lookup on a stalled network path.
-    # Keep retries in the shared service so two lyric views never double them.
     response = subprocess.run(
         ["curl", "--silent", "--show-error", "--compressed",
          "--connect-timeout", "2", "--max-time", str(TIMEOUT),
          "--max-filesize", "2097152", "--proto", "=https",
-         "--user-agent", user_agent, "--header", "Accept: application/json",
-         "--write-out", "\n%{http_code}\n%header{retry-after}",
-         f"{API}/{endpoint}?{query}"],
+         "--user-agent", user_agent, *extra,
+         "--write-out", "\n%{http_code}\n%header{retry-after}", url],
         capture_output=True, text=True, timeout=TIMEOUT + 1,
     )
     if response.returncode:
         raise RequestFailure(f"curl exited with status {response.returncode}")
     body, status, retry_after = response.stdout.rsplit("\n", 2)
-    code = int(status)
+    return int(status), body, retry_after
+
+
+def _get(endpoint: str, params: dict, user_agent: str):
+    """The decoded JSON answer, or None when LRCLIB has no such record."""
+    query = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+    # Keep retries in the shared service so two lyric views never double them.
+    code, body, retry_after = _curl(f"{API}/{endpoint}?{query}", user_agent,
+                                    "--header", "Accept: application/json")
     if code == 404:
         return None
     if code in (429, 503):
@@ -165,20 +170,8 @@ def fetch_lrclib(title: str, artist: str, duration: float) -> list:
 
 def _yt_fetch(url: str, payload: str | None = None) -> str:
     """Fetches a YouTube endpoint via curl and returns its response body."""
-    cmd = [
-        "curl", "--silent", "--show-error", "--compressed",
-        "--connect-timeout", "2", "--max-time", str(TIMEOUT),
-        "--max-filesize", "2097152", "--proto", "=https",
-        "--user-agent", YT_USER_AGENT,
-    ]
-    if payload is not None:
-        cmd.extend(["--header", "Content-Type: application/json", "--data-raw", payload])
-    cmd.extend(["--write-out", "\n%{http_code}", url])
-    response = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT + 1)
-    if response.returncode:
-        raise RequestFailure(f"curl exited with status {response.returncode}")
-    body, status = response.stdout.rsplit("\n", 1)
-    code = int(status)
+    extra = () if payload is None else ("--header", "Content-Type: application/json", "--data-raw", payload)
+    code, body, _ = _curl(url, YT_USER_AGENT, *extra)
     if code != 200:
         raise RequestFailure(f"HTTP {code}")
     return body
