@@ -37,11 +37,13 @@ _gpu_installed_nvidia_branch() {
     done
     printf ''
 }
-# Whether the DKMS build of the open driver is what is installed. It provides
-# the name nvidia-open, so only an exact answer counts.
+# pacman -Q also answers for a package that only provides the name, and
+# nvidia-open-dkms provides nvidia-open, so only an exact answer counts.
+_gpu_pkg_installed() { [[ "$(pacman -Qq -- "$1" 2>/dev/null)" == "$1" ]]; }
+# Whether the DKMS build of the open driver is what is installed.
 _gpu_installed_nvidia_open_dkms() {
     command -v pacman >/dev/null 2>&1 || return 1
-    [[ "$(pacman -Qq nvidia-open-dkms 2>/dev/null)" == nvidia-open-dkms ]]
+    _gpu_pkg_installed nvidia-open-dkms
 }
 # Whether kernels are installed and none of them is Arch's linux. The prebuilt
 # nvidia-open depends on linux by name, so asking for it here installs that kernel.

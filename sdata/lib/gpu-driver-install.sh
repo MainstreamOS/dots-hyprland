@@ -4,9 +4,9 @@
 #
 # Sourced after gpu-config.sh, which stays free of package transactions and
 # supplies the reads used here (gpu_installed_kernels, nvidia_module_present,
-# note_failure). The prebuilt nvidia-open carries modules for Arch's `linux`
-# only, so a machine with any other kernel runs the DKMS build of the driver
-# for all of its kernels.
+# _gpu_pkg_installed, note_failure). The prebuilt nvidia-open carries modules
+# for Arch's `linux` only, so a machine with any other kernel runs the DKMS
+# build of the driver for all of its kernels.
 #
 # Seams, as in gpu-config.sh:
 #   GPU_SUDO        '' when already root (installer, gpu-drivers) or 'sudo' (./setup)
@@ -21,11 +21,8 @@
 _gpu_pacman() { ${GPU_SUDO:-} pacman "$@"; }
 _gpu_dkms()   { ${GPU_SUDO:-} dkms "$@"; }
 _gpu_pkg_in_repo() { pacman -Si -- "$1" >/dev/null 2>&1; }
-# pacman -Q also answers for a package that only provides the name, and
-# nvidia-open-dkms provides nvidia-open.
-_gpu_pkg_installed() { [[ "$(pacman -Qq -- "$1" 2>/dev/null)" == "$1" ]]; }
-# The same two questions for many names in one query: the names a repository
-# carries, and every installed package by its own name.
+# Many names in one query: the ones a repository carries, and every installed
+# package by its own name.
 _gpu_pkgs_in_repo() {
     (( $# > 0 )) || return 0
     { LC_ALL=C pacman -Si -- "$@" 2>/dev/null || true; } | sed -n 's/^Name[[:space:]]*: //p'
@@ -468,11 +465,18 @@ gpu_nvidia_remove_drivers() {
 # Whether the repositories offer the frozen branch NVIDIA_LOCAL_PKGS names: its
 # dkms and utils packages. Its settings app comes along when it is offered too.
 gpu_nvidia_legacy_offered() {
+    local -A repo=()
+    _gpu_name_set repo < <(_gpu_pkgs_in_repo "${NVIDIA_LOCAL_PKGS[@]}")
+    _gpu_legacy_offered_in repo
+}
+# The same, given the associative array named $1 of the names the repositories carry.
+_gpu_legacy_offered_in() {
+    local -n _repo="$1"
     local p
     (( ${#NVIDIA_LOCAL_PKGS[@]} > 0 )) || return 1
     for p in "${NVIDIA_LOCAL_PKGS[@]}"; do
         [[ "$p" == *-dkms || "$p" == *-utils ]] || continue
-        _gpu_pkg_in_repo "$p" || return 1
+        [[ -n "${_repo[$p]:-}" ]] || return 1
     done
     return 0
 }
@@ -485,9 +489,11 @@ gpu_nvidia_legacy_offered() {
 # gpu_classify_nvidia_driver.
 gpu_nvidia_legacy_due() {
     local p
+    local -A have=()
     [[ "${NVIDIA_DRIVER_FAMILY:-none}" == nvidia-580xx ]] || return 1
+    _gpu_name_set have < <(_gpu_pkgs_installed)
     for p in nvidia-580xx-dkms nvidia-470xx-dkms nvidia-390xx-dkms; do
-        _gpu_pkg_installed "$p" && return 1
+        [[ -z "${have[$p]:-}" ]] || return 1
     done
     gpu_nvidia_legacy_offered
 }
@@ -515,12 +521,14 @@ _gpu_repo_version() {
 #      nothing was changed
 gpu_nvidia_install_legacy() {
     local family="${NVIDIA_DRIVER_FAMILY:-none}" p rel base kernels pkgs=() eac_mods=false
-    if ! gpu_nvidia_legacy_offered; then
+    local -A repo=()
+    _gpu_name_set repo < <(_gpu_pkgs_in_repo "${NVIDIA_LOCAL_PKGS[@]}")
+    if ! _gpu_legacy_offered_in repo; then
         echo "nvidia: the repositories do not offer $family, so it cannot be installed now."
         return 2
     fi
     for p in "${NVIDIA_LOCAL_PKGS[@]}"; do
-        if _gpu_pkg_in_repo "$p"; then pkgs+=("$p"); fi
+        if [[ -n "${repo[$p]:-}" ]]; then pkgs+=("$p"); fi
     done
     # The anti-cheat kernel's modules for the branch come in the same
     # transaction, when they are built for the userspace and the kernel that
