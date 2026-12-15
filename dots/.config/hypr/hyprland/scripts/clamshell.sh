@@ -7,6 +7,8 @@ set -euo pipefail
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mainstream"
 STATE_FILE="$STATE_DIR/clamshell-internal-monitor"
 UNIT="mainstream-lid-inhibit.service"
+# The connector types of a laptop's built-in panel.
+INTERNAL_CONNECTOR_RE='^(eDP|LVDS|DSI)-'
 
 # Pure-bash DRM sysfs checks (0 external forks) so desktops without an internal
 # panel exit immediately on login and monitor hotplug events without touching
@@ -21,8 +23,9 @@ has_any_drm_connector() {
 
 has_internal_drm_panel() {
   local p
-  for p in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-* /sys/class/drm/card*-DSI-*; do
-    [ -e "$p" ] && return 0
+  for p in /sys/class/drm/card*-*; do
+    p="${p##*/}"
+    [[ "${p#card*-}" =~ $INTERNAL_CONNECTOR_RE ]] && return 0
   done
   return 1
 }
@@ -59,7 +62,7 @@ uninhibit_lid() {
 get_internal_monitor() {
   local mon=""
   if command -v hyprctl >/dev/null 2>&1; then
-    mon=$(hyprctl monitors all -j 2>/dev/null | jq -r '.[] | select(.name | test("^(eDP|LVDS|DSI)-")) | .name' 2>/dev/null | head -n 1 || true)
+    mon=$(hyprctl monitors all -j 2>/dev/null | jq -r --arg re "$INTERNAL_CONNECTOR_RE" '.[] | select(.name | test($re)) | .name' 2>/dev/null | head -n 1 || true)
   fi
   if [ -z "$mon" ]; then
     for path in /sys/class/drm/card*-*/status; do
@@ -67,7 +70,7 @@ get_internal_monitor() {
       local connector="${path%/status}"
       connector="${connector##*/}"
       connector="${connector#card*-}"
-      if [[ "$connector" =~ ^(eDP|LVDS|DSI)- ]]; then
+      if [[ "$connector" =~ $INTERNAL_CONNECTOR_RE ]]; then
         mon="$connector"
         break
       fi
@@ -97,7 +100,7 @@ has_external_monitor() {
     connector="${status%/status}"
     connector="${connector##*/}"
     connector="${connector#card*-}"
-    if [[ "$connector" =~ ^(eDP|LVDS|DSI)- ]]; then
+    if [[ "$connector" =~ $INTERNAL_CONNECTOR_RE ]]; then
       continue
     fi
     if { IFS= read -r state < "$status"; } 2>/dev/null && [[ "$state" == connected ]]; then
@@ -198,9 +201,19 @@ is_mirror() {
 # Hyprland applies a monitor rule a moment after the call returns and merges changes that land
 # together, so a step that must happen on its own waits until hyprctl reports it. $2 is the
 # "disabled" value to wait for.
+monitor_disabled_is() {
+  [ "$(hyprctl monitors all -j 2>/dev/null | jq -r --arg name "$1" '.[] | select(.name == $name) | .disabled' 2>/dev/null)" = "$2" ]
+}
+
 wait_monitor_disabled() {
-  for _ in $(seq 60); do
-    [ "$(hyprctl monitors all -j 2>/dev/null | jq -r --arg name "$1" '.[] | select(.name == $name) | .disabled' 2>/dev/null)" = "$2" ] && return 0
+  wait_until monitor_disabled_is "$1" "$2"
+}
+
+# Runs "$@" every 50 ms for up to 3 seconds until it succeeds.
+wait_until() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    "$@" && return 0
     sleep 0.05
   done
   return 1
@@ -353,10 +366,7 @@ handle_open() {
         set_monitor "output = \"$ext\", mirror = \"$internal\""
       done
       # Their workspaces go to the panel, which shows what was on them.
-      for _ in $(seq 60); do
-        is_mirror "${mirrors%% *}" && break
-        sleep 0.05
-      done
+      wait_until is_mirror "${mirrors%% *}" || true
       bring_workspace_into_view "$in_view"
     else
       # The panel takes its workspaces back a moment after it is on.
