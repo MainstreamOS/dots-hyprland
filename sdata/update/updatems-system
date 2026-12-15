@@ -1028,30 +1028,23 @@ _stock_drop_headers
 GPU_INSTALL_LIB_SRC="$REPO_DIR/sdata/lib/gpu-driver-install.sh"
 NV_PENDING="${GPU_NVIDIA_PENDING:-/var/lib/mainstream/nvidia-driver-pending}"
 NV_OFFERED="${GPU_NVIDIA_OFFERED:-/var/lib/mainstream/nvidia-580xx-offered}"
-# Chosen as in the rename step above.
-KERNELS_HELPER="${MAINSTREAM_KERNELS_HELPER:-}"
-if [[ -z "$KERNELS_HELPER" ]]; then
-    KERNELS_HELPER="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
-    _src_ok "$KERNELS_HELPER" && _src_ok "${KERNELS_HELPER%/*}/helper-common.sh" \
-        || KERNELS_HELPER=/usr/lib/mainstream/mainstream-kernels
-fi
 # Every kernel that lacks the module is noted already; the one the computer starts
-# must have it. The Kernel page's helper is sourced in a subshell for the kernel the
-# boot menu starts and for pointing it elsewhere, since its own command would wait
-# on the lock this update holds.
+# must have it. The Kernel page's helper, chosen in the rename step above, is sourced
+# in a subshell for the kernel the boot menu starts and for pointing it elsewhere,
+# since its own command would wait on the lock this update holds.
 _nv_start_kernel_ready() {
     local missing next target
     missing="$(gpu_kernels_missing_nvidia)"
     [[ -n "$missing" ]] || return 0
-    if [[ -r "$KERNELS_HELPER" ]]; then
+    if [[ -r "$_kr_helper" ]]; then
         # shellcheck source=/dev/null
-        next="$( ( source "$KERNELS_HELPER" && read_last_entry && entry_is_installed_kernel && printf '%s' "${ENTRY##*/}" ) 2>/dev/null )"
+        next="$( ( source "$_kr_helper" && read_last_entry && entry_is_installed_kernel && printf '%s' "${ENTRY##*/}" ) 2>/dev/null )"
         [[ -n "$next" ]] && ! grep -q " $next\$" <<<"$missing" && return 0
         # shellcheck source=/dev/null
-        target="$( ( source "$KERNELS_HELPER" && fallback_kernel "$next" ) 2>/dev/null )"
+        target="$( ( source "$_kr_helper" && fallback_kernel "$next" ) 2>/dev/null )"
     fi
     if [[ -n "${target:-}" ]] && gpu_kernel_nvidia_ready "$target" \
-       && ( source "$KERNELS_HELPER" && cmd_next "$target" ) >/dev/null 2>&1; then
+       && ( source "$_kr_helper" && cmd_next "$target" ) >/dev/null 2>&1; then
         ok "$(tf "%s has no NVIDIA driver, so your PC will boot into %s by default instead." "$next" "$target")"
         return 0
     fi
