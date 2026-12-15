@@ -212,6 +212,16 @@ _align_snapshot_limits() {
     fi
 }
 
+# On an install, or an upgrade from before release $2.
+_before() {  # $1 = the version upgraded from, or nothing on an install
+    [ -z "$1" ] || [ "$(vercmp "$1" "$2")" -lt 0 ]
+}
+
+# On an upgrade from before release $2 only.
+_upgraded_from_before() {
+    [ -n "$1" ] && [ "$(vercmp "$1" "$2")" -lt 0 ]
+}
+
 _migrate() {  # $1 = the version upgraded from, or nothing on an install
     rm -f /etc/pacman.d/hooks/95-hyprbars-rebuild.hook \
           /etc/pacman.d/hooks/95-scrolloverview-rebuild.hook
@@ -227,25 +237,25 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     _fix_plugin_configs
     # The file manager tries ntfs-3g first for NTFS drives. Once, by the release
     # that brings it, and never over a file of the owner's, so removing it sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-46)" -lt 0 ]; then
+    if _before "$1" 1.0-46; then
         [ -e /etc/udisks2/mount_options.conf ] || [ -L /etc/udisks2/mount_options.conf ] \
             || install -Dm644 /usr/share/mainstream/udisks2-mount-options.conf /etc/udisks2/mount_options.conf
     fi
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
+    if _before "$1" 1.0-48; then
         _drop_legacy_limine_commands
         _drop_etc_coredump_limits
     fi
-    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-50)" -lt 0 ]; then
+    if _upgraded_from_before "$1" 1.0-50; then
         _align_snapshot_limits
     fi
     # Settings spots keys a BIOS update reset by the signing certificate's fingerprint,
     # which the helper records from now on; a setup from before this release gets it here.
-    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-55)" -lt 0 ] \
+    if _upgraded_from_before "$1" 1.0-55 \
         && { [ -f /var/lib/sbctl/keys/db/db.pem ] || [ -f /usr/share/secureboot/keys/db/db.pem ]; }; then
         /usr/lib/mainstream/system-security status-sync >/dev/null 2>&1 || true
     fi
     # Upgrades only: the image's own build installs this package over those very files.
-    if [ -n "$1" ] && [ "$(vercmp "$1" 1.0-48)" -lt 0 ]; then
+    if _upgraded_from_before "$1" 1.0-48; then
         _drop_live_leftovers
     fi
     _refresh_plugin_refs
@@ -266,7 +276,7 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     # that could not finish tries again after the next boot without holding
     # the boot up. Machines without a key file skip it. Only the release that
     # brings the timer enables it, so an administrator's disable sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-12)" -lt 0 ]; then
+    if _before "$1" 1.0-12; then
         systemctl preset mainstream-luks-keyfile.timer 2>/dev/null || true
     fi
     if [ -d /run/systemd/system ]; then
@@ -275,7 +285,7 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     # VMware's virtual GPU needs its fix in the login screen's compositor as
     # well. The service decides at every boot; while it is enabled, running it
     # now means the next login screen already has it.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-13)" -lt 0 ]; then
+    if _before "$1" 1.0-13; then
         systemctl preset mainstream-vmwgfx-greeter.service 2>/dev/null || true
     fi
     if systemctl -q is-enabled mainstream-vmwgfx-greeter.service 2>/dev/null; then
@@ -283,7 +293,7 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     fi
     # Every update leaves the old package files in pacman's cache. Its weekly
     # cleanup is enabled once, by the release that brings it, so a disable sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-16)" -lt 0 ]; then
+    if _before "$1" 1.0-16; then
         systemctl preset paccache.timer 2>/dev/null || true
         if [ -d /run/systemd/system ]; then
             systemctl start --no-block paccache.timer 2>/dev/null || true
@@ -291,17 +301,17 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     fi
     # Signing is set up again at startup when a restored snapshot predates Secure Boot.
     # Enabled once, by the release that brings it, so a disable sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-31)" -lt 0 ]; then
+    if _before "$1" 1.0-31; then
         systemctl preset mainstream-secure-boot-restore.service 2>/dev/null || true
     fi
     # A snapshot started from the boot menu must not stay the menu's remembered entry.
     # Enabled once, by the release that brings it, so a disable sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-28)" -lt 0 ]; then
+    if _before "$1" 1.0-28; then
         systemctl preset mainstream-limine-remember.service 2>/dev/null || true
     fi
     # kexec off from the start of every boot of the anti-cheat kernel, and only that one.
     # Enabled once, by the release that brings it, so a disable sticks.
-    if [ -z "$1" ] || [ "$(vercmp "$1" 1.0-42)" -lt 0 ]; then
+    if _before "$1" 1.0-42; then
         systemctl preset mainstream-anticheat-kexec.service 2>/dev/null || true
     fi
     if [ -d /run/systemd/system ] && systemctl -q is-enabled mainstream-anticheat-kexec.service 2>/dev/null; then
@@ -372,18 +382,15 @@ _prepare_fred_boot_repair() {
     /usr/bin/mainstream-boot-verify --prepare-fred
 }
 
-# The NVMe rule and the network settings otherwise wait for the next boot. Skipped in a chroot,
-# where /sys and /proc are the building machine's; the NVMe value moves only from the kernel default.
+# The NVMe rule otherwise waits for the next boot; systemd's sysctl pacman hook applies the
+# network settings. Skipped in a chroot, where /sys is the building machine's; the NVMe
+# value moves only from the kernel default.
 _apply_tuning_now() {
     [ -d /run/systemd/system ] || return 0
     systemd-detect-virt --chroot -q 2>/dev/null && return 0
     for f in /sys/class/nvme/nvme*/power/pm_qos_latency_tolerance_us; do
         [ "$(cat "$f" 2>/dev/null)" = 100000 ] && { echo 15000 > "$f"; } 2>/dev/null || true
     done
-    # By key across every sysctl.d file, so an administrator's own setting still wins.
-    /usr/lib/systemd/systemd-sysctl --prefix=net.ipv4.tcp_slow_start_after_idle \
-        --prefix=net.ipv4.tcp_notsent_lowat --prefix=net.core.rmem_max \
-        --prefix=net.core.wmem_max --prefix=net.ipv4.tcp_wmem >/dev/null 2>&1 || true
 }
 
 post_install() {

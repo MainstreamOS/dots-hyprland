@@ -1,11 +1,3 @@
-# Not in the image build's chroot, whose /proc is the building machine's. By key, so an
-# administrator's own value in another sysctl.d file still wins.
-_apply_split_lock_now() {
-    [ -d /run/systemd/system ] || return 0
-    systemd-detect-virt --chroot -q 2>/dev/null && return 0
-    /usr/lib/systemd/systemd-sysctl --prefix=kernel.split_lock_mitigate >/dev/null 2>&1 || true
-}
-
 post_install() {
     # The OS-first boot reset runs as a sddm.service ExecStartPre (10-gaming.conf) --
     # no separate unit to enable, so it can't be lost on the squashfs install. Just
@@ -15,7 +7,6 @@ post_install() {
     modprobe ntsync >/dev/null 2>&1 || true
     /usr/bin/gaming-mode-switch reset >/dev/null 2>&1 || true
     /usr/bin/gaming-mode-seed-session >/dev/null 2>&1 || true
-    _apply_split_lock_now
 }
 
 post_upgrade() {
@@ -27,7 +18,6 @@ post_upgrade() {
     modprobe ntsync >/dev/null 2>&1 || true
     /usr/bin/gaming-mode-switch reset >/dev/null 2>&1 || true
     /usr/bin/gaming-mode-seed-session >/dev/null 2>&1 || true
-    _apply_split_lock_now
 }
 
 pre_remove() {
