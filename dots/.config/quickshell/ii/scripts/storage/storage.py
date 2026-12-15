@@ -152,16 +152,23 @@ def mountinfo():
         yield unescape(left.split()[4]), unescape(device), os.fsdecode(fstype)
 
 
+# Each command is a short run, so the mount table is read once.
+@functools.cache
+def mount_table():
+    return tuple(mountinfo())
+
+
+@functools.cache
 def mounts():
     """(mount, device, filesystem) of every real filesystem, longest path first."""
-    found = [(mount, device, fstype) for mount, device, fstype in mountinfo()
+    found = [(mount, device, fstype) for mount, device, fstype in mount_table()
              if fstype not in PSEUDO and device.startswith("/dev/") and not device.startswith("/dev/loop")]
-    return sorted(found, key=lambda entry: len(entry[0]), reverse=True)
+    return tuple(sorted(found, key=lambda entry: len(entry[0]), reverse=True))
 
 
 def mounts_in(folder):
     """Every mount point inside a folder, network ones included, read without touching any of them."""
-    points = {Path(mount) for mount, _, _ in mountinfo()}
+    points = {Path(mount) for mount, _, _ in mount_table()}
     return {point for point in points if point != folder and point.is_relative_to(folder)}
 
 
@@ -171,7 +178,7 @@ def touchable(path):
     if not os.path.isabs(path):
         return False
     point, fstype = "", ""
-    for mount, _, kind in mountinfo():
+    for mount, _, kind in mount_table():
         # A mount stacked on another at the same point, such as an automount once mounted, is listed after it.
         if len(mount) >= len(point) and (path == mount or path.startswith(mount.rstrip("/") + "/")):
             point, fstype = mount, kind
@@ -238,6 +245,7 @@ def efi_info():
     return None
 
 
+@functools.cache
 def home_folders():
     """Home's own folders by their XDG name: each one user-dirs.dirs names, and the usual one for any it leaves out."""
     folders = {name: HOME / folder for name, folder in XDG_DEFAULTS.items()}
@@ -445,7 +453,9 @@ def cleanups():
     yield {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
     files = resolve_files()
     kept = [path for path in files if path.parent == RESOLVE_CACHE / "packages"]
-    yield {"kind": "clean", "id": "resolve", "size": size_of(files), "kept": size_of(kept), "items": []}
+    sizes = du(*files)
+    yield {"kind": "clean", "id": "resolve", "size": sum(sizes.get(str(path), 0) for path in files),
+           "kept": sum(sizes.get(str(path), 0) for path in kept), "items": []}
     shaders = size_of(SHADER_CACHES)
     yield {"kind": "clean", "id": "shaderCaches", "size": shaders, "kept": shaders, "items": []}
     yield {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
@@ -584,6 +594,7 @@ def read_json(path):
         return None
 
 
+@functools.cache
 def read_vdf(path):
     """A text VDF or ACF file as nested dicts with lowercase keys, or {} when it can't be read."""
     try:
