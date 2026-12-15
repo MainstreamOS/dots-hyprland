@@ -28,3 +28,7 @@
 # never be synced or flagged as user conflicts.
 __pycache__/
 *.pyc
+
+# GIMP rewrites its own settings as it runs. A new install starts with
+# PhotoGIMP's; after that they belong to the person.
+.config/GIMP/

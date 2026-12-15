@@ -229,6 +229,7 @@ Mainstream builds on and incorporates work from these open-source projects and p
 - The [Calamares](https://calamares.io) team for the installer framework
 - [Limine](https://github.com/Limine-Bootloader/Limine), [Limine tools](https://gitlab.com/Zesko/limine-entry-tool) and [Snapper](https://github.com/openSUSE/snapper): the boot menu and snapshot rollback
 - [@ful1e5](https://github.com/ful1e5) ([sponsor](https://github.com/sponsors/ful1e5)) for the [Bibata](https://github.com/ful1e5/Bibata_Cursor) cursor theme, [@xCaptaiN09](https://github.com/xCaptaiN09) for the [Pixie](https://github.com/xCaptaiN09/pixie-sddm) login theme, and the [Papirus Development Team](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) for the icon theme
+- [Diolinux](https://github.com/Diolinux) for [PhotoGIMP](https://github.com/Diolinux/PhotoGIMP), which gives GIMP a Photoshop-style layout and shortcuts out of the box
 
 The full project list, with sponsor links, also lives in **Settings → About**.
 

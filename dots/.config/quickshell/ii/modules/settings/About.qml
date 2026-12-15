@@ -285,6 +285,12 @@ ContentPage {
                 link: "https://github.com/xCaptaiN09/pixie-sddm"
             }
             ForkCard {
+                image: `${Directories.home}/.local/share/icons/about-diolinux.png`
+                name: "PhotoGIMP"
+                subtitle: Translation.tr("Diolinux - Photoshop-style GIMP setup")
+                link: "https://github.com/Diolinux/PhotoGIMP"
+            }
+            ForkCard {
                 image: `${Directories.home}/.local/share/icons/about-bluemancz.png`
                 name: "hyprmod"
                 subtitle: Translation.tr("BlueManCZ - Keybinds Settings")
