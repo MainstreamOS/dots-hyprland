@@ -3746,6 +3746,7 @@
   "RX 9000 graphics cards often don't wake from sleep, so Mainstream doesn't suspend your PC when it's idle.": "RX 9000 顯示卡經常無法從睡眠喚醒，因此 Mainstream 不會在您的電腦閒置時讓它進入睡眠。",
   "AI is set to No or Local only in Settings > Interface. Set it to Yes to translate with Gemini.": "「設定 > 介面」中的 AI 已設為「否」或「僅限本機」。若要使用 Gemini 翻譯，請將其設為「是」。",
   "xCaptaiN09 - SDDM theme": "xCaptaiN09 - SDDM 主題",
+  "Diolinux - Photoshop-style GIMP setup": "Diolinux - Photoshop 風格的 GIMP 設定",
   "Couldn't delete that theme": "無法刪除該主題",
   "That theme's wallpaper is too big to import": "該主題的桌布太大，無法匯入",
   "%1 picture · %2 MB": "%1 張圖片 · %2 MB",

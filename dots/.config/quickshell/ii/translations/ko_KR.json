@@ -3746,6 +3746,7 @@
   "RX 9000 graphics cards often don't wake from sleep, so Mainstream doesn't suspend your PC when it's idle.": "RX 9000 그래픽 카드는 절전 모드에서 깨어나지 못하는 경우가 많아 Mainstream은 유휴 상태일 때 PC를 절전 모드로 전환하지 않습니다.",
   "AI is set to No or Local only in Settings > Interface. Set it to Yes to translate with Gemini.": "설정 > 인터페이스에서 AI가 아니요 또는 로컬만으로 설정되어 있습니다. Gemini로 번역하려면 예로 설정하세요.",
   "xCaptaiN09 - SDDM theme": "xCaptaiN09 - SDDM 테마",
+  "Diolinux - Photoshop-style GIMP setup": "Diolinux - Photoshop 스타일의 GIMP 설정",
   "Couldn't delete that theme": "해당 테마를 삭제하지 못했습니다",
   "That theme's wallpaper is too big to import": "해당 테마의 배경 화면이 너무 커서 가져올 수 없습니다",
   "%1 picture · %2 MB": "사진 %1장 · %2 MB",

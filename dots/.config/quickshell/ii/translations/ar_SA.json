@@ -3746,6 +3746,7 @@
   "RX 9000 graphics cards often don't wake from sleep, so Mainstream doesn't suspend your PC when it's idle.": "غالبًا لا تستيقظ بطاقات الرسوميات RX 9000 من السكون، لذا لا يعلّق Mainstream الكمبيوتر عند الخمول.",
   "AI is set to No or Local only in Settings > Interface. Set it to Yes to translate with Gemini.": "خيار AI مضبوط على لا أو محلي فقط في الإعدادات > الواجهة. اضبطه على نعم للترجمة باستخدام Gemini.",
   "xCaptaiN09 - SDDM theme": "سمة SDDM - xCaptaiN09",
+  "Diolinux - Photoshop-style GIMP setup": "إعداد GIMP بأسلوب Photoshop - Diolinux",
   "Couldn't delete that theme": "تعذّر حذف تلك السمة",
   "That theme's wallpaper is too big to import": "خلفية تلك السمة أكبر من أن تُستورد",
   "%1 picture · %2 MB": "%1 صورة · %2 MB",
