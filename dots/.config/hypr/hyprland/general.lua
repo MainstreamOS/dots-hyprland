@@ -96,18 +96,10 @@ local function screenOnIntel(leaving)
     return false
 end
 
--- Settings > Gaming saves 0 here to turn tearing off for every game.
-local function tearingEnabled()
-    local f = io.open((os.getenv("HOME") or "") .. "/.config/hypr/custom/tearing.enabled", "r")
-    if not f then
-        return true
-    end
-    local v = f:read("l")
-    f:close()
-    return v ~= "0"
-end
+local Readers = require("hyprland.readers")
 
-local tearingOn = tearingEnabled()
+-- Settings > Gaming saves 0 in custom/tearing.enabled to turn tearing off for every game.
+local tearingOn = Readers.customFlag("tearing")
 local tearingAllowed = tearingOn and not screenOnIntel()
 
 -- MONITOR CONFIG
