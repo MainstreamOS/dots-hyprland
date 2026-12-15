@@ -53,10 +53,12 @@ compositor_alive() {
 }
 compositor_alive || exit 0
 
+LAST_PUBLISHED=""
+
 # Written as one whole file rather than appended to, so a reader that catches it
 # mid-write sees either the old snapshot or the new one, never half of each.
 publish_state() {
-    local layouts="" variants="" index=0 tmp active_layout active_variant
+    local layouts="" variants="" index=0 tmp active_layout active_variant current
     local -a layout_list variant_list
 
     # The keyboard Hyprland calls main is the one that typed last, and its
@@ -77,10 +79,16 @@ publish_state() {
     active_layout="${layout_list[$index]:-${layout_list[0]:-us}}"
     active_variant="${variant_list[$index]:-}"
 
+    current="$active_layout|$active_variant"
+    if [[ "$current" == "$LAST_PUBLISHED" && -f "$STATE" ]]; then
+        return 0
+    fi
+
     tmp=$(mktemp "$RUN_DIR/.state.XXXXXX") || return 1
     printf 'activeLayout = %s\nactiveVariant = %s\n' "$active_layout" "$active_variant" > "$tmp"
     chmod 644 "$tmp"
     mv -f "$tmp" "$STATE"
+    LAST_PUBLISHED="$current"
 }
 
 # Reads a key out of the QSettings file the greeter writes. QSettings may emit

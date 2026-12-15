@@ -98,19 +98,21 @@ if [ -n "$MAIN" ]; then
     done
 fi
 
+update_hyprtoolkit_fonts() {
+    local file="$1"
+    [ -f "$file" ] || return 0
+    if [ -n "$MAIN" ] && ! grep -qxF "font_family = $MAIN" "$file"; then
+        sed -i "s|^font_family =.*|font_family = $MAIN|" "$file"
+    fi
+    if [ -n "$MONO" ] && ! grep -qxF "font_family_monospace = $MONO" "$file"; then
+        sed -i "s|^font_family_monospace =.*|font_family_monospace = $MONO|" "$file"
+    fi
+}
+
 # Hyprtoolkit (hyprland-share-picker) — keep UI fonts in sync with shell fonts
-HTCFG="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprtoolkit.conf"
-if [ -f "$HTCFG" ]; then
-    [ -n "$MAIN" ] && sed -i "s|^font_family =.*|font_family = $MAIN|" "$HTCFG"
-    [ -n "$MONO" ] && sed -i "s|^font_family_monospace =.*|font_family_monospace = $MONO|" "$HTCFG"
-fi
+update_hyprtoolkit_fonts "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprtoolkit.conf"
 
 # Keep the matugen template in sync so wallpaper/color switches preserve the font
-for tmpl in "${XDG_CONFIG_HOME:-$HOME/.config}/matugen/templates/hyprland/hyprtoolkit.conf"; do
-    if [ -f "$tmpl" ]; then
-        [ -n "$MAIN" ] && sed -i "s|^font_family =.*|font_family = $MAIN|" "$tmpl"
-        [ -n "$MONO" ] && sed -i "s|^font_family_monospace =.*|font_family_monospace = $MONO|" "$tmpl"
-    fi
-done
+update_hyprtoolkit_fonts "${XDG_CONFIG_HOME:-$HOME/.config}/matugen/templates/hyprland/hyprtoolkit.conf"
 
 exit 0

@@ -22,14 +22,15 @@ Window.SetBackgroundBottomColor(bg_r, bg_g, bg_b);
 
 // -- logo mark ----------------------------------------------------------
 // Target: large mark roughly filling the upper-middle of the screen.
-// logo.png contains the mark plus a generous transparent glow border.
-// We scale the whole image to ~1.5x screen height so the visible mark
-// (the non-padding portion) lands at roughly half the screen height.
+// logo.png is symmetrically trimmed around its center (1600x1600 -> 1208x648)
+// with a 4px transparent margin outside the glow so every visible pixel keeps
+// the exact same position and scale (1.5 * 648 / 1600 = 0.6075 * H) while
+// scaling ~70% fewer pixels during early boot.
 logo_img        = Image("logo.png");
 logo_src_w      = logo_img.GetWidth();
 logo_src_h      = logo_img.GetHeight();
 
-logo_display_h  = H * 1.5;
+logo_display_h  = H * 0.6075;
 logo_display_w  = logo_src_w * (logo_display_h / logo_src_h);
 logo_scaled     = logo_img.Scale(logo_display_w, logo_display_h);
 logo_sprite     = Sprite(logo_scaled);
@@ -180,10 +181,12 @@ fun render_bullets(n) {
 }
 
 // -- animation timing ---------------------------------------------------
-frame_tick       = 0;
-fade_delay_ticks = 20;   // ~0.4s at 50 Hz
-fade_ticks       = 30;   // ~0.6s fade-in
-scan_period      = 100;  // 2s at 50 Hz
+frame_tick         = 0;
+fade_delay_ticks   = 20;   // ~0.4s at 50 Hz
+fade_ticks         = 30;   // ~0.6s fade-in
+scan_period        = 100;  // 2s at 50 Hz
+last_opacity       = -1.0;
+last_password_mode = -1;
 
 fun overlay_opacity() {
     if (frame_tick <= fade_delay_ticks)
@@ -200,28 +203,46 @@ fun refresh_cb() {
     frame_tick++;
 
     opacity = overlay_opacity();
-    logo_sprite.SetOpacity(opacity);
-    name_sprite.SetOpacity(opacity);
+    opacity_changed = (opacity != last_opacity);
+    mode_changed    = (password_mode != last_password_mode);
+
+    if (opacity_changed) {
+        logo_sprite.SetOpacity(opacity);
+        name_sprite.SetOpacity(opacity);
+    }
 
     if (password_mode == 1) {
-        // Hide the boot row, show the password UI.
-        bar_sprite.SetOpacity(0.0);
-        status_sprite.SetOpacity(0.0);
-        scan_sprite.SetOpacity(0.0);
+        if (opacity_changed || mode_changed) {
+            // Hide the boot row, show the password UI.
+            bar_sprite.SetOpacity(0.0);
+            status_sprite.SetOpacity(0.0);
+            scan_sprite.SetOpacity(0.0);
 
-        field_sprite.SetOpacity(opacity);
-        prompt_sprite.SetOpacity(opacity);
-        bullets_sprite.SetOpacity(opacity);
+            field_sprite.SetOpacity(opacity);
+            prompt_sprite.SetOpacity(opacity);
+            bullets_sprite.SetOpacity(opacity);
+            last_opacity       = opacity;
+            last_password_mode = 1;
+        }
         return;
     }
 
-    // Normal boot animation.
-    field_sprite.SetOpacity(0.0);
-    prompt_sprite.SetOpacity(0.0);
-    bullets_sprite.SetOpacity(0.0);
+    if (opacity_changed || mode_changed) {
+        // Normal boot animation.
+        field_sprite.SetOpacity(0.0);
+        prompt_sprite.SetOpacity(0.0);
+        bullets_sprite.SetOpacity(0.0);
 
-    bar_sprite.SetOpacity(opacity);
-    status_sprite.SetOpacity(0.55 * opacity);
+        bar_sprite.SetOpacity(opacity);
+        status_sprite.SetOpacity(0.55 * opacity);
+        if (opacity == 0.0)
+            scan_sprite.SetOpacity(0.0);
+        last_opacity       = opacity;
+        last_password_mode = 0;
+    }
+
+    if (opacity <= 0.0)
+        return;
 
     phase = frame_tick - Math.Int(frame_tick / scan_period) * scan_period;
     t = phase / scan_period;

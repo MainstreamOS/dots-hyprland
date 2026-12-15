@@ -12,8 +12,7 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd(table.concat({
         -- Export session environment to dbus and systemd first so any service
         -- spawned by systemd or dbus activation has WAYLAND_DISPLAY and DISPLAY.
-        "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DISPLAY",
-        "dbus-update-activation-environment --all",
+        "dbus-update-activation-environment --systemd --all",
         -- A crash can leave these targets active, and starting an active target skips
         -- what it wants, so the ones an earlier session left are stopped first.
         "(\"$HOME/.config/hypr/hyprland/scripts/stop_stale_session.sh\" --login || true)",
@@ -21,7 +20,7 @@ hl.on("hyprland.start", function ()
         "(systemctl --user reset-failed xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-xapp.service 2>/dev/null || true)",
         "systemctl --user start --no-block hyprland-session.target",
         -- Restart portals now that DISPLAY/WAYLAND_DISPLAY and session target are ready.
-        "(systemctl --user restart xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-xapp.service 2>/dev/null || true)",
+        "(systemctl --user restart --no-block xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-xapp.service 2>/dev/null || true)",
         -- Apps wait, bounded, for the shell's tray, as Discord shows no icon if it
         -- starts without one. Kept in the chain so they never start before the stop.
         "{ (gdbus wait --session --timeout 10 org.kde.StatusNotifierWatcher; systemctl --user start --no-block hyprland-autostart.target) & }",

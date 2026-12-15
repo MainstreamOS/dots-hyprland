@@ -6,26 +6,9 @@ hl.window_rule({match = {class = "^()$", title = "^()$" },                   no_
 -- no title, drawn square to the edge; window rounding would clip their corners.
 hl.window_rule({match = {xwayland = true, title = "^()$" },                  rounding = 0 })
 
--- Floating
-hl.window_rule({match = {title = "^(Open File)(.*)$" },                      center = true})
-hl.window_rule({match = {title = "^(Open File)(.*)$" },                      float = true})
-hl.window_rule({match = {title = "^(Select a File)(.*)$" },                  center = true})
-hl.window_rule({match = {title = "^(Select a File)(.*)$" },                  float = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               center = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               float = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
-hl.window_rule({match = {title = "^(Open Folder)(.*)$" },                    center = true})
-hl.window_rule({match = {title = "^(Open Folder)(.*)$" },                    float = true})
-hl.window_rule({match = {title = "^(Save As)(.*)$" },                        center = true})
-hl.window_rule({match = {title = "^(Save As)(.*)$" },                        float = true})
-hl.window_rule({match = {title = "^(Library)(.*)$" },                        center = true})
-hl.window_rule({match = {title = "^(Library)(.*)$" },                        float = true})
-hl.window_rule({match = {title = "^(File Upload)(.*)$" },                    center = true})
-hl.window_rule({match = {title = "^(File Upload)(.*)$" },                    float = true})
-hl.window_rule({match = {title = "^(.*)(wants to save)$" },                  center = true})
-hl.window_rule({match = {title = "^(.*)(wants to save)$" },                  float = true})
-hl.window_rule({match = {title = "^(.*)(wants to open)$" },                  center = true})
-hl.window_rule({match = {title = "^(.*)(wants to open)$" },                  float = true})
+-- Floating dialogs
+hl.window_rule({match = {title = "^((Open File|Select a File|Open Folder|Save As|Library|File Upload).*|.*(wants to save|wants to open))$" }, float = true, center = true})
+hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" }, float = true, center = true, size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
 -- Keep hidden games rendering — alt-tabbing must not freeze multiplayer
 -- ticks or starve OBS game capture (rate: misc:render_unfocused_fps).
 -- A game played with a controller sends no input the idle timers see, so a
@@ -37,31 +20,19 @@ hl.window_rule({name = "steamvr-idle-inhibit", match = {class = "^(vrmonitor|com
 
 hl.window_rule({match = {class = "^(blueberry\\.py)$" },                     float = true})
 hl.window_rule({match = {class = "^(guifetch)$" },                           float = true}) -- FlafyDev/guifetch
-hl.window_rule({match = {class = "^(pavucontrol)$" },                        float = true})
-hl.window_rule({match = {class = "^(pavucontrol)$" },                        size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
-hl.window_rule({match = {class = "^(pavucontrol)$" },                        center = true})
-hl.window_rule({match = {class = "^(org.pulseaudio.pavucontrol)$" },         float = true})
-hl.window_rule({match = {class = "^(org.pulseaudio.pavucontrol)$" },         size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
-hl.window_rule({match = {class = "^(org.pulseaudio.pavucontrol)$" },         center = true})
-hl.window_rule({match = {class = "^(nm-connection-editor)$" },               float = true})
-hl.window_rule({match = {class = "^(nm-connection-editor)$" },               size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
-hl.window_rule({match = {class = "^(nm-connection-editor)$" },               center = true})
+hl.window_rule({match = {class = "^(pavucontrol|org\\.pulseaudio\\.pavucontrol|nm-connection-editor)$" }, float = true, center = true, size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
 hl.window_rule({match = {class = ".*plasmawindowed.*" },                     float = true})
 hl.window_rule({match = {class = "kcm_.*" },                                  float = true})
 hl.window_rule({match = {class = ".*bluedevilwizard" },                      float = true})
 hl.window_rule({match = {title = ".*Welcome" },                              float = true})
 hl.window_rule({match = {title = "^(Mainstream Settings)$" },               float = true})
 hl.window_rule({match = {title = ".*Shell conflicts.*" },                    float = true})
-hl.window_rule({match = {class = "org.freedesktop.impl.portal.desktop.kde" }, float = true})
-hl.window_rule({match = {class = "org.freedesktop.impl.portal.desktop.kde" }, size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
-hl.window_rule({match = {class = "^(Zotero)$" },                             float = true})
-hl.window_rule({match = {class = "^(Zotero)$" },                             size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
+hl.window_rule({match = {class = "org.freedesktop.impl.portal.desktop.kde" }, float = true, size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
+hl.window_rule({match = {class = "^(Zotero)$" },                             float = true, size = {"(monitor_w*0.45)", "(monitor_h*0.45)"} })
 
 -- Move
 -- kde-material-you-colors spawns a window when changing dark/light theme. This is to make sure it doesn't interfere at all.
-hl.window_rule({match = {class = "^(plasma-changeicons)$" }, float = true})
-hl.window_rule({match = {class = "^(plasma-changeicons)$" }, no_initial_focus = true})
-hl.window_rule({match = {class = "^(plasma-changeicons)$" }, move = {999999, 999999}})
+hl.window_rule({match = {class = "^(plasma-changeicons)$" }, float = true, no_initial_focus = true, move = {999999, 999999}})
 -- stupid dolphin copy
 hl.window_rule({match = {title = "^(Copying — Dolphin)$" }, move = {40, 80}})
 
@@ -69,19 +40,12 @@ hl.window_rule({match = {title = "^(Copying — Dolphin)$" }, move = {40, 80}})
 hl.window_rule({match = {class = "^dev\\.warp\\.Warp$" }, tile = true})
 
 -- Picture-in-Picture
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, float = true})
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, keep_aspect_ratio = true})
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, move = {"(monitor_w*0.73)", "(monitor_h*0.72)"} })
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, size = {"(monitor_w*0.25)", "(monitor_h*0.25)"} })
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, float = true})
-hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, pin = true})
+hl.window_rule({match = {title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$" }, float = true, keep_aspect_ratio = true, move = {"(monitor_w*0.73)", "(monitor_h*0.72)"}, size = {"(monitor_w*0.25)", "(monitor_h*0.25)"}, pin = true})
 
 -- Screen sharing
 -- Let the portal picker use its compact preferred size instead of a tiled slot.
 hl.window_rule({name = "screen-sharing-picker", match = {class = "^hyprland-share-picker$" }, float = true, center = true})
-hl.window_rule({match = {title = ".*is sharing (a window|your screen).*" }, float = true})
-hl.window_rule({match = {title = ".*is sharing (a window|your screen).*" }, pin = true})
-hl.window_rule({match = {title = ".*is sharing (a window|your screen).*" }, move = {"(monitor_w*.5-window_w*.5)", "(monitor_h-window_h-12)"} })
+hl.window_rule({match = {title = ".*is sharing (a window|your screen).*" }, float = true, pin = true, move = {"(monitor_w*.5-window_w*.5)", "(monitor_h-window_h-12)"} })
 
 -- --- Tearing ---
 hl.window_rule({match = {title = ".*\\.exe" }, immediate = true})
@@ -252,6 +216,7 @@ end
 -- follow the stack. One stacked below it is raised if it has focus or belongs with it, else sent behind.
 local settlePending = false
 local settleWatch = nil
+local hasFloatingFullscreen = false
 
 -- X11 menus and tooltips have no title and close on their own, so they are left alone.
 local function shownOverFullscreen(window)
@@ -316,11 +281,21 @@ local function settleFloatsOverFullscreen()
         return active
     end
 
+    local anyFloatingFullscreen = false
     local shownOver = false
     for _, monitor in ipairs(hl.get_monitors()) do
-        shownOver = settleWorkspace(monitor.active_workspace, activeWindow) or shownOver
-        shownOver = settleWorkspace(monitor.active_special_workspace, activeWindow) or shownOver
+        local ws = monitor.active_workspace
+        if ws and ws.fullscreen_window and ws.fullscreen_window.floating then
+            anyFloatingFullscreen = true
+            shownOver = settleWorkspace(ws, activeWindow) or shownOver
+        end
+        local sws = monitor.active_special_workspace
+        if sws and sws.fullscreen_window and sws.fullscreen_window.floating then
+            anyFloatingFullscreen = true
+            shownOver = settleWorkspace(sws, activeWindow) or shownOver
+        end
     end
+    hasFloatingFullscreen = anyFloatingFullscreen
 
     -- While a float shows over one, this also catches raises no event reports, such as a title bar click.
     if shownOver and not settleWatch then
@@ -346,13 +321,22 @@ end
 
 -- A reload drops the watch, so it is checked again after one.
 for _, event in ipairs({
-    "window.active", "window.open", "window.fullscreen", "window.move_to_workspace", "window.pin",
-    "workspace.active", "workspace.special_active", "workspace.move_to_monitor", "monitor.added", "config.reloaded",
+    "window.active", "window.open", "window.close", "window.destroy", "window.fullscreen",
+    "window.move_to_workspace", "window.pin",
+    "workspace.active", "workspace.special_active", "workspace.move_to_monitor",
+    "monitor.added", "config.reloaded",
 }) do
     hl.on(event, settleSoon)
 end
+-- Guard global mouse clicks behind hasFloatingFullscreen so normal clicks
+-- return immediately without allocating a 1 ms timer.
+local function settleOnClick()
+    if hasFloatingFullscreen then
+        settleSoon()
+    end
+end
 for button = 272, 276 do
-    hl.bind("mouse:" .. button, settleSoon, { non_consuming = true, ignore_mods = true, dont_inhibit = true, submap_universal = true })
+    hl.bind("mouse:" .. button, settleOnClick, { non_consuming = true, ignore_mods = true, dont_inhibit = true, submap_universal = true })
 end
 
 -- The dock's raise can cover a float shown over a fullscreen one, so it settles after.
@@ -470,55 +454,23 @@ hl.layer_rule({ match = { namespace = "osk" }, no_anim = true})
 hl.layer_rule({ match = { namespace = "hyprpicker" }, no_anim = true})
 
 hl.layer_rule({ match = { namespace = "noanim" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "gtk-layer-shell" }, blur = true})
-hl.layer_rule({ match = { namespace = "gtk-layer-shell" }, ignore_alpha = 0})
-hl.layer_rule({ match = { namespace = "launcher" }, blur = true})
-hl.layer_rule({ match = { namespace = "launcher" }, ignore_alpha = 0.5})
-hl.layer_rule({ match = { namespace = "notifications" }, blur = true})
-hl.layer_rule({ match = { namespace = "notifications" }, ignore_alpha = 0.69})
+hl.layer_rule({ match = { namespace = "gtk-layer-shell" }, blur = true, ignore_alpha = 0})
+hl.layer_rule({ match = { namespace = "launcher" }, blur = true, ignore_alpha = 0.5})
 hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = true}) -- wlogout
-
--- ags
-hl.layer_rule({ match = { namespace = "sideleft.*" }, animation = "slide left"})
-hl.layer_rule({ match = { namespace = "sideright.*" }, animation = "slide right"})
-hl.layer_rule({ match = { namespace = "session[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "bar[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "bar[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "barcorner.*" }, blur = true})
-hl.layer_rule({ match = { namespace = "barcorner.*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "dock[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "dock[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "indicator.*" }, blur = true})
-hl.layer_rule({ match = { namespace = "indicator.*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "overview[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "overview[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "cheatsheet[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "cheatsheet[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "sideright[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "sideright[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "sideleft[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "sideleft[0-9]*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "indicator.*" }, blur = true})
-hl.layer_rule({ match = { namespace = "indicator.*" }, ignore_alpha = 0.6})
-hl.layer_rule({ match = { namespace = "osk[0-9]*" }, blur = true})
-hl.layer_rule({ match = { namespace = "osk[0-9]*" }, ignore_alpha = 0.6})
 
 -- Quickshell
 -- Quickshell: illogical-impulse
-hl.layer_rule({ match = { namespace = "quickshell:.*" }, blur_popups = true})
-hl.layer_rule({ match = { namespace = "quickshell:.*" }, blur = true})
-hl.layer_rule({ match = { namespace = "quickshell:.*" }, ignore_alpha = 0.79})
+hl.layer_rule({ match = { namespace = "quickshell:.*" }, blur = true, blur_popups = true, ignore_alpha = 0.79})
 -- Window blur presets must not reach the bar or dock. They draw their own
 -- wallpaper blur, plain for a see-through Solid and styled for Frost or Glass.
 -- WallpaperPlacement disables this override when video needs compositor blur.
 hl.layer_rule({ name = "mainstream-panel-blur", match = { namespace = "quickshell:(bar|verticalBar|dynamicIsland|dock|dockTop|dockLeft|dockRight|overview)" }, blur = false})
 -- The catch-all above also blurs surfaces nothing is ever seen through: the
--- wallpaper layer itself, the corner masks and the hot-corner ripple. The
--- wallpaper covers the whole screen, and the blur pass runs over its full
--- extent on every damaged frame although none of it reaches the screen.
--- Measured on a 4K desktop, that was most of what blur cost, with the bar,
--- dock and sidebars a fraction of it.
-hl.layer_rule({ match = { namespace = "quickshell:(background|screenCorners|hotCornerRipple)" }, blur = false})
+-- wallpaper layer itself, corner masks, invisible reservation/cache layers,
+-- fullscreen transient overlays, and opaque popups that previously used
+-- ignore_alpha = 1. Skipping compositor blur on these avoids full-screen
+-- Kawase blur passes on damaged frames with zero visible difference.
+hl.layer_rule({ match = { namespace = "quickshell:(background|screenCorners|hotCornerRipple|dockReservation|notificationImageCache|regionSelector|screenshot|lockWindowPusher|polkit|overlay|popup|mediaControls)" }, blur = false, blur_popups = false})
 -- Sidebars keep blur below their stock alpha but above their shadows, so the room around
 -- them never turns into a frosted halo. Panels a custom rule blurs share this floor.
 hl.layer_rule({ match = { namespace = "quickshell:(bar|dynamicIsland|verticalBar|dock[A-Za-z]*|sidebarLeft|sidebarRight)" }, ignore_alpha = 0.35})
@@ -554,30 +506,23 @@ hl.layer_rule({ match = { namespace = "quickshell:screenCorners" }, animation = 
 hl.layer_rule({ match = { namespace = "quickshell:lockWindowPusher" }, no_anim = true})
 hl.layer_rule({ match = { namespace = "quickshell:notificationPopup" }, animation = "fade"})
 hl.layer_rule({ match = { namespace = "quickshell:overlay" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "quickshell:overlay" }, ignore_alpha = 1})
 -- Higher arrangement orders are painted first. Paint the launcher before
 -- the dock so the dock's buttons stay above it.
 -- The dock still reserves its edge before the pinned sidebar below.
 hl.layer_rule({ match = { namespace = "quickshell:dock.*" }, order = 1})
 hl.layer_rule({ match = { namespace = "quickshell:overview" }, order = 2, no_anim = true})
 hl.layer_rule({ match = { namespace = "quickshell:windowOverview" }, order = 2, no_anim = true})
-hl.layer_rule({ match = { namespace = "quickshell:osk" }, animation = "slide bottom"})
+hl.layer_rule({ match = { namespace = "quickshell:osk" }, animation = "slide bottom", order = -1})
 hl.layer_rule({ match = { namespace = "quickshell:polkit" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "quickshell:popup" }, xray = false}) -- No weird color for bar tooltips (this in theory should suffice)
-hl.layer_rule({ match = { namespace = "quickshell:popup" }, ignore_alpha = 1}) -- No weird color for bar tooltips (but somehow this is necessary)
-hl.layer_rule({ match = { namespace = "quickshell:mediaControls" }, ignore_alpha = 1}) -- Same as above
 hl.layer_rule({ match = { namespace = "quickshell:reloadPopup" }, animation = "slide"})
 hl.layer_rule({ match = { namespace = "quickshell:regionSelector" }, no_anim = true})
 hl.layer_rule({ match = { namespace = "quickshell:screenshot" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "quickshell:session" }, blur = true})
-hl.layer_rule({ match = { namespace = "quickshell:session" }, no_anim = true})
-hl.layer_rule({ match = { namespace = "quickshell:session" }, ignore_alpha = 0})
+hl.layer_rule({ match = { namespace = "quickshell:session" }, blur = true, no_anim = true, ignore_alpha = 0})
 -- Unnamed direction so the slide follows whichever edge the panel anchored to,
 -- the way the vertical bar below is served on either side by one rule.
 hl.layer_rule({ match = { namespace = "quickshell:sidebarRight" }, animation = "slide"})
 hl.layer_rule({ match = { namespace = "quickshell:sidebarLeft" }, animation = "slide"})
 hl.layer_rule({ match = { namespace = "quickshell:verticalBar" }, animation = "slide"})
-hl.layer_rule({ match = { namespace = "quickshell:osk" }, order = -1})
 hl.layer_rule({ match = { namespace = "quickshell:wallpaperSelector" }, animation = "slide top"})
 
 -- Launchers need to be FAST

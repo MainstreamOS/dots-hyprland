@@ -6,6 +6,31 @@ local hyprScripts = "$HOME/.config/hypr/hyprland/scripts"
 local qsIpcCall = "qs -c $qsConfig ipc call"
 local qsIsAlive = qsIpcCall.." TEST_ALIVE"
 
+-- Fast in-process check for whether Quickshell is running: while any
+-- quickshell:* layer surface is mapped, fallback hotkeys return immediately
+-- without forking sh + a Qt6 `qs` process on every keypress. Only if no
+-- quickshell:* layer exists do we fall back to the IPC probe + fallback cmd.
+local function qsAlive()
+    if not hl.get_layers then return false end
+    local ok, layers = pcall(hl.get_layers)
+    if not ok or type(layers) ~= "table" then return false end
+    for _, ls in ipairs(layers) do
+        local ns = ls and ls.namespace or ""
+        if ns:sub(1, 11) == "quickshell:" then
+            return true
+        end
+    end
+    return false
+end
+
+local function fallbackIfQsDead(cmd)
+    return function()
+        if not qsAlive() then
+            hl.exec_cmd(qsIsAlive .. " || " .. cmd)
+        end
+    end
+end
+
 -- Guards a layoutmsg dispatch so it only fires when its target layout is
 -- actually active. hl.dsp.layout() with a message the current layout doesn't
 -- support throws a runtime error (shown as a notification popup), so this
@@ -25,8 +50,8 @@ end
 -- Native release binds suppress the launcher when Super was used in another shortcut.
 hl.bind("SUPER + SUPER_L", hl.dsp.global("quickshell:searchToggleRelease"), {release = true, description = "Toggle search"} )
 hl.bind("SUPER + SUPER_R", hl.dsp.global("quickshell:searchToggleRelease"), {release = true} )
-hl.bind("SUPER + SUPER_L", hl.dsp.exec_cmd(qsIsAlive.." || pkill fuzzel || fuzzel"), {release = true} )
-hl.bind("SUPER + SUPER_R", hl.dsp.exec_cmd(qsIsAlive.." || pkill fuzzel || fuzzel"), {release = true} )
+hl.bind("SUPER + SUPER_L", fallbackIfQsDead("pkill fuzzel || fuzzel"), {release = true} )
+hl.bind("SUPER + SUPER_R", fallbackIfQsDead("pkill fuzzel || fuzzel"), {release = true} )
 
 hl.bind("SUPER_L", hl.dsp.global("quickshell:workspaceNumber"), {ignore_mods = true, transparent = true} )
 hl.bind("SUPER_R", hl.dsp.global("quickshell:workspaceNumber"), {ignore_mods = true, transparent = true} )
@@ -54,7 +79,7 @@ hl.bind("SUPER + M", hl.dsp.global("quickshell:mediaControlsToggle"), {descripti
 hl.bind("SUPER + f12", hl.dsp.global("quickshell:overlayToggle"), {description = "Toggle overlay"} )
 hl.bind("CTRL + ALT + Delete", hl.dsp.global("quickshell:sessionToggle"), {description = "Toggle session menu"} )
 hl.bind("SUPER + H", hl.dsp.global("quickshell:barToggle"), {description = "Toggle bar"} )
-hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd(qsIsAlive.." || pkill wlogout || wlogout -p layer-shell") )
+hl.bind("CTRL + ALT + Delete", fallbackIfQsDead("pkill wlogout || wlogout -p layer-shell") )
 hl.bind("SHIFT + SUPER + ALT + Slash", hl.dsp.exec_cmd("qs -p $HOME/.config/quickshell/$qsConfig/welcome-tutorial.qml") )
 
 hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd(qsIpcCall.." brightness increment || brightnessctl s 5%+"), {locked = true, repeating = true} )
@@ -77,7 +102,7 @@ hl.bind("switch:off:Apple SMC power/lid events", hl.dsp.exec_cmd(hyprScripts .. 
 -- Fork overhaul: wallpaper selector moved from Ctrl+Super+T → Super+W
 hl.bind("SUPER + W", hl.dsp.global("quickshell:wallpaperSelectorToggle"), {description = "Toggle wallpaper selector"} )
 hl.bind("SUPER + ALT + W", hl.dsp.global("quickshell:wallpaperSelectorRandom"), {description = "Select random wallpaper"} )
-hl.bind("SUPER + W", hl.dsp.exec_cmd(qsIsAlive.." || "..qsScripts.."/colors/switchwall.sh") )
+hl.bind("SUPER + W", fallbackIfQsDead(qsScripts.."/colors/switchwall.sh") )
 hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd(qsScripts.."/colors/switchwall.sh"), {description = "Pick wallpaper image"} )
 -- Light/dark toggle — added by upstream merge (CTRL+SUPER+SHIFT+D powertoys-style).
 -- Wired to a GlobalShortcut in MaterialThemeLoader.qml; same name keeps that intact.
@@ -377,27 +402,27 @@ hl.bind("CTRL + SUPER + G", hl.dsp.exec_cmd("setsid -f /usr/bin/gaming-mode --se
 
 --##! Utilities
 --# Screenshot, Record, OCR, Color picker, Clipboard history
-hl.bind("SUPER + V", hl.dsp.exec_cmd(
- qsIsAlive.." || pkill fuzzel || cliphist list | fuzzel --match-mode fzf --dmenu | cliphist decode | wl-copy") )
-hl.bind("SUPER + Period", hl.dsp.exec_cmd(
- qsIsAlive.." || pkill fuzzel || "..hyprScripts.."/fuzzel-emoji.sh copy") )
+hl.bind("SUPER + V", fallbackIfQsDead(
+ "pkill fuzzel || cliphist list | fuzzel --match-mode fzf --dmenu | cliphist decode | wl-copy") )
+hl.bind("SUPER + Period", fallbackIfQsDead(
+ "pkill fuzzel || "..hyprScripts.."/fuzzel-emoji.sh copy") )
 hl.bind("SUPER + SHIFT + S", hl.dsp.global("quickshell:regionScreenshot"), {description = "Screen snip"} )
-hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd(qsIsAlive.." || pidof slurp || hyprshot --freeze --clipboard-only --mode region --silent") )
+hl.bind("SUPER + SHIFT + S", fallbackIfQsDead("pidof slurp || hyprshot --freeze --clipboard-only --mode region --silent") )
 hl.bind("SUPER + SHIFT + A", hl.dsp.global("quickshell:regionSearch"), {description = "Google Lens"} )
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(qsIsAlive.." || pidof slurp || "..hyprScripts.."/snip_to_search.sh") )
+hl.bind("SUPER + SHIFT + A", fallbackIfQsDead("pidof slurp || "..hyprScripts.."/snip_to_search.sh") )
 --# OCR
 hl.bind("SUPER + SHIFT + X", hl.dsp.global("quickshell:regionOcr"), {description = "Character recognition >> clipboard"} )
 hl.bind("SUPER + SHIFT + T", hl.dsp.global("quickshell:regionOcr") )
-hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(
- qsIsAlive.." || pidof slurp || grim -g \"$(slurp $SLURP_ARGS)\" \"/tmp/ocr_image.png\" && tesseract \"/tmp/ocr_image.png\" stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\\\n' '+' | sed 's/\\\\+$/\\\\n/') | wl-copy && rm \"/tmp/ocr_image.png\""
+hl.bind("SUPER + SHIFT + X", fallbackIfQsDead(
+ "pidof slurp || grim -g \"$(slurp $SLURP_ARGS)\" \"/tmp/ocr_image.png\" && tesseract \"/tmp/ocr_image.png\" stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\\\n' '+' | sed 's/\\\\+$/\\\\n/') | wl-copy && rm \"/tmp/ocr_image.png\""
 ) )
 --# Color picker
 hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"), {description = "Pick color #RRGGBB >> clipboard"} )
 --# Recording stuff
 hl.bind("SUPER + SHIFT + R", hl.dsp.global("quickshell:regionRecord"), {locked = true, description = "Record region (no sound)"} )
-hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd(qsIsAlive.." || "..qsScripts.."/videos/record.sh"), {locked = true} )
+hl.bind("SUPER + SHIFT + R", fallbackIfQsDead(qsScripts.."/videos/record.sh"), {locked = true} )
 hl.bind("SUPER + ALT + R", hl.dsp.global("quickshell:regionRecord"), {locked = true} )
-hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd(qsIsAlive.." || "..qsScripts.."/videos/record.sh"), {locked = true} )
+hl.bind("SUPER + ALT + R", fallbackIfQsDead(qsScripts.."/videos/record.sh"), {locked = true} )
 hl.bind("CTRL + ALT + R", hl.dsp.exec_cmd(qsScripts.."/videos/record.sh --fullscreen"), {locked = true} )
 hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd(qsScripts.."/videos/record.sh --fullscreen --sound"), {locked = true, description = "Record screen (with sound)"} )
 

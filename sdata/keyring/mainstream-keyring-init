@@ -33,7 +33,7 @@ DISABLE_TAG='#MSKEY#'
 log()  { printf 'mainstream-keyring: %s\n' "$*"; }
 warn() { printf 'mainstream-keyring: %s\n' "$*" >&2; }
 
-_gpg() { gpg --homedir "$GNUPG_DIR" --batch --no-tty --no-permission-warning "$@"; }
+_gpg() { gpg --homedir "$GNUPG_DIR" --batch --no-tty --no-permission-warning --no-autostart "$@"; }
 
 # gpg reports a merely imported key as validity "-" or "q"; only a local
 # signature made by this keyring's own signing key raises it to "f", and only
@@ -97,7 +97,7 @@ enable_repo() {
 # The fingerprint check is what makes a network fetch safe here: a substituted
 # key cannot carry this fingerprint, so a mismatch is discarded unused.
 file_has_our_key() {
-    gpg --batch --no-tty --show-keys --with-colons "$1" 2>/dev/null \
+    gpg --batch --no-tty --no-autostart --show-keys --with-colons "$1" 2>/dev/null \
         | grep -q "^fpr:::::::::$FPR:"
 }
 
@@ -289,6 +289,7 @@ restore_unsigned_t2_repo
 ensure_mirror
 
 if key_is_trusted && arch_keyring_populated && repo_is_signed_github && signed_sync_works; then
+    gpgconf --homedir "$GNUPG_DIR" --kill all >/dev/null 2>&1 || true
     log "keyring and [mainstream] repo are healthy."
     exit 0
 fi

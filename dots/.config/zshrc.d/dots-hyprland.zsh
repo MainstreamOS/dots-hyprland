@@ -1,5 +1,5 @@
 # Use the generated color scheme
 
-if test -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt; then
-    cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
+if [[ -o interactive && $TERM != linux && -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt ]]; then
+    print -rn -- "$(<~/.local/state/quickshell/user/generated/terminal/sequences.txt)"
 fi

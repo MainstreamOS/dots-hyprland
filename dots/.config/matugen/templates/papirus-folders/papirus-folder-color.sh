@@ -14,7 +14,8 @@ if [ -z "${PAPIRUS_FOLDER_DETACHED:-}" ] && command -v setsid >/dev/null 2>&1; t
     exit 0
 fi
 
-folder_color="${PAPIRUS_FOLDER_COLOR:-}"
+folder_color_override="${PAPIRUS_FOLDER_COLOR:-}"
+folder_color="$folder_color_override"
 source_hex="${PAPIRUS_SOURCE_HEX:-}"
 theme_name="${PAPIRUS_MATUGEN_THEME:-Papirus-Matugen}"
 theme_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/$theme_name"
@@ -34,6 +35,63 @@ case "$source_hex" in
     source_hex="5294e2"
     ;;
 esac
+
+current_theme=""
+if command -v gsettings >/dev/null 2>&1; then
+  current_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null)"
+  current_theme="${current_theme//\'/}"
+fi
+
+base_theme="${PAPIRUS_MATUGEN_BASE_THEME:-}"
+if [ -z "$base_theme" ]; then
+  case "$current_theme" in
+    # A Papirus variant the user chose themselves is the base to layer on.
+    Papirus-Dark|Papirus-Dark-Matugen) base_theme="Papirus-Dark" ;;
+    Papirus-Light|Papirus-Light-Matugen) base_theme="Papirus-Light" ;;
+    Papirus) base_theme="Papirus" ;;
+    # Anything else, including this script's own generated theme, says nothing
+    # about light or dark: only */places is overridden here, so the base decides
+    # every other icon on the desktop and it has to follow the colour scheme.
+    *)
+      scheme=""
+      if command -v gsettings >/dev/null 2>&1; then
+        scheme="$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null)"
+        scheme="${scheme//\'/}"
+      fi
+      case "$scheme" in
+        prefer-light) base_theme="Papirus-Light" ;;
+        *) base_theme="Papirus-Dark" ;;
+      esac
+      ;;
+  esac
+fi
+
+if [ ! -d "/usr/share/icons/$base_theme" ]; then
+  for candidate in Papirus-Dark Papirus Papirus-Light; do
+    [ -d "/usr/share/icons/$candidate" ] && { base_theme="$candidate"; break; }
+  done
+fi
+
+# Only */places is overridden here and everything else is inherited, so without
+# a base on disk the published theme resolves to bare hicolor — every icon on
+# the desktop, not just the folders. Nothing to layer on means nothing to
+# publish, and the icon theme already in use is left alone.
+if [ ! -d "/usr/share/icons/$base_theme" ]; then
+  exit 0
+fi
+
+# Fast-path cache before spawning Python3: folder_color is a pure function of
+# source_hex, so reusing the cached mapping skips Python3 whenever the source
+# hex is unchanged (including dark/light flips of the same wallpaper).
+if [ -z "$folder_color" ] && [ -r "$state_file.source" ]; then
+  cached_hex=""
+  cached_base=""
+  cached_color=""
+  IFS='|' read -r cached_hex cached_base cached_color < "$state_file.source" 2>/dev/null || true
+  if [ "$cached_hex" = "$source_hex" ] && [ -n "$cached_color" ]; then
+    folder_color="$cached_color"
+  fi
+fi
 
 if [ -z "$folder_color" ]; then
   if command -v python3 >/dev/null 2>&1; then
@@ -135,48 +193,6 @@ case "$folder_color" in
     ;;
 esac
 
-current_theme=""
-if command -v gsettings >/dev/null 2>&1; then
-  current_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'")"
-fi
-
-base_theme="${PAPIRUS_MATUGEN_BASE_THEME:-}"
-if [ -z "$base_theme" ]; then
-  case "$current_theme" in
-    # A Papirus variant the user chose themselves is the base to layer on.
-    Papirus-Dark|Papirus-Dark-Matugen) base_theme="Papirus-Dark" ;;
-    Papirus-Light|Papirus-Light-Matugen) base_theme="Papirus-Light" ;;
-    Papirus) base_theme="Papirus" ;;
-    # Anything else, including this script's own generated theme, says nothing
-    # about light or dark: only */places is overridden here, so the base decides
-    # every other icon on the desktop and it has to follow the colour scheme.
-    *)
-      scheme=""
-      if command -v gsettings >/dev/null 2>&1; then
-        scheme="$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'")"
-      fi
-      case "$scheme" in
-        prefer-light) base_theme="Papirus-Light" ;;
-        *) base_theme="Papirus-Dark" ;;
-      esac
-      ;;
-  esac
-fi
-
-if [ ! -d "/usr/share/icons/$base_theme" ]; then
-  for candidate in Papirus-Dark Papirus Papirus-Light; do
-    [ -d "/usr/share/icons/$candidate" ] && { base_theme="$candidate"; break; }
-  done
-fi
-
-# Only */places is overridden here and everything else is inherited, so without
-# a base on disk the published theme resolves to bare hicolor — every icon on
-# the desktop, not just the folders. Nothing to layer on means nothing to
-# publish, and the icon theme already in use is left alone.
-if [ ! -d "/usr/share/icons/$base_theme" ]; then
-  exit 0
-fi
-
 # The icon set depends only on which of the seventeen folder colours was
 # picked and which Papirus variant it is layered over. Wallpapers that land on
 # the same colour -- most of a light or dark theme's neighbours do -- would
@@ -211,11 +227,19 @@ for size in 16x16 22x22 24x24 32x32 48x48 64x64; do
   fi
 done
 
+saved_color=""
+saved_base=""
+[ -r "$state_file" ] && read -r saved_color < "$state_file" 2>/dev/null || true
+[ -r "$state_file.base" ] && read -r saved_base < "$state_file.base" 2>/dev/null || true
+
 if [ ! -e "$pending_file" ] \
    && [ "$icons_current" = "1" ] \
-   && [ "$folder_color" = "$(cat "$state_file" 2>/dev/null)" ] \
-   && [ "$base_theme" = "$(cat "$state_file.base" 2>/dev/null)" ] \
+   && [ "$folder_color" = "$saved_color" ] \
+   && [ "$base_theme" = "$saved_base" ] \
    && [ -f "$theme_dir/index.theme" ]; then
+    if [ -z "$folder_color_override" ] && [ "${cached_hex:-}" != "$source_hex" ]; then
+      printf '%s|%s|%s\n' "$source_hex" "$base_theme" "$folder_color" > "$state_file.source"
+    fi
     exit 0
 fi
 
@@ -273,7 +297,7 @@ for size in 16x16 22x22 24x24 32x32 48x48 64x64; do
 
   for icon in "$source_dir"/folder-"$folder_color"*.svg; do
     [ -e "$icon" ] || continue
-    name="$(basename "$icon")"
+    name="${icon##*/}"
     case "$name" in
       folder-"$folder_color".svg) alias="folder.svg" ;;
       folder-"$folder_color"-*) alias="folder-${name#folder-$folder_color-}" ;;
@@ -284,7 +308,7 @@ for size in 16x16 22x22 24x24 32x32 48x48 64x64; do
 
   for icon in "$source_dir"/user-"$folder_color"-*.svg; do
     [ -e "$icon" ] || continue
-    name="$(basename "$icon")"
+    name="${icon##*/}"
     ln -sf "$icon" "$target_dir/user-${name#user-$folder_color-}"
   done
 done
@@ -293,6 +317,9 @@ done
 # dies partway through is never mistaken for a finished one.
 printf '%s\n' "$folder_color" > "$state_file"
 printf '%s\n' "$base_theme" > "$state_file.base"
+if [ -z "$folder_color_override" ]; then
+  printf '%s|%s|%s\n' "$source_hex" "$base_theme" "$folder_color" > "$state_file.source"
+fi
 rm -f "$pending_file"
 
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -341,8 +368,6 @@ elif [ "$apply_icon_theme" = "1" ] && command -v kwriteconfig5 >/dev/null 2>&1; 
   kwriteconfig5 --file kdeglobals --group Icons --key Theme "$theme_name" >/dev/null 2>&1 || true
 fi
 
-if command -v qdbus6 >/dev/null 2>&1; then
-  qdbus6 org.kde.KGlobalSettings /KGlobalSettings notifyChange 4 0 >/dev/null 2>&1 || true
-elif command -v qdbus >/dev/null 2>&1; then
-  qdbus org.kde.KGlobalSettings /KGlobalSettings notifyChange 4 0 >/dev/null 2>&1 || true
+if command -v dbus-send >/dev/null 2>&1; then
+  dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
 fi

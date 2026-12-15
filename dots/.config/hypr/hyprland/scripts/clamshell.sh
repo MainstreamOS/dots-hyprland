@@ -8,6 +8,33 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mainstream"
 STATE_FILE="$STATE_DIR/clamshell-internal-monitor"
 UNIT="mainstream-lid-inhibit.service"
 
+# Pure-bash DRM sysfs checks (0 external forks) so desktops without an internal
+# panel exit immediately on login and monitor hotplug events without touching
+# flock, hyprctl, or jq.
+has_any_drm_connector() {
+  local p
+  for p in /sys/class/drm/card*-*; do
+    [ -e "$p" ] && return 0
+  done
+  return 1
+}
+
+has_internal_drm_panel() {
+  local p
+  for p in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-* /sys/class/drm/card*-DSI-*; do
+    [ -e "$p" ] && return 0
+  done
+  return 1
+}
+
+case "${1:-check}" in
+  close|open|check|monitors)
+    if has_any_drm_connector && ! has_internal_drm_panel; then
+      exit 0
+    fi
+    ;;
+esac
+
 is_inhibited() {
   systemctl --user is-active --quiet "$UNIT" 2>/dev/null
 }
@@ -37,8 +64,8 @@ get_internal_monitor() {
   if [ -z "$mon" ]; then
     for path in /sys/class/drm/card*-*/status; do
       [ -f "$path" ] || continue
-      local connector
-      connector=$(basename "$(dirname "$path")")
+      local connector="${path%/status}"
+      connector="${connector##*/}"
       connector="${connector#card*-}"
       if [[ "$connector" =~ ^(eDP|LVDS|DSI)- ]]; then
         mon="$connector"
@@ -67,7 +94,8 @@ has_external_monitor() {
   local status connector state
   for status in /sys/class/drm/card*-*/status; do
     [ -f "$status" ] || continue
-    connector=$(basename "$(dirname "$status")")
+    connector="${status%/status}"
+    connector="${connector##*/}"
     connector="${connector#card*-}"
     if [[ "$connector" =~ ^(eDP|LVDS|DSI)- ]]; then
       continue

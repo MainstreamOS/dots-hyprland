@@ -20,12 +20,11 @@ mkdir -p "$(dirname "$LOG")"
         exit 0
     fi
 
-    # Poll up to 10 s at 50 ms intervals for any quickshell layer
-    # namespace. We need to cycle AFTER the dock layer registers,
-    # otherwise the wedge state just re-arms for it.
-    deadline_ns=$(( $(date +%s%N) + 10000000000 ))
+    # Poll up to 10 s at 200 ms intervals for any quickshell layer
+    # namespace using bash's built-in $SECONDS instead of forking date.
+    deadline=$(( SECONDS + 10 ))
     detected=0
-    while (( $(date +%s%N) < deadline_ns )); do
+    while (( SECONDS < deadline )); do
         if hyprctl layers 2>/dev/null \
             | grep -qiE 'namespace:[[:space:]]*(quickshell|qs[-_]|ii[-_])'
         then
@@ -33,7 +32,7 @@ mkdir -p "$(dirname "$LOG")"
             detected=1
             break
         fi
-        sleep 0.05
+        sleep 0.2
     done
     (( detected == 0 )) && echo "[$(date +%T)] WARN: no quickshell layer seen in 10s — cycling anyway"
 
