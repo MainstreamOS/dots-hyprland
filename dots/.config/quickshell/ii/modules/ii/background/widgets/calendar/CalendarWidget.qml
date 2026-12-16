@@ -473,7 +473,7 @@ AbstractBackgroundWidget {
                             Repeater {
                                 model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                                 delegate: StyledText {
-                                    Layout.preferredWidth: 24
+                                    Layout.preferredWidth: 28
                                     horizontalAlignment: Text.AlignHCenter
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     font.weight: Font.Bold
