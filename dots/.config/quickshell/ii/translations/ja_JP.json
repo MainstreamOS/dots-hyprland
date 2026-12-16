@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream は新しいスケジュールを保存できませんでした。以前のスケジュールが引き続き有効です。",
   "Only an administrator can change the update schedule.": "更新のスケジュールを変更できるのは管理者だけです。",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "この自動更新中に、Mainstream はソフトウェアのビルドに使うアカウントを作成できなかったため、AUR パッケージ、DaVinci Resolve、Quickshell の再ビルドをスキップしました。これらは次回の手動更新で実行されます。",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "この自動更新中に、Mainstream は管理者権限が必要な開発ツールの追加更新の一部をスキップしました。これらは次回の手動更新で実行されます。",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream はデスクトップファイルのローカルコピーの所有者を確認できませんでした。",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream はデスクトップファイルが現在どのリリースなのかを確認できませんでした。",
   "Mainstream is downloading its own copy of the release...": "Mainstream がリリースの独自のコピーをダウンロードしています...",

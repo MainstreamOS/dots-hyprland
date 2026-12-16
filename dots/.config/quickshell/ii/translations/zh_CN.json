@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream 无法保存新的时间表。之前的时间表仍然有效。",
   "Only an administrator can change the update schedule.": "只有管理员可以更改更新时间表。",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "在这次自动更新中，Mainstream 无法创建用于构建软件的账户，因此跳过了 AUR 软件包、DaVinci Resolve 和 Quickshell 重新构建。它们会包含在下次手动更新中。",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "在这次自动更新中，Mainstream 跳过了部分需要管理员权限的开发工具更新。它们会包含在下次手动更新中。",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream 无法确定桌面文件本地副本的所有者。",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream 无法确定桌面文件当前所在的版本。",
   "Mainstream is downloading its own copy of the release...": "Mainstream 正在下载自己的版本副本...",

@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream yeni zamanlamayı kaydedemedi. Önceki zamanlama geçerli olmaya devam ediyor.",
   "Only an administrator can change the update schedule.": "Güncelleme zamanlamasını yalnızca bir yönetici değiştirebilir.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Bu otomatik güncelleme sırasında Mainstream, yazılım derlemek için kullandığı hesabı oluşturamadı; bu yüzden AUR paketlerini, DaVinci Resolve'u ve Quickshell'in yeniden derlenmesini atladı. Bunlar bir sonraki elle yapılan güncellemeye dahil edilecek.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "Bu otomatik güncelleme sırasında Mainstream, yönetici yetkileri gerektirdiği için bazı geliştirici ek adımlarını atladı. Bunlar bir sonraki elle yapılan güncellemeye dahil edilecek.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream, masaüstü dosyalarının yerel kopyasının kime ait olduğunu belirleyemedi.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream, masaüstü dosyalarının şu anda hangi sürümde olduğunu belirleyemedi.",
   "Mainstream is downloading its own copy of the release...": "Mainstream, sürümün kendi kopyasını indiriyor...",

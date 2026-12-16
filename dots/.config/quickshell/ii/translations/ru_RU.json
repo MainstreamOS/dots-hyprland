@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream не удалось сохранить новое расписание. Действует прежнее.",
   "Only an administrator can change the update schedule.": "Изменить расписание обновлений может только администратор.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Во время этого автоматического обновления Mainstream не удалось создать учётную запись для сборки программ, поэтому пакеты AUR, DaVinci Resolve и пересборка Quickshell пропущены. Они войдут в следующее ручное обновление.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "Во время этого автоматического обновления Mainstream пропустил часть инструментов разработчика, так как для них нужны права администратора. Они войдут в следующее ручное обновление.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream не удалось определить, кому принадлежит локальная копия файлов рабочего стола.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream не удалось определить, на каком выпуске сейчас файлы рабочего стола.",
   "Mainstream is downloading its own copy of the release...": "Mainstream загружает собственную копию выпуска...",

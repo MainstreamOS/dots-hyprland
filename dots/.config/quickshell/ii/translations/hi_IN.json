@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream नई समय-सारणी सहेज नहीं सका। पिछली समय-सारणी अब भी लागू है।",
   "Only an administrator can change the update schedule.": "केवल प्रशासक ही अपडेट की समय-सारणी बदल सकते हैं।",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "इस स्वचालित अपडेट के दौरान Mainstream वह खाता नहीं बना सका जिससे वह सॉफ़्टवेयर बनाता है, इसलिए उसने AUR पैकेज, DaVinci Resolve और Quickshell का दोबारा निर्माण छोड़ दिया। ये अगले मैन्युअल अपडेट में शामिल होंगे।",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "इस स्वचालित अपडेट के दौरान Mainstream ने कुछ अतिरिक्त डेवलपर टूल छोड़ दिए, क्योंकि उन्हें प्रशासक अधिकार चाहिए। ये अगले मैन्युअल अपडेट में शामिल होंगे।",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream यह पता नहीं लगा सका कि डेस्कटॉप फ़ाइलों की स्थानीय कॉपी किसकी है।",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream यह पता नहीं लगा सका कि डेस्कटॉप फ़ाइलें अभी किस रिलीज़ पर हैं।",
   "Mainstream is downloading its own copy of the release...": "Mainstream रिलीज़ की अपनी कॉपी डाउनलोड कर रहा है...",

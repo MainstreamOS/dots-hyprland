@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "تعذّر على Mainstream حفظ الجدول الجديد. لا يزال الجدول السابق ساريًا.",
   "Only an administrator can change the update schedule.": "يمكن للمديرين فقط تغيير جدول التحديثات.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "خلال هذا التحديث التلقائي، تعذّر على Mainstream إنشاء الحساب الذي يستخدمه لبناء البرامج، لذا تخطّى حزم AUR وDaVinci Resolve وإعادة بناء Quickshell. ستُضمَّن في التحديث اليدوي التالي.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "خلال هذا التحديث التلقائي، تخطّى Mainstream بعض إضافات المطوّرين لأنها تحتاج إلى صلاحيات المدير. ستُضمَّن في التحديث اليدوي التالي.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "تعذّر على Mainstream معرفة مالك النسخة المحلية من ملفات سطح المكتب.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "تعذّر على Mainstream معرفة الإصدار الذي تعمل عليه ملفات سطح المكتب حاليًا.",
   "Mainstream is downloading its own copy of the release...": "يُنزّل Mainstream نسخته الخاصة من الإصدار...",

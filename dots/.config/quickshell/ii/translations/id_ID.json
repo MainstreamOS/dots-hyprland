@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream tidak dapat menyimpan jadwal baru. Jadwal sebelumnya masih berlaku.",
   "Only an administrator can change the update schedule.": "Hanya administrator yang dapat mengubah jadwal pembaruan.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Selama pembaruan otomatis ini, Mainstream tidak dapat membuat akun yang digunakannya untuk membangun perangkat lunak, jadi paket AUR, DaVinci Resolve, dan pembangunan ulang Quickshell dilewati. Semuanya akan disertakan dalam pembaruan manual berikutnya.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "Selama pembaruan otomatis ini, Mainstream melewati beberapa tambahan pengembang yang memerlukan hak administrator. Tambahan tersebut akan disertakan dalam pembaruan manual berikutnya.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream tidak dapat mengetahui pemilik salinan lokal file desktop.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream tidak dapat mengetahui rilis yang sedang digunakan file desktop.",
   "Mainstream is downloading its own copy of the release...": "Mainstream sedang mengunduh salinan rilisnya sendiri...",

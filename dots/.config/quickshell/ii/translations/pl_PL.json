@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream nie zdołał zapisać nowego harmonogramu. Nadal obowiązuje poprzedni.",
   "Only an administrator can change the update schedule.": "Tylko administrator może zmienić harmonogram aktualizacji.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Podczas tej automatycznej aktualizacji Mainstream nie mógł utworzyć konta, którego używa do budowania oprogramowania, więc pominął pakiety AUR, DaVinci Resolve i ponowne zbudowanie Quickshell. Zostaną uwzględnione w następnej ręcznej aktualizacji.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "Podczas tej automatycznej aktualizacji Mainstream pominął niektóre dodatki programistyczne, ponieważ wymagają uprawnień administratora. Zostaną uwzględnione w następnej ręcznej aktualizacji.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream nie mógł ustalić, do kogo należy lokalna kopia plików pulpitu.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream nie mógł ustalić, w jakim wydaniu są obecnie pliki pulpitu.",
   "Mainstream is downloading its own copy of the release...": "Mainstream pobiera własną kopię wydania...",

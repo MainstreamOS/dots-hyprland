@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "Mainstream không lưu được lịch trình mới. Lịch trình trước đó vẫn đang áp dụng.",
   "Only an administrator can change the update schedule.": "Chỉ quản trị viên mới có thể thay đổi lịch trình cập nhật.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "Trong lần cập nhật tự động này, Mainstream không tạo được tài khoản dùng để biên dịch phần mềm, nên đã bỏ qua các gói AUR, DaVinci Resolve và việc biên dịch lại Quickshell. Những mục này sẽ có trong lần cập nhật thủ công tiếp theo.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "Trong lần cập nhật tự động này, Mainstream đã bỏ qua một số phần bổ sung cho nhà phát triển vì chúng cần quyền quản trị viên. Những mục này sẽ có trong lần cập nhật thủ công tiếp theo.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "Mainstream không xác định được ai sở hữu bản sao cục bộ của các tệp màn hình nền.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "Mainstream không xác định được các tệp màn hình nền hiện đang ở bản phát hành nào.",
   "Mainstream is downloading its own copy of the release...": "Mainstream đang tải bản sao riêng của bản phát hành...",

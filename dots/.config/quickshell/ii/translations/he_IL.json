@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "מערכת Mainstream לא הצליחה לשמור את לוח הזמנים החדש. לוח הזמנים הקודם עדיין בתוקף.",
   "Only an administrator can change the update schedule.": "רק מנהלי מערכת יכולים לשנות את לוח הזמנים של העדכונים.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "במהלך העדכון האוטומטי הזה, מערכת Mainstream לא הצליחה ליצור את החשבון שבו היא בונה תוכנה, ולכן דילגה על חבילות AUR, על DaVinci Resolve ועל בנייה מחדש של Quickshell. הם ייכללו בעדכון הידני הבא.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "במהלך העדכון האוטומטי הזה, מערכת Mainstream דילגה על חלק מכלי הפיתוח הנוספים כי הם דורשים הרשאות מנהל. הם ייכללו בעדכון הידני הבא.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "מערכת Mainstream לא הצליחה לזהות למי שייך העותק המקומי של קובצי שולחן העבודה.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "מערכת Mainstream לא הצליחה לזהות באיזו מהדורה נמצאים כרגע קובצי שולחן העבודה.",
   "Mainstream is downloading its own copy of the release...": "מערכת Mainstream מורידה עותק משלה של המהדורה...",

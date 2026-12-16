@@ -3942,6 +3942,7 @@
   "Mainstream couldn't save the new schedule. The previous one is still active.": "سیستم Mainstream نتوانست زمان‌بندی جدید را ذخیره کند. زمان‌بندی قبلی همچنان فعال است.",
   "Only an administrator can change the update schedule.": "فقط مدیران می‌توانند زمان‌بندی به‌روزرسانی را تغییر دهند.",
   "During this automatic update, Mainstream couldn't create the account it uses to build software, so it skipped AUR packages, DaVinci Resolve, and a Quickshell rebuild. They'll be included in the next manual update.": "در این به‌روزرسانی خودکار، سیستم Mainstream نتوانست حسابی را که برای ساخت نرم‌افزار به کار می‌برد ایجاد کند، پس بسته‌های AUR، DaVinci Resolve و بازسازی Quickshell را رد کرد. این موارد در به‌روزرسانی دستی بعدی انجام می‌شوند.",
+  "During this automatic update, Mainstream skipped some developer extras because they need administrator rights. They'll be included in the next manual update.": "در این به‌روزرسانی خودکار، سیستم Mainstream برخی از ابزارهای توسعه را رد کرد، چون به دسترسی مدیر نیاز دارند. این موارد در به‌روزرسانی دستی بعدی انجام می‌شوند.",
   "Mainstream couldn't tell who owns the local copy of the desktop files.": "سیستم Mainstream نتوانست مالک نسخهٔ محلی فایل‌های میزکار را تشخیص دهد.",
   "Mainstream couldn't tell what release the desktop files are currently on.": "سیستم Mainstream نتوانست تشخیص دهد فایل‌های میزکار اکنون روی کدام نسخه هستند.",
   "Mainstream is downloading its own copy of the release...": "سیستم Mainstream در حال بارگیری نسخهٔ خودش از این انتشار است...",
