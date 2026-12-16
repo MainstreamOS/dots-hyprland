@@ -163,7 +163,7 @@ Item {
             Repeater {
                 model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                 delegate: CalendarDayButton {
-                    day: Translation.tr(modelData)
+                    day: modelData
                     isToday: 0
                     bold: true
                     enabled: false

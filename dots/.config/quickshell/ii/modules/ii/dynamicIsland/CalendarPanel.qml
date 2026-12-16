@@ -80,7 +80,7 @@ ColumnLayout {
                     StyledText {
                         required property var modelData
                         Layout.fillWidth: true
-                        text: Translation.tr(modelData)
+                        text: modelData
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         color: root.contentColors.colSubtext

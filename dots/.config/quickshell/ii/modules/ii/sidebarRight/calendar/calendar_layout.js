@@ -1,9 +1,16 @@
-// Indexed like Date.getDay(): Sunday is 0.
-const dayLabels = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-
 // firstDay counts like Locale.firstDayOfWeek: 0 is Sunday, 1 is Monday.
+// Translation is the singleton the importing file brings in.
 function getWeekDays(firstDay) {
-    return dayLabels.map((_, i) => dayLabels[(firstDay + i) % 7])
+    const labels = [
+        Translation.tr("Su@@weekday"),
+        Translation.tr("Mo@@weekday"),
+        Translation.tr("Tu@@weekday"),
+        Translation.tr("We@@weekday"),
+        Translation.tr("Th@@weekday"),
+        Translation.tr("Fr@@weekday"),
+        Translation.tr("Sa@@weekday"),
+    ];
+    return labels.map((_, i) => labels[(firstDay + i) % 7]);
 }
 
 // month is 1-based; Date carries 0 and 13 into the neighboring years.
