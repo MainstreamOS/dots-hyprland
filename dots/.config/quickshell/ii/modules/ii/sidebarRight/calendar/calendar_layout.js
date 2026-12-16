@@ -1,12 +1,10 @@
-const weekDays = [ // MONDAY IS THE FIRST DAY OF THE WEEK :HESRIGHTYOUKNOW:
-    { day: 'Mo', today: 0 },
-    { day: 'Tu', today: 0 },
-    { day: 'We', today: 0 },
-    { day: 'Th', today: 0 },
-    { day: 'Fr', today: 0 },
-    { day: 'Sa', today: 0 },
-    { day: 'Su', today: 0 },
-]
+// Indexed like Date.getDay(): Sunday is 0.
+const dayLabels = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+
+// firstDay counts like Locale.firstDayOfWeek: 0 is Sunday, 1 is Monday.
+function getWeekDays(firstDay) {
+    return dayLabels.map((_, i) => dayLabels[(firstDay + i) % 7])
+}
 
 // month is 1-based; Date carries 0 and 13 into the neighboring years.
 function getDaysInMonth(year, month) {
@@ -33,9 +31,9 @@ function getDateInXMonthsTime(x) {
     return targetDate;
 }
 
-function getCalendarLayout(dateObject, highlight) {
+function getCalendarLayout(dateObject, highlight, firstDay) {
     if (!dateObject) dateObject = new Date();
-    const weekday = (dateObject.getDay() + 6) % 7; // MONDAY IS THE FIRST DAY OF THE WEEK
+    const weekday = (dateObject.getDay() - firstDay + 7) % 7;
     const day = dateObject.getDate();
     const month = dateObject.getMonth() + 1;
     const year = dateObject.getFullYear();

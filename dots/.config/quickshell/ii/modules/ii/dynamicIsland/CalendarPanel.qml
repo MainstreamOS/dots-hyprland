@@ -11,7 +11,8 @@ ColumnLayout {
     property var contentColors: Appearance.islandContent
     property int monthOffset: 0
     readonly property date month: CalendarLayout.getDateInXMonthsTime(monthOffset)
-    readonly property var days: CalendarLayout.getCalendarLayout(month, monthOffset === 0).reduce((days, week) => days.concat(week), [])
+    readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
+    readonly property var days: CalendarLayout.getCalendarLayout(month, monthOffset === 0, firstDayOfWeek).reduce((days, week) => days.concat(week), [])
     // The Island stays open while a ticked task animates away.
     readonly property bool busy: taskCard.busy
     spacing: 2 * Appearance.sizes.islandScale
@@ -75,11 +76,11 @@ ColumnLayout {
                 Layout.preferredHeight: 14 * Appearance.sizes.islandScale
                 spacing: 0
                 Repeater {
-                    model: CalendarLayout.weekDays
+                    model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                     StyledText {
                         required property var modelData
                         Layout.fillWidth: true
-                        text: Translation.tr(modelData.day)
+                        text: Translation.tr(modelData)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         color: root.contentColors.colSubtext

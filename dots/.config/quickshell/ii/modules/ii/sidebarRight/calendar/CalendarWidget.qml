@@ -13,7 +13,8 @@ Item {
     anchors.topMargin: 10
     property int monthShift: 0
     property var viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift)
-    property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0)
+    readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
+    property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0, firstDayOfWeek)
     // The bar's clock popup declares uiScale and keeps the bar's text size; the sidebar doesn't.
     readonly property real uiScale: QsWindow.window?.uiScale ?? 1
     // The Online Accounts and Sync calendars buttons; the bar clock's popup leaves them to the sidebar.
@@ -160,10 +161,10 @@ Item {
             Layout.fillHeight: false
             spacing: 5 * root.uiScale
             Repeater {
-                model: CalendarLayout.weekDays
+                model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                 delegate: CalendarDayButton {
-                    day: Translation.tr(modelData.day)
-                    isToday: modelData.today
+                    day: Translation.tr(modelData)
+                    isToday: 0
                     bold: true
                     enabled: false
                 }

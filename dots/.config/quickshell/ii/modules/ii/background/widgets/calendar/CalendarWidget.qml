@@ -7,6 +7,7 @@ import qs.modules.common.widgets
 ;import qs.modules.common.functions
 import qs.modules.common.widgets.widgetCanvas
 import qs.modules.ii.background.widgets
+import "../../../sidebarRight/calendar/calendar_layout.js" as CalendarLayout
 
 AbstractBackgroundWidget {
     id: root
@@ -58,6 +59,7 @@ AbstractBackgroundWidget {
 
     property int monthShift: 0
     readonly property var today: new Date()
+    readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
 
     property var viewingDate: {
         let d = new Date()
@@ -70,7 +72,7 @@ AbstractBackgroundWidget {
         const year  = date.getFullYear()
         const month = date.getMonth()
         const firstOfMonth   = new Date(year, month, 1)
-        const startOffset    = (firstOfMonth.getDay() + 6) % 7
+        const startOffset    = (firstOfMonth.getDay() - root.firstDayOfWeek + 7) % 7
         const daysInMonth    = new Date(year, month + 1, 0).getDate()
         const daysInPrevMonth = new Date(year, month, 0).getDate()
 
@@ -254,7 +256,7 @@ AbstractBackgroundWidget {
                     Layout.topMargin: 4
 
                     Repeater {
-                        model: ["Mo","Tu","We","Th","Fr","Sa","Su"]
+                        model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                         delegate: Item {
                             implicitWidth: (card.implicitWidth - 28) / 7
                             implicitHeight: 20
@@ -361,7 +363,7 @@ AbstractBackgroundWidget {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 4
                     Repeater {
-                        model: ["Mo","Tu","We","Th","Fr","Sa","Su"]
+                        model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                         delegate: StyledText {
                             Layout.preferredWidth: 28
                             horizontalAlignment: Text.AlignHCenter
@@ -469,7 +471,7 @@ AbstractBackgroundWidget {
                             Layout.topMargin: 10
                             spacing: 4
                             Repeater {
-                                model: ["Mo","Tu","We","Th","Fr","Sa","Su"]
+                                model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                                 delegate: StyledText {
                                     Layout.preferredWidth: 24
                                     horizontalAlignment: Text.AlignHCenter
