@@ -122,7 +122,13 @@ run_first_login_setup() {
     if command -v gsettings &>/dev/null; then
         gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' 2>/dev/null || true
         gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark' 2>/dev/null || true
-        gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' 2>/dev/null || true
+        # The installer builds the wallpaper-colored folder icons along with the colors.
+        if [[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/Papirus-Matugen/index.theme" ]]; then
+            bash "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii/scripts/themes/apply-icon-theme.sh" Papirus-Matugen 2>/dev/null \
+                || gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Matugen' 2>/dev/null || true
+        else
+            gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' 2>/dev/null || true
+        fi
         gsettings set org.gnome.desktop.interface font-name 'Google Sans Flex Medium 11 @opsz=11,wght=500' 2>/dev/null || true
         gsettings set org.gnome.desktop.interface document-font-name 'Readex Pro 11' 2>/dev/null || true
         gsettings set org.gnome.desktop.interface monospace-font-name 'JetBrains Mono NF 11' 2>/dev/null || true
