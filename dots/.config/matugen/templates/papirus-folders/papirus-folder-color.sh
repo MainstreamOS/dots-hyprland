@@ -36,11 +36,19 @@ case "$source_hex" in
     ;;
 esac
 
-current_theme=""
-if command -v gsettings >/dev/null 2>&1; then
-  current_theme="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null)"
-  current_theme="${current_theme//\'/}"
-fi
+# gsettings quotes the name in double quotes when it holds an apostrophe.
+read_icon_theme() {
+  local raw
+  current_theme=""
+  command -v gsettings >/dev/null 2>&1 || return 1
+  raw="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null)" || return 1
+  case "$raw" in
+    \'*\'|\"*\") current_theme="${raw:1:${#raw}-2}" ;;
+    *) current_theme="$raw" ;;
+  esac
+  [ -n "$current_theme" ]
+}
+read_icon_theme || true
 
 base_theme="${PAPIRUS_MATUGEN_BASE_THEME:-}"
 if [ -z "$base_theme" ]; then
@@ -232,6 +240,55 @@ saved_base=""
 [ -r "$state_file" ] && read -r saved_color < "$state_file" 2>/dev/null || true
 [ -r "$state_file.base" ] && read -r saved_base < "$state_file.base" 2>/dev/null || true
 
+apply_state="${XDG_RUNTIME_DIR:-/tmp}/quickshell-theme-apply.state"
+theme_apply_running() {
+  local state=""
+  { read -r state < "$apply_state"; } 2>/dev/null
+  [ "$state" = "applying" ]
+}
+
+# $1 is 1 when the set on disk was just rebuilt.
+publish_icon_theme() {
+  local rebuilt="$1" apply=0 waited=0 theme_applied=0
+
+  # Under a theme apply the theme picks the icon theme, so this waits for it to
+  # finish and goes by what it left.
+  if theme_apply_running; then
+    while theme_apply_running && [ "$waited" -lt 600 ]; do
+      sleep 0.2
+      waited=$((waited + 1))
+    done
+    theme_applied=1
+  fi
+  # Read again: a pick in Settings since the start must not be undone.
+  read_icon_theme || true
+
+  if [ "$current_theme" = "$theme_name" ]; then
+    # Already in use: Qt and KDE apps follow it too.
+    apply=1
+  elif [ "$rebuilt" = "1" ] && [ "$theme_applied" = "0" ]; then
+    # A stock Papirus variant gets the recolored set layered on it; any other
+    # theme chosen in Settings > Themes > System look is left alone.
+    case "$current_theme" in
+      ""|Papirus*|papirus*) apply=1 ;;
+    esac
+  fi
+  [ "$apply" = "1" ] || return 0
+
+  # Apps already showing this theme only reload a rebuilt set when the name
+  # changes, so it goes to the base and back.
+  if [ "$rebuilt" = "1" ] && [ "$current_theme" = "$theme_name" ] && command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface icon-theme "$base_theme" >/dev/null 2>&1 || true
+  fi
+
+  local helper="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii/scripts/themes/apply-icon-theme.sh"
+  # GTK at least, and never left on the base from the switch above.
+  if ! { [ -f "$helper" ] && bash "$helper" "$theme_name" >/dev/null 2>&1; } \
+     && command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface icon-theme "$theme_name" >/dev/null 2>&1 || true
+  fi
+}
+
 if [ ! -e "$pending_file" ] \
    && [ "$icons_current" = "1" ] \
    && [ "$folder_color" = "$saved_color" ] \
@@ -240,6 +297,7 @@ if [ ! -e "$pending_file" ] \
     if [ -z "$folder_color_override" ] && [ "${cached_hex:-}" != "$source_hex" ]; then
       printf '%s|%s|%s\n' "$source_hex" "$base_theme" "$folder_color" > "$state_file.source"
     fi
+    publish_icon_theme 0
     exit 0
 fi
 
@@ -326,47 +384,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -f -t "$theme_dir" >/dev/null 2>&1 || true
 fi
 
-# Respect a manually chosen non-Papirus icon theme (Settings > Themes >
-# System look): keep generating the recolored set, but don't switch to it.
-apply_icon_theme=1
-case "$current_theme" in
-  ""|Papirus*|papirus*) ;;
-  *) apply_icon_theme=0 ;;
-esac
-
-# Under a theme apply the icon theme is the theme's to choose: it sets the one
-# it was saved with once the colours are done, and this copy runs detached, so
-# it could finish on either side of that and undo it. So it waits for the
-# apply to end, and then only refreshes the recoloured set if that is what the
-# theme left in place.
-apply_state="${XDG_RUNTIME_DIR:-/tmp}/quickshell-theme-apply.state"
-if [ "$(cat "$apply_state" 2>/dev/null)" = "applying" ]; then
-  waited=0
-  while [ "$(cat "$apply_state" 2>/dev/null)" = "applying" ] && [ "$waited" -lt 600 ]; do
-    sleep 0.2
-    waited=$((waited + 1))
-  done
-  if [ "$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'")" != "$theme_name" ]; then
-    apply_icon_theme=0
-  fi
-fi
-
-if [ "$apply_icon_theme" = "1" ] && command -v gsettings >/dev/null 2>&1; then
-  gsettings set org.gnome.desktop.interface icon-theme "$base_theme" >/dev/null 2>&1 || true
-  gsettings set org.gnome.desktop.interface icon-theme "$theme_name" >/dev/null 2>&1 || true
-fi
-
-if [ "$apply_icon_theme" = "1" ]; then
-  for qtconf in "$HOME/.config/qt6ct/qt6ct.conf" "$HOME/.config/qt5ct/qt5ct.conf"; do
-    [ -f "$qtconf" ] && sed -i "s/^icon_theme=.*/icon_theme=$theme_name/" "$qtconf" 2>/dev/null || true
-  done
-fi
-
-if [ "$apply_icon_theme" = "1" ] && command -v kwriteconfig6 >/dev/null 2>&1; then
-  kwriteconfig6 --file kdeglobals --group Icons --key Theme "$theme_name" >/dev/null 2>&1 || true
-elif [ "$apply_icon_theme" = "1" ] && command -v kwriteconfig5 >/dev/null 2>&1; then
-  kwriteconfig5 --file kdeglobals --group Icons --key Theme "$theme_name" >/dev/null 2>&1 || true
-fi
+publish_icon_theme 1
 
 if command -v dbus-send >/dev/null 2>&1; then
   dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true

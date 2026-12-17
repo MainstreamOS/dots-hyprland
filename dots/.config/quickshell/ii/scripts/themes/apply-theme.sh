@@ -539,7 +539,7 @@ if [ -n "$DECO_SRC" ]; then
 fi
 ) &
 
-# ── 5b. Restore interface look (gsettings) if the theme snapshotted it ──────
+# ── 5b. Restore interface look (gsettings, Qt/KDE icons) if the theme snapshotted it
 # Themes saved before this feature have no interface.json → live gsettings are
 # left alone. Applied AFTER switchwall so the saved App style / Icons / Mouse
 # cursor / cursor size win over matugen's icon-theme recolor.
@@ -559,7 +559,7 @@ if [ -f "$IFACE_JSON" ] && command -v gsettings >/dev/null 2>&1; then (
         gsettings set org.gnome.desktop.interface "$1" "$2" 2>/dev/null || true
     }
     [ -n "$GTK_THEME" ]    && iface_set gtk-theme    "$GTK_THEME"
-    [ -n "$ICON_THEME" ]   && iface_set icon-theme   "$ICON_THEME"
+    [ -n "$ICON_THEME" ]   && { bash "$SCRIPT_DIR/apply-icon-theme.sh" "$ICON_THEME" || true; }
     [ -n "$CURSOR_THEME" ] && iface_set cursor-theme "$CURSOR_THEME"
     [ -n "$CURSOR_SIZE" ]  && iface_set cursor-size  "$CURSOR_SIZE" raw
     # gsettings alone doesn't repaint the Hyprland cursor — push it live.

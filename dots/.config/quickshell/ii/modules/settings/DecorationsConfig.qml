@@ -130,6 +130,7 @@ ContentPage {
     }
 
     readonly property string decorationsPy: `${CF.FileUtils.trimFileProtocol(Directories.config)}/quickshell/ii/scripts/themes/decorations.py`
+    readonly property string applyIconThemeSh: `${CF.FileUtils.trimFileProtocol(Directories.config)}/quickshell/ii/scripts/themes/apply-icon-theme.sh`
     readonly property string flagDir: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/custom`
 
     // What each setting is worth on a stock install, read from the same table
@@ -460,12 +461,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", value]);
             root.sysCurrentGtk = value;
         } else if (kind === "icon") {
-            Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", value]);
-            // Qt side reads qt6ct, not gsettings — keep them in step so the
-            // shell and Qt apps follow the same theme (after their next start).
-            Quickshell.execDetached(["bash", "-c",
-                'for c in "$HOME/.config/qt6ct/qt6ct.conf" "$HOME/.config/qt5ct/qt5ct.conf"; do [ -f "$c" ] && sed -i "s/^icon_theme=.*/icon_theme=$0/" "$c"; done', value]);
-            Quickshell.execDetached(["kwriteconfig6", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", value]);
+            Quickshell.execDetached(["bash", root.applyIconThemeSh, value]);
             root.sysCurrentIcon = value;
         } else if (kind === "cursor") {
             Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", value]);
