@@ -16,6 +16,7 @@ Item {
     property var appToplevel
     property Item targetButton
     property alias isOpen: menuLoader.active
+    readonly property bool pointerOn: menuLoader.item?.pointerOn ?? false
     readonly property bool isFolder: appToplevel?.isFolder === true
     readonly property bool isSidebar: root.appToplevel?.appId === "mainstream-sidebar" || root.appToplevel?.appId === "sidebar"
     readonly property var desktopEntry: (!isFolder && !isSidebar && appToplevel) ? DesktopEntries.heuristicLookup(appToplevel.appId) : null
@@ -32,9 +33,6 @@ Item {
     }
 
     function open(button, appToplevelData) {
-        if (menuLoader.active) {
-            menuLoader.active = false;
-        }
         targetButton = button;
         appToplevel = appToplevelData;
         menuLoader.active = true;
@@ -43,6 +41,9 @@ Item {
     function close() {
         menuLoader.active = false;
     }
+    // A button that goes away (an app's last window closed) hides the menu,
+    // which would otherwise stay in the grab unseen.
+    onTargetButtonChanged: if (!targetButton) close()
 
     // Every window of the app, whichever row of the menu named the workspace.
     function moveWindowsTo(ws) {
@@ -75,11 +76,13 @@ Item {
                 adjustment: dockRoot.dockVertical ? (PopupAdjustment.SlideX | PopupAdjustment.SlideY) : PopupAdjustment.SlideX
             }
 
-            HyprlandFocusGrab {
-                active: true
-                windows: [contextPopup]
-                onCleared: root.close()
-            }
+            // The docks share its grab, so their hover and clicks keep working.
+            readonly property var grabAdmits: Object.values(GlobalStates.dockWindows)
+            Component.onCompleted: root.targetButton.appListRoot.joinGrab(contextPopup, false)
+            Component.onDestruction: GlobalFocusGrab.removeDismissable(contextPopup)
+            // On the window rather than the card, so the margin between card and dock counts too.
+            readonly property bool pointerOn: menuHover.hovered
+            HoverHandler { id: menuHover }
 
             color: "transparent"
             implicitWidth: menuBackground.implicitWidth + Appearance.sizes.elevationMargin * 2
@@ -87,6 +90,8 @@ Item {
 
             ContextMenuCard {
                 id: menuBackground
+                focus: true
+                Keys.onEscapePressed: root.close()
 
                 // The window is the background plus a shadow margin on every
                 // side, so centring insets it evenly and the breathing room
@@ -116,6 +121,10 @@ Item {
                                 const folderId = root.appToplevel.appId.substring(TaskbarApps.folderPrefix.length);
                                 const folder = AppFolderManager.getFolder(folderId);
                                 if (folder && root.targetButton) {
+                                    // The rename takes the grab for itself, so a sidebar left open would close on its first click.
+                                    GlobalFocusGrab.dismiss();
+                                    // Over the launcher the keys would go to a window it hides when the rename ends.
+                                    GlobalStates.closeLauncherForSwitch();
                                     root.targetButton.appListRoot.showFolderPopup(
                                         root.targetButton, folder, true);
                                 }

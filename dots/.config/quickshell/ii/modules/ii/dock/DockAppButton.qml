@@ -204,6 +204,8 @@ DockButton {
             var dist = Math.abs((dockRoot.dockVertical ? event.y : event.x) - pressPos);
             if (!dragActive && dist > 5) {
                 dragActive = true;
+                // A menu would stay anchored to a button on the move.
+                root.appListRoot.closeAllMenus();
                 root.cancelRipple();
                 root.down = false;
                 appListRoot.dragSourceIndex = root.delegateIndex;
@@ -239,20 +241,16 @@ DockButton {
     }
 
     onClicked: {
+        if (appListRoot.dismissMenusFor(root)) return;
         // Over the Alt+Tab overview an app picks among its windows there.
         if (dockRoot.overWindowOverview && !root.isFolder && !root.isSidebar) {
             GlobalStates.windowOverviewAppClicked(root.appToplevel);
             return;
         }
         if (root.isFolder) {
-            // Toggle folder popup directly above this icon
-            if (appListRoot.folderPopupShow && appListRoot.clickedButton === root) {
-                appListRoot.hideFolderPopup();
-            } else {
-                const folderId = appToplevel.appId.substring(TaskbarApps.folderPrefix.length);
-                const folder = AppFolderManager.getFolder(folderId);
-                if (folder) appListRoot.showFolderPopup(root, folder);
-            }
+            const folderId = appToplevel.appId.substring(TaskbarApps.folderPrefix.length);
+            const folder = AppFolderManager.getFolder(folderId);
+            if (folder) appListRoot.showFolderPopup(root, folder);
         } else if (root.isSidebar) {
             if (root.windowCount > 0) {
                 appListRoot.focusToplevel(root.appToplevel?.toplevels?.[0]);
@@ -300,6 +298,7 @@ DockButton {
     }
 
     middleClickAction: () => {
+        appListRoot.closeAllMenus();
         if (root.isSidebar) {
             Hyprland.dispatch('hl.dsp.global("quickshell:sidebarLeftOpenDetached")');
         } else if (!root.isFolder) {

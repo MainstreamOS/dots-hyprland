@@ -90,6 +90,9 @@ Singleton {
     property string windowOverviewScreen: ""
     // A dock app clicked over the Alt+Tab overview, which picks among its windows there.
     signal windowOverviewAppClicked(var app)
+    // A dock pressed or about to open a popup, so the docks on other screens drop theirs:
+    // a click elsewhere closes a menu, and two PopupWindows crash Quickshell.
+    signal dockPopupOpening(var dockApps)
     // Live launcher surfaces by output. The Dock stays above their closing fade.
     property var launcherWindows: ({})
     // The screens the launcher's dim is shown on, by name, as the dim sets

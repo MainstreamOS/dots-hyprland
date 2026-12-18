@@ -35,11 +35,9 @@ Singleton {
         }
     }
 
+    // Assigned whole: a splice passes through lists with empty entries, and the grab commits each.
     function removePersistent(window) {
-        var index = root.persistent.indexOf(window);
-        if (index !== -1) {
-            root.persistent.splice(index, 1);
-        }
+        if (root.persistent.includes(window)) root.persistent = root.persistent.filter(w => w !== window);
     }
 
     function addDismissable(window) {
@@ -59,12 +57,26 @@ Singleton {
         });
     }
 
+    // Ends a focus() hold and keeps the window in the grab. Deferred like
+    // focus(), so a release that follows it straight away still lands second.
+    function release(window) {
+        Qt.callLater(() => {
+            if (root.focusTarget === window) root.focusTarget = null;
+        });
+    }
+
     function removeDismissable(window) {
-        var index = root.dismissable.indexOf(window);
-        if (index !== -1) {
-            root.dismissable.splice(index, 1);
-        }
+        if (root.dismissable.includes(window)) root.dismissable = root.dismissable.filter(w => w !== window);
         if (root.focusTarget === window) root.focusTarget = null;
+    }
+
+    // Persistent windows let in beside the dismissables; a dock menu names just the docks, so a
+    // click on the bar still closes it. A function, so the grab never reads a stale list.
+    function admitted() {
+        const windows = new Set();
+        for (const w of root.dismissable)
+            for (const admit of (w?.grabAdmits ?? root.persistent)) windows.add(admit);
+        return [...windows];
     }
 
     function hasActive(element) {
@@ -83,7 +95,7 @@ Singleton {
         windows: root.focusTarget?.contentItem.Window.window?.visible ? [root.focusTarget]
             : root.dismissable.some(w => !w?.contentItem.Window.window?.visible)
                 || root.dismissable.every(w => !w?.focusable) || root.dismissable.some(w => hasActive(w?.contentItem))
-                ? [...root.dismissable, ...root.persistent] : [...root.dismissable]
+                ? [...root.dismissable, ...root.admitted()] : [...root.dismissable]
         active: root.dismissable.length > 0 && !GlobalStates.scrollOverviewOpen
         onCleared: () => {
             if (!GlobalStates.scrollOverviewOpen) root.dismiss();

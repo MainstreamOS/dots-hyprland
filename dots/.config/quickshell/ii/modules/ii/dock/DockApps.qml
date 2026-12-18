@@ -25,10 +25,11 @@ Item {
     property bool previewFading: false
     property bool folderPopupShow: false
     property var folderPopupData: null  // {id, name, appIds}
-    property bool requestDockShow: previewShow || folderPopupShow || contextMenu.isOpen
+    readonly property bool menuOpen: folderPopupShow || contextMenu.isOpen
+    property bool requestDockShow: previewShow || menuOpen
 
     function showPreview(button) {
-        hideFolderPopup(); // tear down folder popup first
+        closeAllMenus();
         clickedButton = button;
         previewFading = false;
         // A fade still in flight belongs to a preview that is gone; left
@@ -108,12 +109,8 @@ Item {
     property bool folderPopupStartRenaming: false
 
     function showFolderPopup(button, folderData, startRenaming) {
-        // Tear down preview first — two PopupWindows crash Quickshell
-        fadeTimer.stop();
-        previewShow = false;
-        previewFading = false;
-        previewLoader.active = false;
-
+        closeAllMenus();
+        dropPreview();
         clickedButton = button;
         folderPopupData = folderData;
         folderPopupStartRenaming = startRenaming || false;
@@ -125,6 +122,9 @@ Item {
         folderPopupLoader.active = false;
         folderPopupData = null;
     }
+    // A button that goes away (an app's last window closed) hides its popup,
+    // which would otherwise stay in the grab unseen.
+    onClickedButtonChanged: if (!clickedButton && folderPopupShow) hideFolderPopup()
 
     // Drag-to-reorder and style-switch state
     property bool dragging: false
@@ -206,14 +206,122 @@ Item {
     }
 
     function openContextMenu(button, appToplevelData) {
-        // Immediately tear down any popup — two PopupWindows crash Quickshell.
+        if (dismissMenusFor(button, true)) return;
+        dropPreview();
+        contextMenu.open(button, appToplevelData);
+    }
+
+    function closeMenus() {
+        hideFolderPopup();
+        contextMenu.close();
+    }
+    // Every dock drops its menus before a popup opens: two PopupWindows crash Quickshell.
+    function closeAllMenus() {
+        GlobalStates.dockPopupOpening(root);
+        closeMenus();
+    }
+    // A press closes the menus on every dock. Only the press that opened a popup, repeated on its
+    // icon, stops there: a left click on an open folder, a right click on the app whose menu is open.
+    function dismissMenusFor(button, rightClick) {
+        const owned = rightClick ? contextMenu.isOpen && contextMenu.targetButton === button
+            : folderPopupShow && clickedButton === button;
+        closeAllMenus();
+        return owned;
+    }
+    // At once rather than faded: two PopupWindows crash Quickshell.
+    function dropPreview() {
         fadeTimer.stop();
         previewShow = false;
         previewFading = false;
         previewLoader.active = false;
-        hideFolderPopup();
         clickedButton = null;
-        contextMenu.open(button, appToplevelData);
+    }
+
+    // Menus join the shared grab with the docks: a grab of their own would close an open sidebar.
+    // Over the launcher or the Alt+Tab overview they stay out of it, so those keep the keyboard.
+    readonly property bool keyboardElsewhere: GlobalStates.overviewOpen || GlobalStates.scrollOverviewOpen
+        || GlobalStates.windowOverviewScreen !== ""
+    property var dismissableAtOpen: []
+    property var knownToplevels: []
+    function joinGrab(window, wantsKeyboard) {
+        dismissableAtOpen = [...GlobalFocusGrab.dismissable, window];
+        knownToplevels = Array.from(ToplevelManager.toplevels.values);
+        activationCheck.stop();
+        if (wantsKeyboard) GlobalFocusGrab.focus(window);
+        else if (!keyboardElsewhere) GlobalFocusGrab.addDismissable(window);
+        // The grab gives the keyboard to the dock under the pointer, where Esc closes the menus.
+        root.forceActiveFocus();
+    }
+    Keys.onEscapePressed: closeAllMenus()
+
+    Connections {
+        target: GlobalStates
+        function onOverviewOpenChanged() { root.closeMenus(); }
+        function onScrollOverviewOpenChanged() { root.closeMenus(); }
+        function onWindowOverviewScreenChanged() { root.closeMenus(); }
+        // These take the keyboard without a grab, and the menus' grab would refuse it.
+        function onSessionOpenChanged() { root.closeMenus(); }
+        function onRegionSelectorOpenChanged() { root.closeMenus(); }
+        function onScreenTranslatorOpenChanged() { root.closeMenus(); }
+        function onDockPopupOpening(source) {
+            if (source === root) return;
+            root.closeMenus();
+            root.dropPreview();
+            // The grab can hand the keyboard to any dock, so Esc works on this one too.
+            root.forceActiveFocus();
+        }
+    }
+    Connections {
+        target: GlobalFocusGrab
+        enabled: root.menuOpen
+        function onDismissed() { root.closeMenus(); }
+        // A shell window opened after a menu takes its place.
+        function onDismissableChanged() {
+            if (GlobalFocusGrab.dismissable.some(w => !root.dismissableAtOpen.includes(w))) root.closeMenus();
+        }
+    }
+
+    // A window focused under the grab gets no keys, so the menus close for it. Hovering a window
+    // focuses it too, so only a new window, or a change with the pointer on any dock or a menu, counts.
+    readonly property bool pointerOnMenus: Object.values(GlobalStates.dockWindows).some(w => w?.pointerOn)
+        || (folderPopupLoader.item?.pointerOn ?? false) || contextMenu.pointerOn
+    onPointerOnMenusChanged: if (!pointerOnMenus) activationCheck.stop()
+    Connections {
+        target: ToplevelManager
+        enabled: root.menuOpen
+        function onActiveToplevelChanged() {
+            const active = ToplevelManager.activeToplevel;
+            // A rename holds the keys, so a window closing or activating itself doesn't throw the typing away.
+            const renaming = folderPopupLoader.item && GlobalFocusGrab.focusTarget === folderPopupLoader.item;
+            if (active && !root.knownToplevels.includes(active)) root.closeMenus();
+            else if (root.pointerOnMenus && !renaming) activationCheck.restart();
+        }
+    }
+    // A window that maps without taking focus counts as known once it has had the chance,
+    // so hovering it later is treated like hovering any other window.
+    Connections {
+        target: ToplevelManager.toplevels
+        enabled: root.menuOpen
+        function onValuesChanged() { newWindowSettle.restart(); }
+    }
+    Timer {
+        id: newWindowSettle
+        interval: 500
+        onTriggered: root.knownToplevels = Array.from(ToplevelManager.toplevels.values)
+    }
+    // Hyprland reports a hover's focus change before the motion that moved the
+    // pointer off the dock, so the pointer is given a moment to leave.
+    Timer {
+        id: activationCheck
+        interval: 100
+        onTriggered: root.closeMenus()
+    }
+    Connections {
+        target: Hyprland
+        enabled: root.menuOpen
+        function onRawEvent(event) {
+            if (event.name === "workspacev2" || event.name === "activespecial") root.closeMenus();
+        }
     }
 
     property alias listViewRef: listView
@@ -279,12 +387,7 @@ Item {
     Timer {
         id: fadeTimer
         interval: Appearance.animation.elementMoveFast.duration
-        onTriggered: {
-            root.previewShow = false;
-            root.previewFading = false;
-            previewLoader.active = false;
-            root.clickedButton = null;
-        }
+        onTriggered: root.dropPreview()
     }
 
     StyledListView {
@@ -512,11 +615,13 @@ Item {
                 adjustment: dockRoot.dockVertical ? (PopupAdjustment.SlideX | PopupAdjustment.SlideY) : PopupAdjustment.SlideX
             }
 
-            HyprlandFocusGrab {
-                active: true
-                windows: [folderPopup]
-                onCleared: root.hideFolderPopup()
-            }
+            // The docks share its grab, so their hover and clicks keep working.
+            readonly property var grabAdmits: Object.values(GlobalStates.dockWindows)
+            Component.onCompleted: root.joinGrab(folderPopup, root.folderPopupStartRenaming)
+            Component.onDestruction: GlobalFocusGrab.removeDismissable(folderPopup)
+            // On the window rather than the card, so the margin between card and dock counts too.
+            readonly property bool pointerOn: folderHover.hovered
+            HoverHandler { id: folderHover }
 
             color: "transparent"
             implicitWidth: folderBg.implicitWidth + Appearance.sizes.elevationMargin * 2
@@ -534,6 +639,8 @@ Item {
             Rectangle {
                 id: folderBg
                 property real padding: 12
+                focus: true
+                Keys.onEscapePressed: root.hideFolderPopup()
 
                 opacity: root.folderPopupShow ? 1 : 0
                 visible: opacity > 0
@@ -560,6 +667,14 @@ Item {
 
                     // Folder header
                     property bool renaming: root.folderPopupStartRenaming
+                    // Done typing: the keyboard goes back to the grab, or over
+                    // Alt+Tab the grab is left to it.
+                    onRenamingChanged: {
+                        if (renaming) return;
+                        if (root.keyboardElsewhere) GlobalFocusGrab.removeDismissable(folderPopup);
+                        else GlobalFocusGrab.release(folderPopup);
+                        folderBg.forceActiveFocus();
+                    }
 
                     Component.onCompleted: {
                         if (folderColumn.renaming) {

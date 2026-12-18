@@ -72,6 +72,8 @@ Scope { // Scope
                     // Window
                     screen: perScreen.modelData
                     visible: !GlobalStates.screenLocked && (!dockRoot.workspaceFullscreen || dockRoot.overlayRequested)
+                    // A menu hidden with its dock would hold the shared grab unseen.
+                    onVisibleChanged: if (!visible) dockApps?.closeMenus()
                     contentItem.visible: !GlobalStates.scrollOverviewOpen
 
             // The dock never shares an edge with the bar: a dock stacked on
@@ -436,6 +438,10 @@ Scope { // Scope
                 width: dockRoot.dockVertical ? reach : along
                 height: dockRoot.dockVertical ? along : reach
             }
+            // Whether the pointer is on the dock. The Hug strip takes it on less than the mouse area,
+            // and a menu's grab holds the pointer here over the windows beside the strip.
+            readonly property bool pointerOn: dockMouseArea.containsMouse && (!dockRoot.dockSpans
+                || [spanStripMask, spanIconBand].some(m => m.contains(m.mapFromItem(dockMouseArea, dockMouseArea.mouseX, dockMouseArea.mouseY))))
 
             MouseArea {
                 id: dockMouseArea
@@ -513,6 +519,9 @@ Scope { // Scope
                 implicitWidth: dockRoot.dockVertical ? dockRoot.dockExtent : dockHoverRegion.implicitWidth + Appearance.sizes.elevationMargin * 2
                 implicitHeight: dockRoot.dockVertical ? dockHoverRegion.implicitHeight + Appearance.sizes.elevationMargin * 2 : dockRoot.dockExtent
                 hoverEnabled: true
+                // A press on the dock's empty space closes the menus too.
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                onPressed: dockApps.closeAllMenus()
 
                 Item {
                     id: dockHoverRegion
@@ -881,7 +890,10 @@ Scope { // Scope
                                     colBackgroundToggledHover: dockRoot.content.settled.colPrimaryHover
                                     colBackgroundToggledActive: dockRoot.content.settled.colPrimaryActive
                                     toggled: root.pinned
-                                    onClicked: root.pinned = !root.pinned
+                                    onClicked: {
+                                        dockApps.closeAllMenus();
+                                        root.pinned = !root.pinned;
+                                    }
                                     contentItem: MaterialSymbol {
                                         text: "keep"
                                         horizontalAlignment: Text.AlignHCenter
