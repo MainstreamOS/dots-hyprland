@@ -36,12 +36,11 @@ Item {
         fadeTimer.stop();
         previewLoader.active = true;
         previewShow = true;
-        dismissTimer.restart();
     }
     function hidePreview() {
         // Nothing shown means nothing to fade, and a timer armed for a
         // preview that never existed would reap the next one instead.
-        if (!previewLoader.active) return;
+        if (!previewLoader.active || previewFading) return;
         previewFading = true;
         fadeTimer.restart();
     }
@@ -110,7 +109,6 @@ Item {
 
     function showFolderPopup(button, folderData, startRenaming) {
         // Tear down preview first — two PopupWindows crash Quickshell
-        dismissTimer.stop();
         fadeTimer.stop();
         previewShow = false;
         previewFading = false;
@@ -209,7 +207,6 @@ Item {
 
     function openContextMenu(button, appToplevelData) {
         // Immediately tear down any popup — two PopupWindows crash Quickshell.
-        dismissTimer.stop();
         fadeTimer.stop();
         previewShow = false;
         previewFading = false;
@@ -230,9 +227,20 @@ Item {
     // fire: listHoverArea below fills the whole list and sits above every
     // delegate, so it takes the hover first. Position and size are along the
     // dock's own axis, the same line mousePosInList runs on.
+    function pointerAt(itemPos, itemSize) {
+        return listHovered && mousePosInList >= itemPos && mousePosInList < itemPos + itemSize;
+    }
     function pointerIsOver(itemPos, itemSize) {
-        if (!listHovered || previewShow) return false;
-        return mousePosInList >= itemPos && mousePosInList < itemPos + itemSize;
+        return !previewShow && pointerAt(itemPos, itemSize);
+    }
+    // The same question for the button a preview hangs from, asked while the
+    // preview is up, which is exactly when pointerIsOver stops answering.
+    readonly property bool pointerOnClickedButton: {
+        const button = root.clickedButton;
+        if (!root.previewShow || !button) return false;
+        return listView.orientation === ListView.Vertical
+            ? root.pointerAt(button.y, button.height)
+            : root.pointerAt(button.x, button.width);
     }
 
     // One dispatch for what hovering does to a button's size, so the three
@@ -267,14 +275,6 @@ Item {
     Layout.fillWidth: dockRoot.dockVertical
     implicitWidth: dockRoot.dockVertical ? 0 : listView.implicitWidth
     implicitHeight: dockRoot.dockVertical ? listView.implicitHeight : 0
-
-    Timer {
-        id: dismissTimer
-        interval: 3000
-        onTriggered: {
-            root.hidePreview();
-        }
-    }
 
     Timer {
         id: fadeTimer
@@ -360,6 +360,22 @@ Item {
                 // or a wide popup runs off the far side of the screen.
                 adjustment: dockRoot.dockVertical ? (PopupAdjustment.SlideX | PopupAdjustment.SlideY) : PopupAdjustment.SlideX
             }
+
+            readonly property bool pointerOn: root.pointerOnClickedButton || popupMouseArea.containsMouse
+            // A tap brings no hover, so until the pointer has been seen here the
+            // preview keeps a few seconds to pick from instead of the short grace.
+            property bool pointerSeen: false
+            onPointerOnChanged: if (pointerOn) pointerSeen = true
+            Component.onCompleted: pointerSeen = pointerOn
+
+            // The grace lets the pointer cross the gap between icon and popup.
+            Timer {
+                id: previewLeaveTimer
+                interval: previewPopup.pointerSeen ? 400 : 3000
+                running: !previewPopup.pointerOn
+                onTriggered: root.hidePreview()
+            }
+
             color: "transparent"
             implicitWidth: popupBackground.implicitWidth + Appearance.sizes.elevationMargin * 2
             implicitHeight: popupBackground.implicitHeight + Appearance.sizes.elevationMargin * 2

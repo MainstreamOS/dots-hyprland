@@ -262,7 +262,7 @@ DockButton {
             }
         } else if (root.windowCount > 1) {
             // Multiple windows: toggle the preview so there's something to pick between
-            if (appListRoot.clickedButton === root) {
+            if (appListRoot.clickedButton === root && !appListRoot.previewFading) {
                 appListRoot.hidePreview();
             } else {
                 appListRoot.showPreview(root);
