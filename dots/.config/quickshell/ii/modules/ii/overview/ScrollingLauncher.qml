@@ -499,7 +499,7 @@ Item {
         width: root.geometry.workspace.width; height: root.geometry.workspace.height
         // Keep capture contexts and masks allocated while search covers them.
         opacity: root.searching ? 0 : 1
-        enabled: !root.searching && !root.activationPending
+        enabled: !root.searching
         StyledRectangularShadow {
             target: workspacePanel
             color: Appearance.sizes.dockShowBackground ? Appearance.dockStockShadow : "transparent"
@@ -631,7 +631,7 @@ Item {
         width: root.geometry.apps.width; height: root.geometry.apps.height
         visible: !GlobalStates.overviewWorkspacesOnly
         opacity: root.searching ? 0 : 1
-        enabled: !root.searching && !root.activationPending
+        enabled: !root.searching
         StyledRectangularShadow {
             target: appPanel
             color: Appearance.sizes.dockShowBackground ? Appearance.dockStockShadow : "transparent"
@@ -695,5 +695,14 @@ Item {
             source: Quickshell.iconPath(AppSearch.guessIcon(ghost.app?.id
                 ?? root.clients.find(w => w.address === root.dragAddress)?.class ?? ""), "application-x-executable")
         }
+    }
+    // Holds clicks and scrolls while a switch settles. Disabling the panels
+    // instead fades every button to its disabled look.
+    MouseArea {
+        anchors.fill: parent
+        z: 40
+        visible: root.activationPending
+        acceptedButtons: Qt.AllButtons
+        onWheel: wheel => wheel.accepted = true
     }
 }
