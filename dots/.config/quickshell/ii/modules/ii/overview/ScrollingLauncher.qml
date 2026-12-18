@@ -224,8 +224,7 @@ Item {
         Hyprland.dispatch(`hl.dsp.window.close({ window = "address:${address}" })`);
     }
     function dismissExternal(address) {
-        // Release the launcher's keyboard grab before handing focus to
-        // the new app or special workspace.
+        // A new app takes the keyboard straight from the launcher (handingOffFocus in Overview.qml).
         if (address) {
             settleTimer.stop();
             activationClients = clients.slice();

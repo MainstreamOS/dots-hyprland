@@ -57,6 +57,13 @@ Item {
     // Set by Overview.qml during an app-drawer drag to highlight the hovered workspace
     property int appDragHoverWorkspace: -1
 
+    function focusWorkspace(id) {
+        // The current workspace takes no keyboard, so the launcher gives it back at once.
+        if (id === root.monitor?.activeWorkspace?.id) GlobalStates.overviewOpen = false;
+        else GlobalStates.closeLauncherForSwitch();
+        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${id} })`);
+    }
+
     // Returns the 1-indexed workspace number at the given scene coordinates, or -1 if none.
     function workspaceAtScenePoint(sceneX, sceneY) {
         const lp = workspaceColumnLayout.mapFromItem(null, sceneX, sceneY)
@@ -266,12 +273,7 @@ Item {
                                 id: workspaceArea
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
-                                onPressed: {
-                                    if (root.draggingTargetWorkspace === -1) {
-                                        GlobalStates.overviewOpen = false
-                                        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${workspace.workspaceValue} })`)
-                                    }
-                                }
+                                onPressed: if (root.draggingTargetWorkspace === -1) root.focusWorkspace(workspace.workspaceValue)
                             }
 
                             DropArea {
@@ -446,7 +448,7 @@ Item {
                             if (!windowData) return;
 
                             if (event.button === Qt.LeftButton) {
-                                GlobalStates.overviewOpen = false
+                                GlobalStates.closeLauncherForSwitch()
                                 Hyprland.dispatch(`hl.dsp.focus({window = "address:${windowData.address}"})`)
                                 event.accepted = true
                             } else if (event.button === Qt.MiddleButton) {
@@ -498,10 +500,7 @@ Item {
                     bottomLeftRadius: radii.z
                     bottomRightRadius: radii.w
                     z: root.windowZ + 10
-                    onActivated: {
-                        GlobalStates.overviewOpen = false;
-                        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${workspaceId} })`);
-                    }
+                    onActivated: root.focusWorkspace(workspaceId)
                 }
             }
 

@@ -189,14 +189,28 @@ Scope {
             }
         }
 
-        WlrLayershell.keyboardFocus: (GlobalStates.overviewOpen && monitorIsFocused && !((scrollingLauncher.item?.placementPending ?? false) || (scrollingLauncher.item?.activationPending ?? false)
-                || (overviewLoader.item?.placementPending ?? false)))
-            ? (keyboardPrimed ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive) : WlrKeyboardFocus.None
+        // A switch keeps the keyboard here until the target takes it: dropped first, it goes back to
+        // the last window on this workspace, and a fullscreen game can then pull the workspace back.
+        readonly property bool handoffRequested: GlobalStates.launcherHandoff || panelWindow.scrollingActivationPending
+        // Held until the keyboard leaves, so a pointer passing back over the launcher can't retake it.
+        property bool handingOffFocus: false
+        onHandoffRequestedChanged: handingOffFocus = handoffRequested && panelWindow.contentItem.Window.active
+        WlrLayershell.keyboardFocus: handingOffFocus ? WlrKeyboardFocus.OnDemand
+            : (!requested || handoffRequested || panelWindow.scrollingPlacementPending || (overviewLoader.item?.placementPending ?? false))
+                ? WlrKeyboardFocus.None
+            : keyboardPrimed ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
         Connections {
             target: panelWindow.contentItem.Window
             function onActiveChanged() {
                 if (panelWindow.contentItem.Window.active) panelWindow.keyboardPrimed = true;
+                else panelWindow.handingOffFocus = false;
             }
+        }
+        // Takes the keys while the keyboard is handed off, so nothing in the closing launcher acts on them.
+        onHandingOffFocusChanged: if (handingOffFocus) handoffKeySink.forceActiveFocus()
+        Item {
+            id: handoffKeySink
+            Keys.onPressed: event => event.accepted = true
         }
         color: "transparent"
         readonly property bool dimShown: requested && width > 1 && height > 1

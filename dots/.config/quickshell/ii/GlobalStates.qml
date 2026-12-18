@@ -100,6 +100,20 @@ Singleton {
         const others = root.launcherDimScreens.filter(name => name !== screenName);
         root.launcherDimScreens = shown ? others.concat([screenName]) : others;
     }
+    // Closes the launcher for a switch to another window or workspace. The
+    // launcher keeps keyboard focus until the switch takes it (Overview.qml).
+    property bool launcherHandoff: false
+    function closeLauncherForSwitch() {
+        if (!root.overviewOpen) return;
+        root.launcherHandoff = true;
+        root.overviewOpen = false;
+    }
+    // A switch that never takes focus still lets the launcher give it back.
+    Timer {
+        interval: 300
+        running: root.launcherHandoff
+        onTriggered: root.launcherHandoff = false
+    }
     // True while the scrolloverview Hyprland plugin's overview is open (synced
     // from its scrolloverview>>open/close IPC events below). The hot corner's
     // "already open, don't re-fire" guards check this so a focus-grab-synthesized
@@ -144,6 +158,7 @@ Singleton {
             return;
         }
         if (!overviewOpen) overviewWorkspacesOnly = false;
+        else launcherHandoff = false;
     }
     property bool regionSelectorOpen: false
     property bool screenLocked: false
