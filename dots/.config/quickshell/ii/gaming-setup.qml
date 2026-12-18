@@ -90,6 +90,15 @@ ApplicationWindow {
         Quickshell.execDetached(["sudo", "-n", "/usr/bin/gaming-mode-switch", "set", "open-setup", v]);
     }
 
+    // Most installs already have Steam, so the first-launch note only warns
+    // about installing it where it is missing. False until pacman answers.
+    property bool steamInstalled: false
+    Process {
+        running: true
+        command: ["pacman", "-Qq", "steam"]
+        onExited: (exitCode, exitStatus) => root.steamInstalled = exitCode === 0
+    }
+
     function markSetupDone() {
         Quickshell.execDetached(["bash", "-c", `mkdir -p '${root.stateDir}' && touch '${root.stateDir}/setup-done'`]);
     }
@@ -189,7 +198,9 @@ ApplicationWindow {
                     NoticeBox {
                         Layout.fillWidth: true
                         materialIcon: "hourglass_top"
-                        text: Translation.tr("The first launch takes a while. Steam and the 32-bit graphics drivers install the first time, and the very first boot into Big Picture can sit on a black screen for a minute or two. That's normal — don't power off.")
+                        text: root.steamInstalled
+                            ? Translation.tr("Steam is already installed. The first time Big Picture opens, the screen may stay black for a minute or two. That's normal, so don't power off.")
+                            : Translation.tr("The first launch takes a while. Steam and the 32-bit graphics drivers install the first time, and the very first boot into Big Picture can sit on a black screen for a minute or two. That's normal — don't power off.")
                     }
 
                     NoticeBox {
