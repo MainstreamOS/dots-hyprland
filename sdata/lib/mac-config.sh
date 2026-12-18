@@ -25,13 +25,16 @@
 #   MAC_STATE_DIR   default /var/lib/mainstream
 #   MODULES_LOAD_DIR default /etc/modules-load.d
 #   MAC_T2FAND_CONF default /etc/t2fand.conf
+#
+# MAC_KERNEL_RELEASE names the kernel to answer for in place of the running one,
+# so the T2 setup can be written for a kernel installed beside it.
 
 # ── Hardware probes (overridable for testing) ───────────────────────────────
 _mac_sys_vendor()  { cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true; }
 _mac_product()     { cat /sys/class/dmi/id/product_name 2>/dev/null || true; }
 _mac_pci()         { lspci -nn 2>/dev/null || true; }
 _mac_proc_cmdline() { cat /proc/cmdline 2>/dev/null || true; }
-_mac_uname_r()     { uname -r; }
+_mac_uname_r()     { printf '%s\n' "${MAC_KERNEL_RELEASE:-$(uname -r)}"; }
 _mac_pkg_installed() { [ "$(pacman -Qq "$1" 2>/dev/null)" = "$1" ]; }
 _mac_t2fanrd_installed() { [ -x /usr/bin/t2fanrd ]; }
 # ACPI lists devices the firmware hides (the MacPro7,1's) too, so status bit 0
@@ -315,6 +318,62 @@ mac_apply_t2_cmdline() {
         cmdline_upsert "${missing[@]}" || return 1
     fi
     mac_t2_cmdline_tokens | _mac_write_file "$mark" 644
+}
+
+# ── The T2 keyboard on the running kernel ───────────────────────────────────
+# The T2 bridge's virtual USB host, as its root hub names itself (t2bce_vhci).
+_mac_vhci_hubs() {
+    local hub
+    for hub in "${MAC_USB_DIR:-/sys/bus/usb/devices}"/usb*; do
+        [ "$(cat "$hub/product" 2>/dev/null)" = "BCE VHCI Host Controller" ] && readlink -f "$hub"
+    done
+    return 0
+}
+
+# The laptops' keyboard and trackpad sit behind the T2, so an input device below its hub
+# proves it came up; the desktops have nothing there, so its driver and hub have to do.
+mac_t2_input_up() {
+    local hub
+    case "$(_mac_product)" in
+        MacBookPro15,*|MacBookPro16,*|MacBookAir8,*|MacBookAir9,1)
+            # No -L: sysfs links lead back up the tree.
+            while IFS= read -r hub; do
+                [ -n "$hub" ] && find "$hub" -maxdepth 10 -type d -name 'input[0-9]*' -print -quit 2>/dev/null | grep -q . && return 0
+            done < <(_mac_vhci_hubs)
+            return 1 ;;
+        *)
+            [ -d "${MAC_SYS_MODULE_DIR:-/sys/module}/t2bce_vhci" ] && [ -n "$(_mac_vhci_hubs)" ] ;;
+    esac
+}
+
+# Whether the running kernel loaded what this Mac needs at its keyboard and on its network
+# (the wl driver unless --no-wl). True on anything that is not a Mac.
+mac_running_kernel_proven() {
+    local modules="${MAC_SYS_MODULE_DIR:-/sys/module}"
+    mac_is_apple || return 0
+    if mac_has_t2; then
+        mac_t2_input_up || return 1
+    fi
+    if mac_needs_spi_input; then
+        [ -d "$modules/applespi" ] || return 1
+    fi
+    if [ "${1:-}" != --no-wl ] && mac_needs_wl_driver; then
+        [ -d "$modules/wl" ] || return 1
+    fi
+    return 0
+}
+
+# The bridge driver of older T2 kernels named in the initramfs list fails the build
+# of every kernel without it, the Mainstream kernel included; a ? makes it optional.
+mac_soften_old_t2_modules() {
+    local conf="${MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
+    [ -f "$conf" ] || return 0
+    grep -qE '^[[:space:]]*MODULES=\(([^)]*[[:space:]])?apple[-_]bce([[:space:])]|$)' "$conf" || return 0
+    ${GPU_SUDO:-} sed -i -E ':a
+/^[[:space:]]*MODULES=\(/ {
+s/([([:space:]])(apple[-_]bce)([[:space:])]|$)/\1\2?\3/
+ta
+}' "$conf"
 }
 
 # Whether /etc/kernel/cmdline differs from the running kernel in a T2 option
