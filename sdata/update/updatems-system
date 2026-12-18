@@ -383,6 +383,21 @@ _relogin_note() {  # $1 = user  $2 = reason, in English
         sh "$home/.local/state/mainstream" "$2" </dev/null 2>/dev/null || true
 }
 
+# The Update page's restart verdict reads this beside pacman.log, for a step that changes
+# what starts next without installing anything. On tmpfs, so the restart clears it.
+_reboot_request() {  # $1 = reason, a package name
+    local file=${MAINSTREAM_REBOOT_REQUEST:-/run/mainstream/reboot-requested} dir mode
+    dir=${file%/*}
+    # Root writes here, so a link or a folder anyone else can change is never written through.
+    [[ -n $1 && ! -L $dir ]] || return 1
+    [[ -e $dir ]] || install -d -m 0755 -- "$dir" 2>/dev/null || return 1
+    mode=$(stat -c %a -- "$dir" 2>/dev/null) || return 1
+    [[ -d $dir && -O $dir ]] && (( (8#$mode & 8#022) == 0 )) || return 1
+    [[ ! -L $file ]] && { [[ ! -e $file ]] || [[ -f $file ]]; } || return 1
+    grep -qxF -- "$1" "$file" 2>/dev/null && return 0
+    ( umask 022; printf '%s\n' "$1" >>"$file" ) 2>/dev/null
+}
+
 # ── Plymouth theme files (no rebuild — see header) ─────────────────────────
 PLY_SRC="$REPO_DIR/sdata/plymouth/mainstream"
 PLY_DST="/usr/share/plymouth/themes/mainstream"
@@ -813,6 +828,7 @@ if [[ -r "$MAC_LIB_SRC" && -r "$GPU_LIB_SRC" ]] && [[ "$(cat /sys/class/dmi/id/s
     source "$GPU_LIB_SRC"
     # shellcheck source=/dev/null
     source "$MAC_LIB_SRC"
+    _apple_libs=1
     say "$(t "Apple hardware: applying the Mac quirks...")"
     mac_report 2>/dev/null | sed 's/^/    /' || true
     if mac_needs_wl_driver; then
@@ -859,6 +875,835 @@ if [[ -r "$MAC_LIB_SRC" && -r "$GPU_LIB_SRC" ]] && [[ "$(cat /sys/class/dmi/id/s
     fi
     systemctl daemon-reload 2>/dev/null || true
     mac_fetch_firmware_now 2>&1 | sed 's/^/    /' || true
+fi
+
+# ── The Kernel page's helper ───────────────────────────────────────────────
+# Sourced by the kernel steps below, as its own command would wait on this update's lock.
+# MAINSTREAM_KERNELS_HELPER wins, then this release's copy in the clone with its shared code.
+_kr_helper="${MAINSTREAM_KERNELS_HELPER:-}"
+if [[ -z "$_kr_helper" ]]; then
+    _kr_helper="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
+    _src_ok "$_kr_helper" && _src_ok "${_kr_helper%/*}/helper-common.sh" \
+        || _kr_helper=/usr/lib/mainstream/mainstream-kernels
+fi
+
+# mainstream-luks-keyfile.service can still be rebuilding after the package update, and
+# limine-mkinitcpio's lock gives up after 10 s, so two builds would write the same images.
+_luks_keyfile_idle() {
+    local i
+    for (( i = 0; i < 120; i++ )); do
+        [[ "$(systemctl is-active mainstream-luks-keyfile.service 2>/dev/null)" == activating ]] || return 0
+        sleep 5
+    done
+    return 1
+}
+
+_inhibit_sleep() {  # $1 = why, the rest = the command: run held against shutdown and sleep
+    local -a inhibit=()
+    command -v systemd-inhibit >/dev/null 2>&1 \
+        && inhibit=(systemd-inhibit --what=shutdown:sleep --mode=block --who="Mainstream OS" --why="$1")
+    shift
+    "${inhibit[@]}" "$@"
+}
+
+# Held against shutdown and sleep, its output kept in a file until it ends: a Settings
+# window closed mid-build would otherwise cut the pipe and stop it halfway.
+_limine_mkinitcpio_held() {  # $1 = why: limine-mkinitcpio's output indented, its status returned
+    local log rc
+    log="$(mktemp)" || log=/dev/null
+    _inhibit_sleep "$1" limine-mkinitcpio </dev/null >"$log" 2>&1
+    rc=$?
+    [[ "$log" == /dev/null ]] || { sed 's/^/    /' "$log"; rm -f "$log"; }
+    return "$rc"
+}
+
+# ── A MacBook edition install's kernel ─────────────────────────────────────
+# Its linux-t2 comes from [arch-mact2], an unsigned repository whose failed sync stops
+# every update, while Mainstream's kernels now carry the same T2 drivers.
+T2M_STATE="${T2M_STATE:-/var/lib/mainstream/t2-kernel-move}"
+T2M_BOOT_ID="${T2M_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
+T2M_PACMAN_CONF="${T2M_PACMAN_CONF:-/etc/pacman.conf}"
+T2M_PACMAN_LOG="${T2M_PACMAN_LOG:-/var/log/pacman.log}"
+T2M_KRI="${T2M_KRI:-/usr/local/bin/mainstream-keyring-init}"
+T2M_LOG="${T2M_LOG:-/var/log/mainstream/mainstream-kernels.log}"
+T2M_LOCK="${T2M_LOCK:-/run/lock/mainstream-kernels.lock}"
+T2M_PROC="${T2M_PROC:-/proc}"
+T2M_EFI_RESIZE="${T2M_EFI_RESIZE:-/usr/local/bin/mainstream-efi-resize}"
+declare -A T2M=() T2F=()
+
+_t2m_log() {
+    [[ -L $T2M_LOG ]] && return 0
+    mkdir -p "${T2M_LOG%/*}" 2>/dev/null
+    printf '%s t2: %s\n' "$(date '+%F %T')" "$*" >>"$T2M_LOG" 2>/dev/null || true
+}
+
+_t2m_load() {
+    local line
+    T2M=()
+    [[ -f $T2M_STATE && ! -L $T2M_STATE ]] || return 0
+    while IFS= read -r line; do
+        [[ $line =~ ^([a-z_0-9]+)=([^[:space:]]*)$ ]] && T2M[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    done <"$T2M_STATE"
+}
+
+# Lives on @, so a rollback to a snapshot from before the move brings the move back too.
+_t2m_save() {  # key=value pairs; an empty value drops the key
+    local kv k tmp="$T2M_STATE.new"
+    for kv in "$@"; do
+        k=${kv%%=*}
+        if [[ -n ${kv#*=} ]]; then T2M[$k]=${kv#*=}; else unset "T2M[$k]"; fi
+    done
+    [[ ! -L $T2M_STATE && ! -L $tmp ]] && mkdir -p "${T2M_STATE%/*}" || return 1
+    for k in "${!T2M[@]}"; do printf '%s=%s\n' "$k" "${T2M[$k]}"; done | sort >"$tmp" \
+        && chmod 644 "$tmp" && mv -f "$tmp" "$T2M_STATE"
+}
+
+# Said once per boot. $2 $3: ok or warn and the line, or _t2m_say and its name.
+_t2m_once() {  # $1 = name, $2 $3 = what says the line, $4 = details under it
+    [[ ${T2M[said_$1]:-} == "$T2M_BOOT" ]] && return 0
+    "$2" "$3"
+    [[ -z ${4:-} ]] || sed 's/^/    /' <<<"$4"
+    _t2m_save "said_$1=$T2M_BOOT"
+}
+
+# The move's warnings and restart lines. $1 = t2, wl, nvidia, image or order, as _t2m_not_ready
+# names what stopped the move, or another line's name.
+_t2m_say() {
+    case $1 in
+        order) warn "$(t "Couldn't change the boot menu order, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        install) warn "$(t "Couldn't install the Mainstream kernel, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        t2) warn "$(t "The installed Mainstream kernel has no T2 drivers, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        image) warn "$(t "Couldn't build the boot image for the Mainstream kernel, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        nvidia) warn "$(t "Couldn't build the graphics driver for the Mainstream kernel, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        wl) warn "$(t "Couldn't build the Wi-Fi driver for the Mainstream kernel, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        setup) warn "$(t "Couldn't enable the keyboard and trackpad driver for the Mainstream kernel, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")" ;;
+        next) warn "$(t "Couldn't set your Mac to start the Mainstream kernel next time. If it starts linux-t2, pick the Mainstream kernel in the boot menu.")" ;;
+        wait) warn "$(t "Another package change is running, so the move to the Mainstream kernel waits for the next update.")" ;;
+        rebuilding) warn "$(t "Boot images are still being rebuilt, so switching to the Mainstream kernel will wait until the next update.")" ;;
+        restart) ok "$(t "Restart your Mac to switch to the Mainstream kernel.")" ;;
+        returned) warn "$(t "Your Mac went back to linux-t2 after the switch, so Mainstream won't switch it back on its own. To try again, pick the Mainstream kernel in Settings > Gaming > Kernel or in the boot menu.")" ;;
+    esac
+}
+
+_t2m_repo_on() { grep -qE '^[[:space:]]*\[arch-mact2\][[:space:]]*$' "$T2M_PACMAN_CONF" 2>/dev/null; }
+_t2m_repo_status() { "$T2M_KRI" --t2-repo-status 2>/dev/null; }
+_t2m_list() { tr '\n' ' ' | sed 's/ *$//; s/ \+/, /g'; }
+# shellcheck source=/dev/null
+_t2m_mk() { ( source "$_kr_helper" && "$@" ); }
+_t2m_mk_inhibited() {  # $1 = why; the rest is the helper's function and its arguments
+    command -v systemd-inhibit >/dev/null 2>&1 || { _t2m_mk "${@:2}"; return; }
+    _inhibit_sleep "$1" bash -c 'source "$1" && shift && "$@"' _ "$_kr_helper" "${@:2}"
+}
+_t2m_version() { [[ -n $1 ]] && pacman -Q -- "$1" 2>/dev/null | awk '{ print $2 }'; }
+
+# A kernel installed after a held Qt or --skip-system would be a partial upgrade, so the
+# update helper above this must have upgraded all it did not hold back on purpose.
+_t2m_upgraded() {
+    local pid="${T2M_PID:-$$}" stat close=') ' ppid n since start btime hz cmd ignore pending name held
+    local -a f argv=()
+    _t2m_why="no update started this run"
+    for (( n = 0; n < 64; n++ )); do
+        stat=$(cat "$T2M_PROC/$pid/stat" 2>/dev/null) || return 1
+        read -ra f <<<"${stat##*"$close"}"
+        ppid=${f[1]:-0}
+        [[ $ppid =~ ^[0-9]+$ ]] && (( ppid > 1 )) || return 1
+        pid=$ppid
+        argv=()
+        mapfile -d '' -t argv 2>/dev/null <"$T2M_PROC/$pid/cmdline"
+        [[ ${argv[0]:-} == *mainstream-update-helper || ${argv[1]:-} == *mainstream-update-helper ]] && break
+        argv=()
+    done
+    (( ${#argv[@]} )) || return 1
+    if [[ " ${argv[*]} " == *" --skip-system "* ]]; then
+        _t2m_why="this update skipped the system packages"
+        return 1
+    fi
+    stat=$(cat "$T2M_PROC/$pid/stat" 2>/dev/null) || return 1
+    read -ra f <<<"${stat##*"$close"}"
+    start=${f[19]:-}
+    btime=$(awk '$1 == "btime" { print $2 }' "$T2M_PROC/stat" 2>/dev/null)
+    hz=$(getconf CLK_TCK 2>/dev/null) || hz=100
+    [[ $start =~ ^[0-9]+$ && $btime =~ ^[0-9]+$ && $hz =~ ^[1-9][0-9]*$ ]] || return 1
+    # pacman.log's own format, so the times compare as text.
+    since=$(date -d "@$(( btime + start / hz ))" '+%Y-%m-%dT%H:%M:%S%z')
+    _t2m_why="this update ran no full system upgrade"
+    # Newest first: the last full upgrade, then the command that ran it.
+    cmd=$(tac "$T2M_PACMAN_LOG" 2>/dev/null | awk -v since="$since" '
+        substr($1, 2, 24) < since { exit }
+        !up && / \[PACMAN\] starting full system upgrade$/ { up = 1; next }
+        up && / \[PACMAN\] Running / { print; exit }
+        END { exit !up }') || return 1
+    # Left out on purpose: IgnorePkg, and the packages the helper held back by name.
+    ignore=$(grep -oE -- "--ignore(=| )[^ ']+" <<<"$cmd" | sed -E 's/^--ignore(=| )//' | tr ',' '\n')
+    pending=$(LC_ALL=C pacman -Qu 2>/dev/null | while read -r name _ _ _ held; do
+        [[ $held == "[ignored]" ]] || grep -qxF -- "$name" <<<"$ignore" || printf '%s\n' "$name"
+    done | _t2m_list)
+    if [[ -n $pending ]]; then
+        _t2m_why="this update's system upgrade did not go through ($pending)"
+        return 1
+    fi
+}
+
+# A pin in pacman.conf is the person's own choice for these packages.
+_t2m_pinned() {  # $1 = the Mainstream kernel the move goes to: prints a package a pin holds
+    local p pat g pins groups
+    pins=$(pacman-conf IgnorePkg 2>/dev/null)
+    groups=$(pacman-conf IgnoreGroup 2>/dev/null)
+    [[ -n $pins$groups ]] || return 0
+    for p in linux-t2 linux-t2-headers mainstream mainstream-headers t2fanrd apple-t2-audio-config ${1:+"$1" "$1-headers"}; do
+        while IFS= read -r pat; do
+            # shellcheck disable=SC2053
+            [[ -n $pat && $p == $pat ]] && { printf '%s' "$p"; return 0; }
+        done <<<"$pins"
+        [[ -n $groups ]] || continue
+        for g in $( { LC_ALL=C pacman -Qi -- "$p" 2>/dev/null || LC_ALL=C pacman -Si -- "$p" 2>/dev/null; } \
+                    | awk -F': *' '/^Groups/ { if ($2 != "None") print $2; exit }'); do
+            while IFS= read -r pat; do
+                # shellcheck disable=SC2053
+                [[ -n $pat && $g == $pat ]] && { printf '%s' "$p"; return 0; }
+            done <<<"$groups"
+        done
+    done
+}
+
+_t2m_dependents() { _t2m_mk t2_old_kernel_dependents; }
+
+_t2m_mact2_installed() { LC_ALL=C pacman -Sl arch-mact2 2>/dev/null | awk '$4 ~ /^\[installed/ { print $2 }'; }
+
+_t2m_other_kernels() {  # the other kernels from [arch-mact2], which keep it
+    local name
+    while IFS= read -r name; do
+        [[ -n $name && $name != linux-t2 ]] || continue
+        pacman -Qql -- "$name" 2>/dev/null | grep -qE '^/usr/lib/modules/[^/]+/vmlinuz$' && printf '%s\n' "$name"
+    done < <(_t2m_mact2_installed)
+    return 0
+}
+
+_t2m_kept_by() {  # $1 = the packages that need linux-t2, $2 = leftovers when linux-t2 itself is gone
+    if [[ ${2:-} == leftovers ]]; then
+        if _t2m_repo_on; then
+            _t2m_once needs warn "$(tf "Mainstream kept the remaining linux-t2 packages installed because %s still needs them, and left the [arch-mact2] repository enabled." "$1")"
+        else
+            _t2m_once needs warn "$(tf "Mainstream kept the remaining linux-t2 packages installed because %s still needs them." "$1")"
+        fi
+    elif _t2m_repo_on; then
+        _t2m_once needs warn "$(tf "Mainstream kept linux-t2 and the [arch-mact2] repository because %s still needs them." "$1")"
+    else
+        _t2m_once needs warn "$(tf "Mainstream kept linux-t2 installed because %s still needs it." "$1")"
+    fi
+}
+
+# t2_retire_old_kernel's output without its "needs: <package>" lines, and the packages they name.
+_t2m_retire_shown() { grep -v '^needs: ' <<<"$1" | sed '/^$/d; s/^/    /'; }
+_t2m_retire_needs() { sed -n 's/^needs: //p' <<<"$1" | _t2m_list; }
+
+_t2m_remove_repo() {
+    local before out rc left
+    before=$(_t2m_mact2_installed)
+    out=$("$T2M_KRI" --remove-t2-repo 2>&1)
+    rc=$?
+    # A symlinked pacman.conf, or one pacman would read differently without the block, stays
+    # that way until the person changes it.
+    if (( rc == 3 )); then
+        _t2m_once repo warn "$(t "Couldn't safely remove [arch-mact2] from pacman.conf, so Mainstream left it there. Remove its lines by hand to finish the move.")" "$out"
+        return 1
+    fi
+    if (( rc != 0 )) || _t2m_repo_on; then
+        [[ -z $out ]] || sed 's/^/    /' <<<"$out"
+        warn "$(t "Couldn't remove [arch-mact2] from pacman.conf. Mainstream will try again on the next update.")"
+        RC=1
+        return 1
+    fi
+    _t2m_save repo_removed=1
+    [[ -n $out ]] || return 0
+    ok "$(t "Removed the [arch-mact2] repository from pacman.conf. Packages from it stay installed.")"
+    sed 's/^/    /' <<<"$out"
+    left=$(comm -12 <(sort <<<"$before") <(pacman -Qqm 2>/dev/null | sort) | grep -vxE 'linux-t2(-headers|-docs)?' | _t2m_list)
+    [[ -z $left ]] || warn "$(tf "These packages came from [arch-mact2] and won't get updates anymore: %s" "$left")"
+    return 0
+}
+
+# Once the kernel moved: [arch-mact2] goes, unless another kernel or a package needs it,
+# or the person put it back. Returns 1 when its removal failed.
+_t2m_repo_step() {
+    local others deps
+    _t2m_repo_on || return 0
+    if [[ ${T2M[repo_removed]:-0} == 1 && "$(_t2m_repo_status)" == other ]]; then
+        _t2m_log "[arch-mact2] came back as the person wrote it, so it stays"
+        return 0
+    fi
+    others=$(_t2m_other_kernels | _t2m_list)
+    if [[ -n $others ]]; then
+        _t2m_once others warn "$(tf "Mainstream kept [arch-mact2] in pacman.conf because %s still updates from it." "$others")"
+        return 0
+    fi
+    deps=$(_t2m_dependents | _t2m_list)
+    if [[ -n $deps ]]; then
+        _t2m_kept_by "$deps"
+        return 0
+    fi
+    _t2m_remove_repo
+}
+
+# Leaves _BOOT_REBUILT alone: rebuilds an earlier step asked for still have to run.
+_t2m_rebuild() {  # 0 rebuilt, 1 an image failed to build, 2 not run, 3 not run while another rebuild runs
+    _luks_keyfile_idle || return 3
+    command -v limine-mkinitcpio >/dev/null 2>&1 || return 2
+    _limine_mkinitcpio_held "Rebuilding the boot images" || return 1
+}
+
+_t2m_config_sum() {
+    cat "${MKINITCPIO_CONF:-/etc/mkinitcpio.conf}" "${KERNEL_CMDLINE:-/etc/kernel/cmdline}" \
+        "${MODULES_LOAD_DIR:-/etc/modules-load.d}/mainstream-t2.conf" 2>/dev/null | sha256sum
+}
+
+_t2m_dkms_built() {  # $1 = kernel release: the DKMS modules installed for it
+    dkms status -k "$1" 2>/dev/null | awk -F': ' '$NF ~ /^installed/ { split($1, a, /[\/,]/); print a[1] }' | sort -u
+}
+
+# The DKMS drivers linux-t2 has, built for the new kernel as well. Returns 1 when the wl
+# Wi-Fi driver linux-t2 had is still missing; the others missing are in _t2m_missing.
+_t2m_dkms_parity() {  # $1 = linux-t2's release, $2 = the new kernel's
+    local had have
+    _t2m_needs_wl=0 _t2m_missing=""
+    command -v dkms >/dev/null 2>&1 && [[ -n $1 && -n $2 ]] || return 0
+    had=$(_t2m_dkms_built "$1")
+    [[ -n $had ]] || return 0
+    grep -qx broadcom-wl <<<"$had" && _t2m_needs_wl=1
+    have=$(_t2m_dkms_built "$2")
+    if [[ -n $(comm -23 <(printf '%s\n' "$had") <(printf '%s\n' "$have")) ]]; then
+        dkms autoinstall -k "$2" </dev/null >>"$T2M_LOG" 2>&1
+        have=$(_t2m_dkms_built "$2")
+    fi
+    _t2m_missing=$(comm -23 <(printf '%s\n' "$had") <(printf '%s\n' "$have") | _t2m_list)
+    [[ $_t2m_needs_wl == 1 && ", $_t2m_missing, " == *", broadcom-wl, "* ]] && return 1
+    return 0
+}
+
+_t2m_no_room() {  # $1 = what the Kernel page's helper said
+    local re='has ([0-9]+) MiB free and another kernel needs ([0-9]+) MiB'
+    if ! [[ $1 =~ $re ]]; then
+        warn "$(t "Couldn't check the free space on the EFI partition, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")"
+    elif [[ -x $T2M_EFI_RESIZE ]]; then
+        warn "$(tf "The EFI partition has %s MiB free and the Mainstream kernel needs %s MiB, so your Mac stays on linux-t2 for now. Free up space there or make it bigger in Settings > Storage, then update again." "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")"
+    else
+        warn "$(tf "The EFI partition has %s MiB free and the Mainstream kernel needs %s MiB, so your Mac stays on linux-t2 for now. Free up space there, then update again." "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")"
+    fi
+}
+
+_t2m_tokens() { (( T2M_T2 )) && mac_t2_cmdline_tokens; }
+
+# Nothing else loads the T2 keyboard's driver, and the Mac setup says nothing when it fails.
+_t2m_t2_setup_written() {
+    local conf="${MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
+    grep -qx t2bce_vhci "${MODULES_LOAD_DIR:-/etc/modules-load.d}/mainstream-t2.conf" 2>/dev/null && return 0
+    cat -- "$conf" "${conf%/*}"/mkinitcpio.conf.d/*.conf 2>/dev/null | grep -qE '^[[:space:]]*MODULES\+?=\([^)]*\bt2bce_vhci\b'
+}
+
+# The new kernel is installed beside linux-t2, set up for this Mac, checked, and only
+# then made the default, with linux-t2 first in the menu until that point.
+_t2m_phase_a() {  # $1 = old while linux-t2 runs, new when a Mainstream kernel already does; $2 = that kernel
+    local on=$1 target=$2 before rel installed=0 changed=0 out rc start=0 next=0 switch_boot
+    local -a tokens=()
+    # A run cut short after BOOT_ORDER named the new kernel: linux-t2 goes first again.
+    if [[ -n ${T2M[ordering]:-} ]]; then
+        if ! out=$(_t2m_mk migrate_boot_order "${T2M[ordering]}" linux-t2); then
+            _t2m_say order
+            RC=1
+            return 0
+        fi
+        [[ -z $out ]] || { _t2m_log "$out"; changed=1; }
+        _t2m_save ordering=
+    fi
+    # The older NVIDIA driver this update installs further down builds for the kernels there
+    # are then, so the move waits for it and checks the new kernel has it an update later.
+    if [[ -e ${GPU_NVIDIA_PENDING:-/var/lib/mainstream/nvidia-driver-pending} ]]; then
+        _t2m_log "the NVIDIA driver is still to be installed, so the move waits for it"
+        return 0
+    fi
+    say "$(t "Moving your Mac from linux-t2 to the Mainstream kernel...")"
+    before=$(_t2m_config_sum)
+    # A Mainstream kernel that already runs was the person's pick, so linux-t2 never goes first.
+    if [[ $on == old ]]; then
+        if ! out=$(_t2m_mk t2_pin_old_kernel); then
+            _t2m_say order
+            RC=1
+            return 0
+        fi
+        [[ -z $out ]] || sed 's/^/    /' <<<"$out"
+    fi
+    # A hand-added apple-bce in the module list would fail the new kernel's first build.
+    mac_soften_old_t2_modules
+    if [[ -z $target ]]; then
+        out=$(_t2m_mk_inhibited "Installing the Mainstream kernel" cmd_install mainstream 2>&1)
+        rc=$?
+        [[ -z $out ]] || _t2m_log "install: $out"
+        case $rc in
+            0) ;;
+            6) _t2m_no_room "$out"; return 0 ;;
+            11) warn "$(t "The Mainstream kernel isn't available from [mainstream] right now, so your Mac stays on linux-t2 for now. Mainstream will try again on the next update.")"; return 0 ;;
+            3) return 0 ;;
+            7|15) _t2m_say nvidia; RC=1; return 0 ;;
+            *) _t2m_say install; RC=1; return 0 ;;
+        esac
+        target=$(_t2m_mk t2_target_kernel) || target=""
+        if [[ -z $target ]]; then
+            _t2m_say install
+            RC=1
+            return 0
+        fi
+        installed=1
+        ok "$(t "Installed the Mainstream kernel alongside linux-t2.")"
+    fi
+    rel=$(_t2m_mk t2_release_of "$target")
+    if (( T2M_T2 )) && ! MAC_KERNEL_RELEASE=$rel mac_has_t2_support; then
+        _t2m_log "$target ($rel) has no t2bce_core"
+        _t2m_say t2
+        RC=1
+        return 0
+    fi
+    ( MAC_KERNEL_RELEASE=$rel mac_apply_autoconfig ) >/dev/null 2>&1
+    [[ $(_t2m_config_sum) == "$before" ]] || changed=1
+    # Kept until the switch: a later run with nothing new to set up still rebuilds, and its boot proves nothing.
+    (( changed )) && [[ ${T2M[rebuild]:-} != 1 ]] && _t2m_save rebuild=1
+    [[ ${T2M[rebuild]:-} == 1 ]] && changed=1
+    if (( T2M_T2 )) && ! _t2m_t2_setup_written; then
+        _t2m_log "nothing loads t2bce_vhci after the Mac setup for $target ($rel)"
+        _t2m_say setup
+        RC=1
+        return 0
+    fi
+    if ! _t2m_dkms_parity "${T2F[old_release]:-}" "$rel"; then
+        # Past the run that installed the kernel, a build that keeps failing is a hold.
+        if (( installed )); then
+            _t2m_say wl
+            RC=1
+        else
+            _t2m_once wl _t2m_say wl
+        fi
+        return 0
+    fi
+    [[ -z $_t2m_missing ]] || warn "$(tf "Couldn't build these drivers for the Mainstream kernel, so they won't work on it yet: %s" "$_t2m_missing")"
+    if ! _t2m_mk kernel_nvidia_ready "$target"; then
+        _t2m_say nvidia
+        return 0
+    fi
+    if [[ $on == old ]] || (( installed || changed )) || [[ -n ${_T2_CMDLINE_PENDING-} ]]; then
+        [[ ${T2M[rebuild]:-} == 1 ]] || _t2m_save rebuild=1
+        start=$(date +%s)
+        _t2m_rebuild
+        rc=$?
+        case $rc in
+            2) _t2m_say image; RC=1; return 0 ;;
+            3) _t2m_say rebuilding; return 0 ;;
+        esac
+        if (( rc == 0 )) && [[ -n ${_T2_CMDLINE_PENDING-} ]]; then
+            mkdir -p "${T2_STAMP%/*}" && _t2_cmdline_sum >"$T2_STAMP"
+            unset _T2_CMDLINE_PENDING
+        fi
+        changed=1
+    fi
+    read -ra tokens <<<"$(_t2m_tokens)"
+    out=$(_t2m_mk t2_target_ready "$target" "$start" "$T2M_T2" "${tokens[@]}")
+    case $? in
+        0) ;;
+        2)
+            _t2m_say nvidia
+            return 0 ;;
+        *)
+            _t2m_log "$target is not ready: $out"
+            _t2m_say image
+            RC=1
+            return 0 ;;
+    esac
+    if ! _luks_keyfile_idle; then
+        _t2m_say rebuilding
+        return 0
+    fi
+    # Kept until the switch is recorded, so a run cut short puts linux-t2 first again.
+    if _t2m_mk t2_boot_order_names linux-t2 && ! _t2m_mk t2_boot_order_names "$target"; then
+        _t2m_save "ordering=$target"
+    fi
+    out=$(_t2m_mk_inhibited "Making the Mainstream kernel the default" t2_make_default "$target" "$T2M_T2" "${tokens[@]}" 2>/dev/null)
+    rc=$?
+    [[ -z $out ]] || { sed 's/^/    /' <<<"$out"; changed=1; }
+    case $rc in
+        0) next=1 ;;
+        3) next=0 ;;
+        4)
+            _t2m_say order
+            RC=1
+            return 0 ;;
+        12)
+            _t2m_say nvidia
+            return 0 ;;
+        *)
+            _t2m_say image
+            RC=1
+            return 0 ;;
+    esac
+    # A boot whose image this run rebuilt proves nothing about it.
+    switch_boot=$T2M_BOOT
+    [[ $on == new ]] && (( ! changed )) && switch_boot=none
+    _t2m_save phase=switched "target=$target" "switch_boot=$switch_boot" "next_set=$next" next_retry= proven_boot= \
+        "needs_wl=$_t2m_needs_wl" "started=$(date +%F)" returned_ver= ordering= rebuild=
+    _t2m_repo_step
+    if [[ $on == old ]]; then
+        (( next )) && _reboot_request "$target"
+        # A package that needs linux-t2 keeps it past those two starts.
+        if (( next )) && [[ -n $(_t2m_dependents) ]]; then
+            ok "$(t "Your Mac will start the Mainstream kernel after a restart. linux-t2 stays in the boot menu as a backup.")"
+        elif (( next )); then
+            ok "$(t "Your Mac will start the Mainstream kernel after a restart. linux-t2 stays in the boot menu as a backup until the Mainstream kernel has started twice.")"
+        else
+            _t2m_say next
+        fi
+    elif [[ $switch_boot == none ]]; then
+        _t2m_prove "$target"
+    elif [[ -n $(_t2m_dependents) ]]; then
+        ok "$(t "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup.")"
+    else
+        ok "$(t "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup until the Mainstream kernel has started twice.")"
+    fi
+}
+
+# The switch's checks again first: a newer build, or another Mainstream kernel, never had them.
+# Returns 0 when set, 1 when the next start could not be set, 2 when not ready (_t2m_not_ready),
+# 3 when a boot image rebuild still runs, so it only has to wait.
+_t2m_point() {  # $1 = kernel: makes it the next start again
+    local rel why rc
+    local -a tokens=()
+    _t2m_not_ready=""
+    [[ -n $1 ]] || return 1
+    rel=$(_t2m_mk t2_release_of "$1")
+    read -ra tokens <<<"$(_t2m_tokens)"
+    if (( T2M_T2 )) && ! MAC_KERNEL_RELEASE=$rel mac_has_t2_support; then
+        _t2m_not_ready=t2
+    elif ! _t2m_dkms_parity "${T2F[old_release]:-}" "$rel"; then
+        _t2m_not_ready=wl
+    else
+        why=$(_t2m_mk t2_target_ready "$1" 0 "$T2M_T2" "${tokens[@]}")
+        case $? in
+            0) ;;
+            2) _t2m_not_ready=nvidia ;;
+            *) _t2m_not_ready=image ;;
+        esac
+    fi
+    if [[ -z $_t2m_not_ready ]]; then
+        _luks_keyfile_idle || return 3
+        _t2m_mk_inhibited "Making the Mainstream kernel the default" t2_make_default "$1" "$T2M_T2" "${tokens[@]}" >/dev/null 2>&1
+        rc=$?
+        case $rc in
+            0) return 0 ;;
+            3) return 1 ;;
+            4) _t2m_not_ready=order ;;
+            12) _t2m_not_ready=nvidia ;;
+            *) _t2m_not_ready=image ;;
+        esac
+    fi
+    _t2m_log "$1 ($rel) is not ready to start next: ${why:-$_t2m_not_ready}"
+    return 2
+}
+
+# linux-t2 goes once the Mainstream kernel has started well on two boots, neither of
+# them the one whose image the move rebuilt.
+_t2m_prove() {  # $1 = the Mainstream kernel that runs
+    local state wl=--no-wl
+    state=$(systemctl is-system-running 2>/dev/null)
+    case $state in
+        running|degraded) ;;
+        *) _t2m_log "the system is still ${state:-starting}, so the proof waits for the next update"; return 0 ;;
+    esac
+    [[ ${T2M[needs_wl]:-0} == 1 ]] && wl=""
+    if ! mac_running_kernel_proven ${wl:+"$wl"}; then
+        _t2m_once proof warn "$(t "A driver your Mac needs didn't load on the Mainstream kernel, so linux-t2 stays in the boot menu as a backup. Restart your Mac, then update again.")"
+        return 0
+    fi
+    if [[ -z ${T2M[proven_boot]:-} ]]; then
+        _t2m_save phase=switched "proven_boot=$T2M_BOOT"
+        ok "$(t "Your Mac started fine on the Mainstream kernel. linux-t2 stays in the boot menu as a backup until the Mainstream kernel starts one more time.")"
+        return 0
+    fi
+    [[ ${T2M[proven_boot]} == "$T2M_BOOT" ]] && return 0
+    _t2m_phase_b "$1"
+}
+
+_t2m_phase_b() {  # $1 = the Mainstream kernel in linux-t2's place
+    local out rc deps rel
+    local -a tokens=()
+    # An update since this start installed a build that has yet to start, so the backup stays.
+    rel=$(_t2m_mk t2_release_of "$1")
+    if [[ -z $rel || $rel != "${T2F[running_release]:-}" ]]; then
+        _t2m_log "the running ${T2F[running_release]:-kernel} is not $1's installed build${rel:+ $rel}, so linux-t2 stays until that build has started"
+        return 0
+    fi
+    deps=$(_t2m_dependents | _t2m_list)
+    if [[ -n $deps ]]; then
+        _t2m_kept_by "$deps"
+        return 0
+    fi
+    say "$(t "Removing linux-t2 now that your Mac is running the Mainstream kernel...")"
+    read -ra tokens <<<"$(_t2m_tokens)"
+    out=$(_t2m_mk t2_retire_old_kernel "$1" "$T2M_T2" "${tokens[@]}")
+    rc=$?
+    _t2m_retire_shown "$out"
+    case $rc in
+        0) ;;
+        2) _t2m_kept_by "$(_t2m_retire_needs "$out")"; return 0 ;;
+        *)
+            warn "$(t "Couldn't remove linux-t2. Mainstream will try again on the next update.")"
+            (( rc == 3 )) || RC=1
+            return 0 ;;
+    esac
+    ok "$(t "Removed linux-t2 and its boot menu entry.")"
+    _t2m_repo_step || return 0
+    _t2m_save phase=done "finished=$(date +%F)"
+}
+
+# Whether a snapshot was started from the boot menu since the switch, with no Mainstream
+# kernel after it: starting one makes linux-t2 the remembered entry, which nobody chose.
+_t2m_snapshot_since() {  # $1 = the switch's boot ID
+    local id seen=0 snap=0
+    while IFS= read -r id; do
+        if (( ! seen )); then
+            [[ $id == "$1" ]] && seen=1
+            continue
+        fi
+        [[ $id == "$T2M_BOOT" ]] && break
+        case $(_t2m_boot_kind "$id") in
+            snapshot) snap=1 ;;
+            mainstream) snap=0 ;;
+        esac
+    done < <(journalctl --list-boots --no-pager 2>/dev/null \
+             | awk '{ for (i = 1; i <= NF; i++) if (length($i) == 32 && $i ~ /^[0-9a-f]+$/) { print $i; break } }')
+    (( snap ))
+}
+
+_t2m_boot_kind() {  # $1 = boot ID: snapshot, mainstream, t2 or other, by its kernel's first lines
+    journalctl -b "$1" -k -o cat --no-pager 2>/dev/null | awk '
+        /^Linux version / && v == "" { v = $3 }
+        /^Command line:/ && c == "" { c = $0 }
+        v != "" && c != "" { exit }
+        END {
+            if (c ~ /snapshots\/[0-9]+\/snapshot/) print "snapshot"
+            else if (v ~ /-mainstream/) print "mainstream"
+            else if (v ~ /-t2$/) print "t2"
+            else print "other"
+        }'
+}
+
+_t2m_on_old() {  # linux-t2 runs
+    local target=${T2F[target]:-}
+    if [[ -z ${T2M[phase]:-} ]]; then
+        _t2m_phase_a old "$target"
+        return 0
+    fi
+    if [[ ${T2M[switch_boot]:-} == "$T2M_BOOT" ]]; then
+        if [[ ${T2M[next_set]:-0} == 1 ]]; then
+            _reboot_request "${target:-mainstream}"
+            _t2m_say restart
+        fi
+        return 0
+    fi
+    if [[ ${T2M[phase]} == returned ]]; then
+        local ver
+        ver=$(_t2m_version "$target")
+        # A newer Mainstream kernel gets one more try, once it is ready.
+        if [[ -n $ver && $ver != "${T2M[returned_ver]:-}" ]]; then
+            _t2m_point "$target"
+            case $? in
+                0)
+                    _t2m_save "returned_ver=$ver" phase=switched "switch_boot=$T2M_BOOT" next_set=1 next_retry= proven_boot=
+                    _reboot_request "$target"
+                    ok "$(t "A newer Mainstream kernel is installed, so your Mac will try it after a restart. linux-t2 stays in the boot menu.")"
+                    return 0 ;;
+                1) _t2m_save "returned_ver=$ver" ;;
+                3) _t2m_once rebuilding _t2m_say rebuilding; return 0 ;;
+            esac
+        fi
+        _t2m_once returned _t2m_say returned
+        return 0
+    fi
+    if [[ ${T2M[next_set]:-0} != 1 ]]; then
+        if [[ ${T2M[next_retry]:-0} != 1 ]]; then
+            _t2m_point "$target"
+            case $? in
+                0)
+                    _t2m_save next_set=1 next_retry=1 "switch_boot=$T2M_BOOT"
+                    _reboot_request "$target"
+                    _t2m_say restart
+                    return 0 ;;
+                2) _t2m_once ready _t2m_say "$_t2m_not_ready"; return 0 ;;
+                3) _t2m_once rebuilding _t2m_say rebuilding; return 0 ;;
+            esac
+        fi
+        _t2m_save next_retry=1
+        _t2m_once next _t2m_say next
+        return 0
+    fi
+    if [[ -n $target ]] && _t2m_snapshot_since "${T2M[switch_boot]:-}"; then
+        _t2m_point "$target"
+        case $? in
+            0)
+                _t2m_save "switch_boot=$T2M_BOOT" proven_boot=
+                _reboot_request "$target"
+                _t2m_say restart ;;
+            2) _t2m_once ready _t2m_say "$_t2m_not_ready" ;;
+            3) _t2m_once rebuilding _t2m_say rebuilding ;;
+            *)
+                _t2m_save next_set=0 next_retry=1
+                _t2m_once next _t2m_say next ;;
+        esac
+        return 0
+    fi
+    _t2m_save phase=returned "returned_boot=$T2M_BOOT" "returned_ver=$(_t2m_version "$target")" proven_boot=
+    _t2m_once returned _t2m_say returned
+}
+
+_t2m_on_new() {  # a Mainstream kernel runs
+    local kernel=${T2F[running]:-}
+    if [[ ${T2F[running_kind]:-} == eac ]]; then
+        _t2m_log "the anti-cheat kernel runs, which proves nothing about the T2 drivers"
+        return 0
+    fi
+    case ${T2M[phase]:-} in
+        "") _t2m_phase_a new "$kernel" ;;
+        returned)
+            _t2m_save phase=switched switch_boot=none proven_boot=
+            _t2m_prove "$kernel" ;;
+        *) [[ ${T2M[switch_boot]:-} == "$T2M_BOOT" ]] || _t2m_prove "$kernel" ;;
+    esac
+}
+
+_t2m_with_old() {
+    if [[ -n ${T2M[phase]:-} && ${T2F[mainstream]:-0} != 1 ]]; then
+        _t2m_save phase=declined
+        _t2m_log "every Mainstream kernel was removed after the switch, so linux-t2 stays for good"
+        return 0
+    fi
+    case ${T2F[running_kind]:-} in
+        old) _t2m_on_old ;;
+        mainstream|eac) _t2m_on_new ;;
+        *) _t2m_log "${T2F[running]:-an unknown kernel} runs, which the person chose, so nothing changes" ;;
+    esac
+}
+
+# linux-t2 went outside this step: by hand, or in a run cut short.
+_t2m_without_old() {
+    local phase=${T2M[phase]:-} out rc shown
+    local -a tokens=()
+    [[ ${T2F[running_kind]:-} == mainstream ]] || return 0
+    if [[ $phase != switched && $phase != returned ]]; then
+        _t2m_repo_on || return 0
+        [[ -z $(_t2m_other_kernels) ]] || return 0
+    fi
+    read -ra tokens <<<"$(_t2m_tokens)"
+    out=$(_t2m_mk t2_retire_old_kernel "${T2F[running]}" "$T2M_T2" "${tokens[@]}")
+    rc=$?
+    shown=$(_t2m_retire_shown "$out")
+    if [[ -n $shown ]]; then
+        say "$(t "Removing leftover linux-t2 entries from the boot menu...")"
+        printf '%s\n' "$shown"
+    fi
+    case $rc in
+        0) ;;
+        1)
+            warn "$(t "Couldn't remove leftover linux-t2 entries from the boot menu. Mainstream will try again on the next update.")"
+            RC=1
+            return 0 ;;
+        2) _t2m_kept_by "$(_t2m_retire_needs "$out")" leftovers; return 0 ;;
+        *) return 0 ;;
+    esac
+    _t2m_repo_step || return 0
+    _t2m_save phase=done "finished=$(date +%F)"
+}
+
+# Only a MacBook edition image installs linux-t2 before any other kernel and puts no Mainstream
+# kernel in BOOT_ORDER; with an [arch-mact2] block the person wrote, linux-t2 is theirs.
+_t2m_edition() {
+    local first
+    [[ ${T2F[order_mainstream]:-0} == 1 ]] && return 1
+    first=$(grep -m1 -oE '\] (installed|reinstalled|upgraded|downgraded|removed) (linux(-t2|-lts|-zen|-hardened)?|(linux-)?mainstream(-performance(-eac)?)?) \(' \
+        "$T2M_PACMAN_LOG" 2>/dev/null)
+    [[ $first == *" linux-t2 ("* ]] || return 1
+    case $(_t2m_repo_status) in
+        ours|absent) return 0 ;;
+    esac
+    return 1
+}
+
+_t2m_step() {
+    local old=0 facts key value fd="" pin="" busy=""
+    _gpu_pkg_installed linux-t2 && old=1
+    _t2m_load
+    # A move that finished or was declined stays that way. Past the switch, what linux-t2 left
+    # still goes once it and [arch-mact2] are gone.
+    case ${T2M[phase]:-} in
+        done|declined) return 0 ;;
+        switched|returned) ;;
+        *) (( old )) || _t2m_repo_on || return 0 ;;
+    esac
+    # The newest function the move needs: a helper that has it has the rest.
+    if [[ ! -r $_kr_helper ]] || ! grep -qF 't2_old_kernel_dependents()' "$_kr_helper"; then
+        _t2m_log "this copy of the Kernel page's helper can't move a Mac off linux-t2, so nothing changes"
+        return 0
+    fi
+    facts=$(_t2m_mk t2_facts) || return 0
+    T2F=()
+    while IFS='=' read -r key value; do
+        [[ -n $key ]] && T2F[$key]=$value
+    done <<<"$facts"
+    if [[ ${T2F[layout]:-0} != 1 ]]; then
+        _t2m_log "not an installer-made Limine setup, left alone"
+        return 0
+    fi
+    # A snapshot's packages are not the installed system's.
+    [[ ${T2F[snapshot]:-0} == 1 ]] && return 0
+    if ! _t2m_upgraded; then
+        _t2m_log "nothing changes, since $_t2m_why"
+        return 0
+    fi
+    # Kept once found, since the move itself changes BOOT_ORDER. Not finding it is asked again:
+    # an edition install's log names linux-t2 only once something reinstalled or upgraded it.
+    if [[ -z ${T2M[phase]:-} && ${T2M[edition]:-} != 1 ]]; then
+        if ! _t2m_edition; then
+            _t2m_log "not a MacBook edition install, so linux-t2 and [arch-mact2] are the person's and stay"
+            return 0
+        fi
+        _t2m_save edition=1
+    fi
+    T2M_BOOT=$(tr -d '\n-' <"$T2M_BOOT_ID" 2>/dev/null)
+    [[ -n $T2M_BOOT ]] || return 0
+    # A pin keeps linux-t2; once it is gone, what it left behind still goes.
+    (( old )) && pin=$(_t2m_pinned "${T2F[target]:-}")
+    if [[ -n $pin ]]; then
+        _t2m_once pin warn "$(tf "IgnorePkg or IgnoreGroup in pacman.conf holds %s, so Mainstream left linux-t2 and [arch-mact2] alone." "$pin")"
+        return 0
+    fi
+    if [[ -e ${PACMAN_DB_LOCK:-/var/lib/pacman/db.lck} ]]; then
+        busy=wait
+    elif ! _luks_keyfile_idle; then
+        busy=rebuilding
+    elif ! { exec {fd}>>"$T2M_LOCK"; } 2>/dev/null || ! flock -n "$fd"; then
+        busy=wait
+    fi
+    if [[ -n $busy ]]; then
+        [[ -z $fd ]] || exec {fd}>&-
+        _t2m_say "$busy"
+        return 0
+    fi
+    { enable -f /usr/lib/bash/fdflags fdflags && fdflags -s +cloexec "$fd"; } 2>/dev/null || true
+    T2M_T2=0
+    mac_has_t2 && T2M_T2=1
+    if (( old )); then
+        _t2m_with_old
+    else
+        _t2m_without_old
+    fi
+    exec {fd}>&-
+}
+if [[ -n "${_apple_libs-}" ]]; then
+    _t2m_step
 fi
 
 # NVML bindings for GPU monitors such as TRCC, on NVIDIA machines. Seeded once per
@@ -928,16 +1773,7 @@ fi
 # Mainstream's kernels lost their linux- prefix (linux-mainstream is mainstream). The
 # package update swaps them like a kernel update, and the settings and other boot
 # loaders that name the old packages stay behind; the Kernel page's helper moves those.
-# An explicit MAINSTREAM_KERNELS_HELPER wins; otherwise the clone's copy, which is this
-# release's and which the installed package may not carry yet.
 # The boot images are rebuilt once further down, so the menu follows BOOT_ORDER.
-# It sources the shared code beside it, which has to pass the same check.
-_kr_helper="${MAINSTREAM_KERNELS_HELPER:-}"
-if [[ -z "$_kr_helper" ]]; then
-    _kr_helper="$REPO_DIR/sdata/dist-arch/mainstream-system/mainstream-kernels"
-    _src_ok "$_kr_helper" && _src_ok "${_kr_helper%/*}/helper-common.sh" \
-        || _kr_helper=/usr/lib/mainstream/mainstream-kernels
-fi
 if [[ -r "$_kr_helper" ]] && grep -qF 'migrate_renamed_kernels()' "$_kr_helper"; then
     # shellcheck source=/dev/null
     _kr_out="$( ( source "$_kr_helper" && migrate_renamed_kernels ) )"
@@ -1028,10 +1864,8 @@ _stock_drop_headers
 GPU_INSTALL_LIB_SRC="$REPO_DIR/sdata/lib/gpu-driver-install.sh"
 NV_PENDING="${GPU_NVIDIA_PENDING:-/var/lib/mainstream/nvidia-driver-pending}"
 NV_OFFERED="${GPU_NVIDIA_OFFERED:-/var/lib/mainstream/nvidia-580xx-offered}"
-# Every kernel that lacks the module is noted already; the one the computer starts
-# must have it. The Kernel page's helper, chosen in the rename step above, is sourced
-# in a subshell for the kernel the boot menu starts and for pointing it elsewhere,
-# since its own command would wait on the lock this update holds.
+# Every kernel that lacks the module is noted already; the one the computer starts must have
+# it. The Kernel page's helper is sourced, as its own command would wait on this update's lock.
 _nv_start_kernel_ready() {
     local missing next target
     missing="$(gpu_kernels_missing_nvidia)"
@@ -1136,16 +1970,11 @@ if [[ -x /usr/local/bin/mainstream-limine-windows ]]; then
     /usr/local/bin/mainstream-limine-windows || true
 fi
 
-# Held against shutdown and sleep, its output kept in a file until it ends: a Settings
-# window closed mid-build would otherwise cut the pipe and stop it halfway.
+# The rebuild the steps below check for.
 _rebuild_boot_images() {
-    local inhibit=() log rc
-    command -v systemd-inhibit >/dev/null 2>&1 \
-        && inhibit=(systemd-inhibit --what=shutdown:sleep --mode=block --who="Mainstream OS" --why="Rebuilding the boot image")
-    log="$(mktemp)" || log=/dev/null
-    "${inhibit[@]}" limine-mkinitcpio </dev/null >"$log" 2>&1
+    local rc
+    _limine_mkinitcpio_held "Rebuilding the boot image"
     rc=$?
-    [[ "$log" == /dev/null ]] || { sed 's/^/    /' "$log"; rm -f "$log"; }
     if (( rc == 0 )); then
         _BOOT_REBUILT=1
     else
@@ -1269,16 +2098,6 @@ _tpm_stale_image() {  # 0 when an image limine-mkinitcpio builds runs the unit w
                                -e "./usr/lib/systemd/system/$TPM_UNIT.d/$TPM_DROPIN" <<<"$list" \
                 && return 0
         done
-    done
-    return 1
-}
-# mainstream-luks-keyfile.service can still be rebuilding after the package update, and
-# limine-mkinitcpio's lock gives up after 10 s, so two builds would write the same images.
-_luks_keyfile_idle() {
-    local i
-    for (( i = 0; i < 120; i++ )); do
-        [[ "$(systemctl is-active mainstream-luks-keyfile.service 2>/dev/null)" == activating ]] || return 0
-        sleep 5
     done
     return 1
 }

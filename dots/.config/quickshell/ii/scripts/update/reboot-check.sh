@@ -5,7 +5,8 @@
 #                                    is installed, else the last sync
 #   reboot-check.sh plan < names     package names on stdin, one per line
 #   reboot-check.sh verdict SINCE    what pacman.log says was installed since
-#                                    SINCE (its own timestamp format)
+#                                    SINCE (its own timestamp format), and the
+#                                    restarts update steps asked for
 #
 # Prints 0 or 1 on the first line, then the packages that decided it.
 #
@@ -17,6 +18,10 @@ set -u
 
 mode="${1:-}"; shift || true
 me="$(id -un)"
+pacman_log="${MAINSTREAM_PACMAN_LOG:-/var/log/pacman.log}"
+# A root step that changes what starts next without installing anything writes a reason
+# here; tmpfs, so the restart clears it.
+reboot_request="${MAINSTREAM_REBOOT_REQUEST:-/run/mainstream/reboot-requested}"
 
 # Removing a running kernel's modules or changing a driver's userspace API leaves
 # the machine half working until it restarts. Mainstream's kernels are listed by
@@ -95,8 +100,9 @@ case "$mode" in
                     /\[ALPM\] (upgraded|installed|reinstalled) / {
                         ts = substr($1, 2, length($1) - 2)
                         if (ts >= since) print $4
-                    }' /var/log/pacman.log 2>/dev/null | judge
+                    }' "$pacman_log" 2>/dev/null | judge
             fi
+            [[ -f "$reboot_request" ]] && grep -v '^[[:space:]]*$' "$reboot_request" 2>/dev/null
         } | emit
         if session_has_replaced; then
             mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/mainstream" 2>/dev/null || true
