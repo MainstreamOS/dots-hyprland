@@ -91,6 +91,8 @@ STANDARD_KERNEL=linux
 MAINSTREAM_KERNEL=mainstream
 PERFORMANCE_KERNEL=mainstream-performance
 EAC_KERNEL=mainstream-performance-eac
+# The MacBook edition's kernel, from the [arch-mact2] repository.
+T2_OLD_KERNEL=linux-t2
 # The kernels Settings offers.
 MAINSTREAM_KERNELS=("$MAINSTREAM_KERNEL" "$PERFORMANCE_KERNEL" "$EAC_KERNEL")
 # The anti-cheat kernel's NVIDIA modules, built and signed with it, by the driver
@@ -193,6 +195,9 @@ running_kernel() {
             *-"$EAC_KERNEL") base=$EAC_KERNEL ;;
             *-"$PERFORMANCE_KERNEL") base=$PERFORMANCE_KERNEL ;;
             *-"$MAINSTREAM_KERNEL") base=$MAINSTREAM_KERNEL ;;
+            # [arch-mact2]'s kernels also carry -arch1 in their releases.
+            *-lts-t2) base=linux-lts-t2 ;;
+            *-t2) base=$T2_OLD_KERNEL ;;
             *-arch[0-9]*) base=$STANDARD_KERNEL ;;
         esac
     fi
@@ -223,6 +228,17 @@ kernel_has_nvidia_module() {  # $1 = kernel package
         done
     done < <(kernel_trees)
     return 1
+}
+
+# Whether kernel $1 has the NVIDIA module wherever another installed kernel has one: one
+# without it would start without graphics.
+kernel_nvidia_ready() {  # $1 = kernel package
+    local k
+    kernel_has_nvidia_module "$1" && return 0
+    while IFS= read -r k; do
+        [[ -n $k && $k != "$1" ]] && kernel_has_nvidia_module "$k" && return 1
+    done < <(installed_kernels)
+    return 0
 }
 
 # The NVIDIA driver family in use, by its kernel driver package: nvidia-open,
@@ -383,6 +399,14 @@ machine_id() {
     id=$(cat -- "$ROOT/etc/machine-id" 2>/dev/null) || return 0
     [[ $id =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$id"
     return 0
+}
+
+# What limine-mkinitcpio starts the boot images' names with (uki_file_name).
+uki_prefix() {
+    local prefix
+    prefix=$(limine_setting CUSTOM_UKI_NAME)
+    [[ $prefix =~ ^[a-z0-9]+$ ]] || prefix=$(machine_id)
+    printf '%s' "$prefix"
 }
 
 # The titles of this system's top-level entries, by menu_has_entry's rule, except that
@@ -574,22 +598,30 @@ migrate_renamed_kernels() {
             log "migrate: $new has no boot menu entry yet, so nothing moves from $old"
             continue
         fi
-        # The settings that pick an entry move first, so none of them names an entry
-        # that is about to go.
-        migrate_boot_order "$old" "$new" || rc=1
-        DEFAULT_ENTRY_MOVED=0
-        if repoint_default_entry "$old" "$new"; then
-            (( DEFAULT_ENTRY_MOVED )) && printf "The boot menu's default entry names %s instead of %s\n" "$new" "$old"
-        else
-            rc=1
-        fi
-        migrate_last_entry "$old" "$new" || rc=1
-        migrate_preset "$old" "$new" || rc=1
-        remove_old_entries "$old" || rc=1
-        remove_old_boot_files "$old" || rc=1
-        forget_old_signed_files "$old" || rc=1
-        migrate_other_loaders "$old" "$new" || rc=1
+        move_kernel_settings "$old" "$new" || rc=1
     done
+    return "$rc"
+}
+
+# What names kernel $1 moves to kernel $2, and what is left of $1 goes. Returns 1 when a
+# step failed.
+move_kernel_settings() {  # $1 = old name, $2 = new name
+    local rc=0
+    # The settings that pick an entry move first, so none of them names an entry
+    # that is about to go.
+    migrate_boot_order "$1" "$2" || rc=1
+    DEFAULT_ENTRY_MOVED=0
+    if repoint_default_entry "$1" "$2"; then
+        (( DEFAULT_ENTRY_MOVED )) && printf "The boot menu's default entry names %s instead of %s\n" "$2" "$1"
+    else
+        rc=1
+    fi
+    migrate_last_entry "$1" "$2" || rc=1
+    migrate_preset "$1" "$2" || rc=1
+    remove_old_entries "$1" || rc=1
+    remove_old_boot_files "$1" || rc=1
+    forget_old_signed_files "$1" || rc=1
+    migrate_other_loaders "$1" "$2" || rc=1
     return "$rc"
 }
 
@@ -599,9 +631,24 @@ names_kernel() {  # $1 = kernel, $2 = word
     [[ $2 == "$1" || $2 == "$1-fallback" ]]
 }
 
+# Whether an item of a BOOT_ORDER list, with the spaces around it, names kernel $1.
+boot_order_item_names() {  # $1 = kernel, $2 = item
+    local word=${2#"${2%%[![:space:]]*}"}
+    names_kernel "$1" "${word%"${word##*[![:space:]]}"}"
+}
+
+# /etc/default/limine replaced whole by what the command $1... prints.
+write_limine_default() {
+    local tmp="$LIMINE_DEFAULT.mainstream-kernels"
+    refuse_symlinks "$tmp"
+    "$@" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$LIMINE_DEFAULT" && return 0
+    rm -f "$tmp" 2>/dev/null
+    return 1
+}
+
 # BOOT_ORDER in /etc/default/limine names the entries the menu lists first.
 migrate_boot_order() {  # $1 = old name, $2 = new name
-    local line out="" changed=0 item word joined tmp
+    local line out="" changed=0 item joined
     local -a items
     [[ -f $LIMINE_DEFAULT && ! -L $LIMINE_DEFAULT ]] || return 0
     while IFS= read -r line || [[ -n $line ]]; do
@@ -610,9 +657,7 @@ migrate_boot_order() {  # $1 = old name, $2 = new name
             IFS=, read -ra items <<<"${BASH_REMATCH[2]}"
             joined=""
             for item in "${items[@]}"; do
-                word=${item#"${item%%[![:space:]]*}"}
-                word=${word%"${word##*[![:space:]]}"}
-                if names_kernel "$1" "$word"; then
+                if boot_order_item_names "$1" "$item"; then
                     item=${item/"$1"/"$2"}
                     changed=1
                 fi
@@ -623,10 +668,7 @@ migrate_boot_order() {  # $1 = old name, $2 = new name
         out+="$line"$'\n'
     done <"$LIMINE_DEFAULT"
     (( changed )) || return 0
-    tmp="$LIMINE_DEFAULT.mainstream-kernels"
-    refuse_symlinks "$tmp"
-    if ! { printf '%s' "$out" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$LIMINE_DEFAULT"; }; then
-        rm -f "$tmp" 2>/dev/null
+    if ! write_limine_default printf '%s' "$out"; then
         log "migrate: could not rewrite BOOT_ORDER for $2"
         return 1
     fi
@@ -686,18 +728,22 @@ migrate_preset() {  # $1 = old name, $2 = new name
 }
 
 # Whether this system's part of the menu has an entry $2 (its fallback entry counts
-# with $3). That part is the top-level entry whose comment carries this machine's ID,
+# with $3 = with-fallback). That part is the top-level entry whose comment carries this machine's ID,
 # as limine-entry-tool writes it, or, with no machine ID in it, the one named after
 # TARGET_OS_NAME, as the installer writes it. Another system's entries never count.
-menu_has_entry() {  # $1 = limine.conf, $2 = entry name, $3 = with-fallback|""
+# With cmdline, prints the first cmdline: of that entry $2 instead.
+menu_has_entry() {  # $1 = limine.conf, $2 = entry name, $3 = with-fallback|cmdline|""
     local machine
     machine=$(machine_id)
     # Through the environment: awk -v would read the backslashes in the name.
-    MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk -v name="$2" -v fallback="$3" '
+    MENU_ID=$machine MENU_OS=$(limine_setting TARGET_OS_NAME) awk -v name="$2" -v mode="$3" '
         BEGIN { id = ENVIRON["MENU_ID"]; os = ENVIRON["MENU_OS"] }
         function done() {
-            if (found && (mine || id == "" || (!other && (os == "" || title == os)))) hit = 1
-            found = 0; mine = 0; other = 0
+            if (found && (mine || id == "" || (!other && (os == "" || title == os)))) {
+                if (mode != "cmdline") hit = 1
+                else if (got && !hit) { print val; hit = 1 }
+            }
+            found = 0; got = 0; inentry = 0; mine = 0; other = 0
         }
         /^\/[^\/]/ {
             done()
@@ -713,7 +759,13 @@ menu_has_entry() {  # $1 = limine.conf, $2 = entry name, $3 = with-fallback|""
             line = $0
             sub(/^[ \t]*\/\//, "", line)
             sub(/[ \t\r]*$/, "", line)
-            if (line == name || (fallback != "" && line == name "-fallback")) found = 1
+            inentry = (line == name)
+            if (inentry || (mode == "with-fallback" && line == name "-fallback")) found = 1
+        }
+        mode == "cmdline" && inentry && !got && /^[ \t]*(kernel_)?cmdline:/ {
+            val = $0
+            sub(/^[ \t]*(kernel_)?cmdline:[ \t]*/, "", val)
+            got = 1
         }
         END { done(); exit !hit }' "$1"
 }
@@ -757,8 +809,7 @@ remove_old_boot_files() {  # $1 = old name, $2 = own-only: no /boot copy on an E
     conf="$ESP/limine.conf"
     [[ -f $conf && ! -L $conf ]] || return 0
     machine=$(machine_id)
-    prefix=$(limine_setting CUSTOM_UKI_NAME)
-    [[ $prefix =~ ^[a-z0-9]+$ ]] || prefix=$machine
+    prefix=$(uki_prefix)
     [[ -n $prefix ]] && files+=("$ESP/EFI/Linux/$(uki_file_name "$prefix" "$1")" \
                                 "$ESP/EFI/Linux/$(uki_file_name "$prefix" "$1-fallback")")
     [[ -n $machine ]] && files+=("$ESP/$machine/$1/")
@@ -863,8 +914,7 @@ migrate_other_loaders() {  # $1 = old name, $2 = new name
 drop_stock_kernel_leftovers() {
     local conf fallback
     # A snapshot's packages are not the installed system's, while the menu is shared.
-    detect_root_info
-    [[ $ROOT_FSTYPE == overlay ]] || on_snapshot && return 0
+    started_from_snapshot && return 0
     pkg_installed "$STANDARD_KERNEL" && return 0
     # shellcheck disable=SC2046
     is_one_of "$STANDARD_KERNEL" $(installed_kernels) && return 0
@@ -900,6 +950,301 @@ drop_stock_kernel_leftovers() {
     remove_old_boot_files "$STANDARD_KERNEL" own-only || log "stock: some boot files of $STANDARD_KERNEL stay"
     forget_old_signed_files "$STANDARD_KERNEL" || log "stock: sbctl still lists some files of $STANDARD_KERNEL"
     return 0
+}
+
+# ── A MacBook edition install's move from linux-t2 ─────────────────────────
+# updatems-system sources these to move a MacBook edition install to a Mainstream kernel;
+# never verbs, since the update holds the lock main takes and Settings never acts on linux-t2.
+
+# The Mainstream kernel a move goes to, as installed: the performance kernel, else the
+# default one. Never the anti-cheat kernel.
+t2_target_kernel() {
+    local k pkg
+    for k in "$PERFORMANCE_KERNEL" "$MAINSTREAM_KERNEL"; do
+        pkg=$(installed_package "$k") || continue
+        # shellcheck disable=SC2046
+        is_one_of "$pkg" $(installed_kernels) && { printf '%s' "$pkg"; return 0; }
+    done
+    return 1
+}
+
+t2_release_of() {  # $1 = kernel package: the release its module tree is named after
+    local d base rel=""
+    while IFS=$'\t' read -r d base; do
+        [[ $base == "$1" ]] && rel=${d##*/}
+    done < <(kernel_trees)
+    [[ -n $rel ]] && printf '%s' "$rel"
+}
+
+# What the move is decided by, as key=value lines. Only the installer names the boot images
+# after Mainstream (CUSTOM_UKI_NAME); only installers after the MacBook edition wrote BOOT_ORDER.
+t2_facts() {
+    local layout=0 snapshot=0 running kind=other target any=0 order=0 k name tool
+    started_from_snapshot && snapshot=1
+    if [[ $(limine_setting CUSTOM_UKI_NAME) == "$MAINSTREAM_KERNEL" && -d $ROOT/sys/firmware/efi ]]; then
+        layout=1
+        for tool in limine-update limine-mkinitcpio limine-enroll-config limine-entry-tool; do
+            command -v "$tool" >/dev/null 2>&1 || layout=0
+        done
+    fi
+    running=$(running_kernel)
+    if [[ $running == "$T2_OLD_KERNEL" ]]; then
+        kind=old
+    elif [[ $(kernel_name "$running") == "$EAC_KERNEL" ]]; then
+        kind=eac
+    elif is_mainstream_kernel "$running"; then
+        kind=mainstream
+    fi
+    target=$(t2_target_kernel) || target=""
+    for k in "${MAINSTREAM_KERNELS[@]}"; do
+        installed_package "$k" >/dev/null && any=1
+        while IFS= read -r name; do
+            t2_boot_order_names "$name" && order=1
+        done < <(kernel_names "$k")
+    done
+    printf '%s\n' "layout=$layout" "snapshot=$snapshot" "running=$running" "running_kind=$kind" \
+        "running_release=$(uname -r 2>/dev/null)" "target=$target" "mainstream=$any" \
+        "old_release=$(t2_release_of "$T2_OLD_KERNEL")" "order_mainstream=$order"
+}
+
+t2_old_kernel_packages() {  # linux-t2 with its headers and docs, as installed
+    pacman -Qq -- "$T2_OLD_KERNEL" "$T2_OLD_KERNEL-headers" "$T2_OLD_KERNEL-docs" 2>/dev/null \
+        | grep -xE "$T2_OLD_KERNEL(-headers|-docs)?"
+    return 0
+}
+
+t2_broken_dependents() {  # $1 = what pacman said: the packages a removal leaves without a dependency, each once
+    sed -nE "s/.*breaks dependency '[^']*' required by ([^[:space:]]+).*/\\1/p" <<<"$1" | awk '!seen[$0]++'
+}
+
+# What still needs linux-t2, as a trial removal says, one package a line: unlike "Required By",
+# it leaves out a package whose dependency another installed kernel provides too. -p needs
+# neither root nor pacman's lock.
+t2_old_kernel_dependents() {
+    local -a pkgs
+    mapfile -t pkgs < <(t2_old_kernel_packages)
+    (( ${#pkgs[@]} )) || return 0
+    t2_broken_dependents "$(pacman -Rp "${pkgs[@]}" </dev/null 2>&1)"
+}
+
+t2_has_boot_order() {
+    [[ -f $LIMINE_DEFAULT ]] && grep -qE '^[[:space:]]*BOOT_ORDER[[:space:]]*=' "$LIMINE_DEFAULT"
+}
+
+t2_boot_order_names() {  # $1 = kernel: whether BOOT_ORDER names it or its fallback entry
+    local line item
+    local -a items
+    [[ -f $LIMINE_DEFAULT ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        [[ $line =~ ^[[:space:]]*BOOT_ORDER[[:space:]]*=[[:space:]]*\"?([^\"]*) ]] || continue
+        IFS=, read -ra items <<<"${BASH_REMATCH[1]}"
+        for item in "${items[@]}"; do
+            boot_order_item_names "$1" "$item" && return 0
+        done
+    done <"$LIMINE_DEFAULT"
+    return 1
+}
+
+# /etc/default/limine with the BOOT_ORDER line the installer writes, kernel $1 first.
+t2_with_boot_order() {
+    local last=""
+    [[ -s $LIMINE_DEFAULT ]] && last=$(tail -c 1 -- "$LIMINE_DEFAULT")
+    cat -- "$LIMINE_DEFAULT" && { [[ -z $last ]] || printf '\n'; } \
+        && printf 'BOOT_ORDER="%s, *, *fallback, Snapshots"\n' "$1"
+}
+
+t2_append_boot_order() {  # $1 = the kernel BOOT_ORDER puts first
+    [[ -f $LIMINE_DEFAULT && ! -L $LIMINE_DEFAULT ]] || return 1
+    if ! write_limine_default t2_with_boot_order "$1"; then
+        log "t2: could not write BOOT_ORDER"
+        return 1
+    fi
+    log "t2: BOOT_ORDER puts $1 first"
+    BOOT_ORDER_MOVED+=("$1")
+}
+
+# Without BOOT_ORDER the boot tools may list a newly installed kernel first, and the menu's
+# default is its first kernel, so linux-t2 stays first until the new one passed its checks.
+t2_pin_old_kernel() {
+    t2_has_boot_order && return 0
+    t2_append_boot_order "$T2_OLD_KERNEL" || return 1
+    printf 'BOOT_ORDER puts %s first\n' "$T2_OLD_KERNEL"
+}
+
+# A section of a boot image, such as .uname or .cmdline, as one line; nothing without it.
+uki_section() {  # $1 = image, $2 = section
+    local dir
+    command -v objcopy >/dev/null 2>&1 || return 0
+    dir=$(mktemp -d) || return 0
+    if objcopy -O binary --only-section="$2" "$1" "$dir/section" >/dev/null 2>&1; then
+        tr -d '\0' <"$dir/section" | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+    fi
+    rm -rf -- "$dir"
+    return 0
+}
+
+# The command line kernel $1 starts with as the boot tools build it, which a setting in
+# /etc/default/limine can override; /etc/kernel/cmdline when they cannot say.
+t2_effective_cmdline() {
+    local line
+    if line=$(limine-entry-tool --get-cmdline "$1" --no-mutex --no-hooks 2>/dev/null </dev/null | tail -n 1) \
+            && [[ -n $line ]]; then
+        printf '%s' "$line"
+        return 0
+    fi
+    grep -v '^[[:space:]]*#' "$ROOT/etc/kernel/cmdline" 2>/dev/null | tr '\n' ' '
+}
+
+t2_mkinitcpio_lines() {  # $1 = MODULES or HOOKS: those lines of mkinitcpio's configuration
+    local f
+    for f in "$ROOT/etc/mkinitcpio.conf" "$ROOT"/etc/mkinitcpio.conf.d/*.conf; do
+        [[ -f $f ]] && grep -E "^[[:space:]]*$1=" -- "$f"
+    done
+    return 0
+}
+
+t2_root_encrypted() {  # $1 = the command line
+    local re='[[:space:]](rd\.luks\.[a-z]+|cryptdevice)='
+    [[ " $1 " =~ $re ]] && return 0
+    t2_mkinitcpio_lines HOOKS | grep -qE '[([:space:]](sd-)?encrypt([[:space:])]|$)'
+}
+
+# Whether the boot menu starts kernel $1 the way this Mac needs, before it becomes the default.
+# Prints why not and returns 1, or 2 when it lacks the NVIDIA module another kernel has.
+t2_target_ready() {  # $1 = kernel, $2 = since (seconds), $3 = 1 on a T2 Mac, $4... = T2 boot options
+    local kernel=$1 since=${2:-0} t2=${3:-0} conf prefix uki rel got want have tok list
+    shift 3
+    find_esp || { echo "no EFI partition was found"; return 1; }
+    conf="$ESP/limine.conf"
+    [[ -f $conf ]] && menu_has_entry "$conf" "$kernel" "" || { echo "$kernel has no boot menu entry"; return 1; }
+    prefix=$(uki_prefix)
+    uki="$ESP/EFI/Linux/$(uki_file_name "$prefix" "$kernel")"
+    [[ -s $uki && ! -L $uki ]] || { echo "$kernel has no boot image"; return 1; }
+    rel=$(t2_release_of "$kernel")
+    got=$(uki_section "$uki" .uname)
+    if [[ -n $got ]]; then
+        [[ $got == "$rel" ]] || { echo "the boot image of $kernel is for $got, not $rel"; return 1; }
+    elif (( $(stat -c %Y -- "$uki" 2>/dev/null || echo 0) + 2 < since )); then
+        # The EFI partition keeps modification times to two seconds.
+        echo "the boot image of $kernel was not rebuilt"
+        return 1
+    fi
+    # The way back, while it is still the kernel that runs.
+    if [[ $(running_kernel) == "$T2_OLD_KERNEL" ]]; then
+        menu_has_entry "$conf" "$T2_OLD_KERNEL" "" && [[ -f $ESP/EFI/Linux/$(uki_file_name "$prefix" "$T2_OLD_KERNEL") ]] \
+            || { echo "$T2_OLD_KERNEL lost its boot menu entry or image"; return 1; }
+    fi
+    if (( t2 )); then
+        want=$(t2_effective_cmdline "$kernel")
+        have=$(uki_section "$uki" .cmdline)
+        [[ -n $have ]] || have=$(menu_has_entry "$conf" "$kernel" cmdline)
+        for tok in "$@"; do
+            if [[ " $want " == *" $tok "* && " $have " != *" $tok "* ]]; then
+                echo "the boot image of $kernel lacks $tok"
+                return 1
+            fi
+        done
+        if t2_root_encrypted "$want"; then
+            # MODULES_DECOMPRESS is off by default, so the modules keep their compression.
+            if list=$(lsinitcpio "$uki" 2>/dev/null) && [[ -n $list ]]; then
+                grep -qE '/t2bce_vhci\.ko(\.(zst|xz|gz))?$' <<<"$list" || \
+                    { echo "the initramfs of $kernel has no T2 keyboard driver for the passphrase prompt"; return 1; }
+            else
+                log "t2: lsinitcpio could not read $uki, so the initramfs module list decides"
+                t2_mkinitcpio_lines MODULES | grep -q 't2bce_vhci' \
+                    || { echo "the initramfs of $kernel has no T2 keyboard driver for the passphrase prompt"; return 1; }
+            fi
+        fi
+    fi
+    kernel_nvidia_ready "$kernel" || { echo "$kernel has no NVIDIA module while another kernel has one"; return 2; }
+    return 0
+}
+
+t2_restore_boot_order() {  # $1 = /etc/default/limine as it was, with an x after it
+    if ! write_limine_default printf '%s' "${1%x}"; then
+        log "t2: could not put BOOT_ORDER back"
+        return 1
+    fi
+    log "t2: BOOT_ORDER is back as it was"
+    limine-mkinitcpio "$T2_OLD_KERNEL" </dev/null >>"$LOG" 2>&1 || \
+        log "t2: the menu keeps its new order until the next kernel update"
+}
+
+# Once t2_target_ready passed. Returns 0; 3 when the next start could not be set; 12 when the
+# NVIDIA module is missing, nothing changed; 1 when the image failed again, BOOT_ORDER put back;
+# 4 when BOOT_ORDER could not be written, nothing changed.
+t2_make_default() {  # $1 = kernel, $2 = 1 on a T2 Mac, $3... = T2 boot options
+    local kernel=$1 before="" start rc why
+    kernel_nvidia_ready "$kernel" || return 12
+    [[ -f $LIMINE_DEFAULT && ! -L $LIMINE_DEFAULT ]] && before=$(cat -- "$LIMINE_DEFAULT"; printf x)
+    BOOT_ORDER_MOVED=()
+    if t2_has_boot_order; then
+        # A line that names the kernel already is the person's own order.
+        t2_boot_order_names "$kernel" || migrate_boot_order "$T2_OLD_KERNEL" "$kernel" || return 4
+    elif [[ -n $before ]]; then
+        t2_append_boot_order "$kernel" || return 4
+        printf 'BOOT_ORDER puts %s first\n' "$kernel"
+    fi
+    if (( ${#BOOT_ORDER_MOVED[@]} )); then
+        start=$(date +%s)
+        # The boot tools sort the menu by BOOT_ORDER when they write a kernel's entry.
+        limine-mkinitcpio "$kernel" </dev/null >>"$LOG" 2>&1 || log "t2: limine-mkinitcpio $kernel reported a failure"
+        if ! why=$(t2_target_ready "$kernel" "$start" "${@:2}"); then
+            log "t2: after the menu was sorted again: $why"
+            t2_restore_boot_order "$before"
+            return 1
+        fi
+    fi
+    ( cmd_next "$kernel" ) </dev/null >/dev/null 2>&1
+    rc=$?
+    case $rc in
+        0) return 0 ;;
+        12)
+            (( ${#BOOT_ORDER_MOVED[@]} )) && t2_restore_boot_order "$before"
+            return 12 ;;
+        *) return 3 ;;
+    esac
+}
+
+# Returns 0 when done or nothing was left, 1 when a step failed, 2 when a package needs
+# linux-t2 ("needs: <package>" lines), 3 when it is not the time.
+t2_retire_old_kernel() {  # $1 = the Mainstream kernel in its place, $2 = 1 on a T2 Mac, $3... = T2 boot options
+    local new=$1 t2=${2:-0} out why rc=0
+    local -a pkgs=()
+    shift
+    (( $# )) && shift
+    if started_from_snapshot; then
+        log "t2: started from a snapshot, so $T2_OLD_KERNEL stays"
+        return 3
+    fi
+    if ! is_mainstream_kernel "$(running_kernel)"; then
+        log "t2: no Mainstream kernel is running, so $T2_OLD_KERNEL stays"
+        return 3
+    fi
+    if ! { find_esp && [[ -f $ESP/limine.conf ]] && menu_has_entry "$ESP/limine.conf" "$new" ""; }; then
+        log "t2: $new has no boot menu entry, so $T2_OLD_KERNEL stays"
+        return 3
+    fi
+    # The update that runs this may have upgraded the kernel and failed its new image, which
+    # leaves an image for a module tree that is gone.
+    if ! why=$(t2_target_ready "$new" 0 "$t2" "$@"); then
+        log "t2: $why, so $T2_OLD_KERNEL stays"
+        return 3
+    fi
+    mapfile -t pkgs < <(t2_old_kernel_packages)
+    if (( ${#pkgs[@]} )); then
+        log "t2: pacman -Rns --noconfirm ${pkgs[*]}"
+        out=$(pacman -Rns --noconfirm "${pkgs[@]}" </dev/null 2>&1) || rc=$?
+        [[ -z $out ]] || printf '%s\n' "$out" >>"$LOG"
+        if (( rc )); then
+            out=$(t2_broken_dependents "$out" | sed 's/^/needs: /')
+            [[ -n $out ]] && { printf '%s\n' "$out"; return 2; }
+            log "t2: $T2_OLD_KERNEL could not be removed"
+            return 1
+        fi
+        pkg_installed "$T2_OLD_KERNEL" && { log "t2: $T2_OLD_KERNEL is still installed"; return 1; }
+    fi
+    move_kernel_settings "$T2_OLD_KERNEL" "$new"
 }
 
 # ── Subcommands ──────────────────────────────────────────────────────────────
@@ -1052,7 +1397,7 @@ cmd_remove() {
 
 cmd_next() {
     (( $# == 1 )) || die 2 "usage: next <kernel>"
-    local kernel pkg="" target other have_module=0
+    local kernel pkg="" target
     kernel=$(kernel_name "$1")
     want_kernel "$kernel" chosen
 
@@ -1070,15 +1415,8 @@ cmd_next() {
     entry_is_installed_kernel || \
         die 9 "the boot menu remembers an entry that is not a kernel of this system; choose the kernel in the boot menu"
 
-    # A kernel with no NVIDIA module on a machine whose other kernels have one would
-    # start without graphics.
-    if ! kernel_has_nvidia_module "$pkg"; then
-        while IFS= read -r other; do
-            [[ -n $other ]] && kernel_has_nvidia_module "$other" && have_module=1
-        done < <(installed_kernels)
-        (( ! have_module )) || \
-            die 12 "the graphics driver is not built for $kernel; keep using the kernel you are on"
-    fi
+    kernel_nvidia_ready "$pkg" || \
+        die 12 "the graphics driver is not built for $kernel; keep using the kernel you are on"
 
     target="${ENTRY%/*}/$pkg"
     if [[ $target == "$ENTRY" ]]; then
@@ -1101,8 +1439,7 @@ cmd_migrate() {
         log "migrate: started under pkexec, so this run is left to the next one"
         return 0
     fi
-    detect_root_info
-    [[ $ROOT_FSTYPE == overlay ]] || on_snapshot && return 0
+    started_from_snapshot && return 0
     if ! try_lock 9 "$LOCK_FILE" || ! try_lock 8 "$SECURITY_LOCK" || ! try_lock 7 "$UPDATE_LOCK"; then
         log "migrate: another change or an update is running, so this run is left to it"
         return 0

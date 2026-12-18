@@ -54,11 +54,15 @@ on_snapshot() {
 }
 
 # A snapshot started from the boot menu runs on the read-only snapshot itself or on an
-# overlay above it; nothing changed there lasts, while the EFI partition and the
-# firmware keep the change.
-require_installed_system() {
+# overlay above it.
+started_from_snapshot() {
     detect_root_info
-    if [[ $ROOT_FSTYPE == overlay ]] || on_snapshot; then
+    [[ $ROOT_FSTYPE == overlay ]] || on_snapshot
+}
+
+# Nothing changed on a snapshot lasts, while the EFI partition and the firmware keep the change.
+require_installed_system() {
+    if started_from_snapshot; then
         die 3 "started from a snapshot; restart into the installed system first"
     fi
 }
