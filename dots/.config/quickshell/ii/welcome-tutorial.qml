@@ -120,11 +120,62 @@ ApplicationWindow {
             ? pkg.indexOf("davinci-resolve-studio") === 0
             : pkg.indexOf("davinci-resolve-studio") !== 0;
     }
+    // Resolve aside, what each row's install puts in place (see mainstream-welcome-install),
+    // or the Flatpak copy the ISO and ./setup may use; any one full set counts.
+    readonly property var installedWhen: ({
+        // Steam's own dependencies bring the Vulkan drivers and loaders.
+        "gaming": [["steam", "mangohud", "lib32-mangohud", "lib32-gamemode", "lib32-mesa"]],
+        "gamescope": [["steam", "mainstream-gaming"]],
+        "sunshine": [["sunshine"]],
+        "moonlight": [["moonlight-qt"], ["com.moonlight_stream.Moonlight"]],
+        "vr": [["wivrn-server", "wivrn-dashboard", "xrizer", "lib32-xrizer", "xr-hardware", "wayvr", "openxr", "openvr"]],
+        "obs": [["mainstream-obs"]],
+        "blender": [["blender"], ["org.blender.Blender"]],
+        "gimp": [["gimp"], ["org.gimp.GIMP"]],
+        "krita": [["krita"], ["org.kde.krita"]],
+        "libreoffice": [["libreoffice-fresh"], ["libreoffice-still"], ["org.libreoffice.LibreOffice"]],
+        "onlyoffice": [["org.onlyoffice.desktopeditors"]]
+    })
+    // Null until the probe answers, so no row reads as installed before it is known.
+    property var installedNames: null
+    function appInstalled(key) {
+        const sets = installedWhen[key];
+        if (!installedNames || !sets) return false;
+        return sets.some(names => names.every(n => installedNames[n] === true));
+    }
+    // Read again on arriving at the apps page, so an install that finished in
+    // the background shows.
+    Process {
+        id: installedProbe
+        running: true
+        // pacman -T prints the names nothing installed provides, so gimp-git counts as
+        // gimp and Flatpak IDs drop out; a missing pacman also exits 127, hence the check.
+        command: {
+            const names = [];
+            for (const key in root.installedWhen)
+                for (const set of root.installedWhen[key]) names.push(...set);
+            return ["sh", "-c",
+                "if command -v pacman >/dev/null; then missing=$(pacman -T \"$@\" 2>/dev/null);"
+                + " case $? in 0|127) printf '%s\\n' \"$@\" | grep -vxF -e \"$missing\";; esac; fi;"
+                + " flatpak list --app --columns=application 2>/dev/null",
+                "sh"].concat(names);
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const found = {};
+                for (const line of this.text.split("\n"))
+                    if (line.trim().length > 0) found[line.trim()] = true;
+                root.installedNames = found;
+            }
+        }
+    }
     function installLocked(key) {
-        if (key !== "resolve" && key !== "resolve-studio") return false;
+        if (key !== "resolve" && key !== "resolve-studio") return appInstalled(key);
         return resolveRowFor(key) && !Updates.resolveUpdateAvailable;
     }
     function installStatus(key) {
+        if (key !== "resolve" && key !== "resolve-studio")
+            return appInstalled(key) ? Translation.tr("Installed") : "";
         if (!resolveRowFor(key)) return "";
         if (Updates.resolveUpdateAvailable && Updates.resolveLatest.length > 0)
             return Translation.tr("Update to %1").arg(Updates.resolveLatest);
@@ -534,6 +585,8 @@ ApplicationWindow {
             layerBlurReader.running = false;
             layerBlurReader.running = true;
         }
+        if (currentCard === installCardIndex)
+            installedProbe.running = true;
         if (!visitedCards[currentCard]) {
             var v = visitedCards.slice(); v[currentCard] = true; visitedCards = v;
         }
@@ -854,8 +907,8 @@ ApplicationWindow {
                     font.variableAxes: Appearance.font.variableAxes.title
                     color: Appearance.colors.colOnLayer1
                 }
-                // The version check, once it has something to say, stands in
-                // for the line about the app.
+                // The installed check or Resolve's version check, once either
+                // has something to say, stands in for the line about the app.
                 Rectangle {
                     id: statusPill
                     Layout.alignment: Qt.AlignHCenter
@@ -894,7 +947,8 @@ ApplicationWindow {
         StyledToolTip {
             extraVisibleCondition: tile.dwelled
             maximumTextWidth: 280
-            text: tile.app.desc
+            text: !tile.locked ? tile.app.desc
+                : (tile.app.installedDesc ?? Translation.tr("Installed and ready to use."))
         }
     }
 
@@ -911,7 +965,8 @@ ApplicationWindow {
                       desc: Translation.tr("Steam, Proton and GPU drivers — play on your desktop.") },
                     { key: "gamescope", icon: "steamdeck-gaming-return", name: Translation.tr("Desktop + Big Picture"),
                       blurb: Translation.tr("Adds a console mode"),
-                      desc: Translation.tr("Everything in Desktop Gaming, plus a console style session on Super <font face='JetBrains Mono NF'>(󰖳)</font> + G.") }
+                      desc: Translation.tr("Everything in Desktop Gaming, plus a console style session on Super <font face='JetBrains Mono NF'>(󰖳)</font> + G."),
+                      installedDesc: Translation.tr("Installed and ready. Press Super <font face='JetBrains Mono NF'>(󰖳)</font> + G to launch Gaming Mode.") }
                 ] },
                 { apps: [
                     { key: "sunshine", icon: root.imageDir + "/sunshine.svg", name: Translation.tr("Sunshine"),
