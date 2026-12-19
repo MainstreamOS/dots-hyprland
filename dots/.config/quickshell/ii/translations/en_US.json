@@ -3953,5 +3953,9 @@
   "Update@@page": "Update",
   "Installed and ready to use.": "Installed and ready to use.",
   "Installed and ready. Press Super <font face='JetBrains Mono NF'>(󰖳)</font> + G to launch Gaming Mode.": "Installed and ready. Press Super <font face='JetBrains Mono NF'>(󰖳)</font> + G to launch Gaming Mode.",
-  "Steam is already installed. The first time Big Picture opens, the screen may stay black for a minute or two. That's normal, so don't power off.": "Steam is already installed. The first time Big Picture opens, the screen may stay black for a minute or two. That's normal, so don't power off."
+  "Steam is already installed. The first time Big Picture opens, the screen may stay black for a minute or two. That's normal, so don't power off.": "Steam is already installed. The first time Big Picture opens, the screen may stay black for a minute or two. That's normal, so don't power off.",
+  "Image search didn't start": "Image search didn't start",
+  "Couldn't prepare the screenshot for Google Lens. Try selecting the area again.": "Couldn't prepare the screenshot for Google Lens. Try selecting the area again.",
+  "Couldn't open a browser for the search. Make sure a default browser is set, then try again.": "Couldn't open a browser for the search. Make sure a default browser is set, then try again.",
+  "Uploading to Google Lens…": "Uploading to Google Lens…"
 }
