@@ -164,7 +164,6 @@ Item {
                 model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
                 delegate: CalendarDayButton {
                     day: modelData
-                    isToday: 0
                     bold: true
                     enabled: false
                 }
