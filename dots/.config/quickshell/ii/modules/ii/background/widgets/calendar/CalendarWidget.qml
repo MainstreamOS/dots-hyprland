@@ -4,7 +4,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-;import qs.modules.common.functions
+import qs.modules.common.functions
 import qs.modules.common.widgets.widgetCanvas
 import qs.modules.ii.background.widgets
 import "../../../sidebarRight/calendar/calendar_layout.js" as CalendarLayout
@@ -60,6 +60,7 @@ AbstractBackgroundWidget {
     property int monthShift: 0
     readonly property var today: new Date()
     readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
+    readonly property var weekDays: CalendarLayout.getWeekDays(root.firstDayOfWeek)
 
     property var viewingDate: {
         let d = new Date()
@@ -68,46 +69,18 @@ AbstractBackgroundWidget {
         return d
     }
 
-    function getMonthMatrix(date) {
-        const year  = date.getFullYear()
-        const month = date.getMonth()
-        const firstOfMonth   = new Date(year, month, 1)
-        const startOffset    = (firstOfMonth.getDay() - root.firstDayOfWeek + 7) % 7
-        const daysInMonth    = new Date(year, month + 1, 0).getDate()
-        const daysInPrevMonth = new Date(year, month, 0).getDate()
-
-        let cells = []
-        for (let i = 0; i < startOffset; i++)
-            cells.push({ day: daysInPrevMonth - startOffset + i + 1, currentMonth: false, isToday: false })
-
-        for (let d = 1; d <= daysInMonth; d++) {
-            const isToday = monthShift === 0
-                && d === today.getDate()
-                && month === today.getMonth()
-                && year  === today.getFullYear()
-            cells.push({ day: d, currentMonth: true, isToday: isToday })
-        }
-
-        let nextDay = 1
-        while (cells.length < 42) {
-            cells.push({ day: nextDay++, currentMonth: false, isToday: false })
-        }
-
-        let weeks = []
-        for (let i = 0; i < cells.length; i += 7)
-            weeks.push(cells.slice(i, i + 7))
-        return weeks
+    // The shared layout marks the highlighted day 1 and other months' days -1. Highlight only
+    // with today's own date, since the layout highlights whatever day the date names.
+    function getMonthMatrix(date, highlight) {
+        return CalendarLayout.getCalendarLayout(date, highlight, root.firstDayOfWeek)
+            .map(week => week.map(cell => ({ day: cell.day, currentMonth: cell.today >= 0, isToday: cell.today === 1 })))
     }
 
     function getCurrentWeek() {
-        const matrix = getMonthMatrix(viewingDate)
-        for (let w = 0; w < matrix.length; w++) {
-            if (matrix[w].some(c => c.isToday)) return matrix[w]
-        }
-        return matrix[0]
+        return root.weeks.find(week => week.some(c => c.isToday)) ?? root.weeks[0]
     }
 
-    property var weeks: getMonthMatrix(viewingDate)
+    property var weeks: getMonthMatrix(monthShift === 0 ? today : viewingDate, monthShift === 0)
 
     implicitWidth:  card.implicitWidth
     implicitHeight: card.implicitHeight
@@ -256,7 +229,7 @@ AbstractBackgroundWidget {
                     Layout.topMargin: 4
 
                     Repeater {
-                        model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
+                        model: root.weekDays
                         delegate: Item {
                             implicitWidth: (card.implicitWidth - 28) / 7
                             implicitHeight: 20
@@ -363,7 +336,7 @@ AbstractBackgroundWidget {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 4
                     Repeater {
-                        model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
+                        model: root.weekDays
                         delegate: StyledText {
                             Layout.preferredWidth: 28
                             horizontalAlignment: Text.AlignHCenter
@@ -471,7 +444,7 @@ AbstractBackgroundWidget {
                             Layout.topMargin: 10
                             spacing: 4
                             Repeater {
-                                model: CalendarLayout.getWeekDays(root.firstDayOfWeek)
+                                model: root.weekDays
                                 delegate: StyledText {
                                     Layout.preferredWidth: 28
                                     horizontalAlignment: Text.AlignHCenter
@@ -490,7 +463,7 @@ AbstractBackgroundWidget {
                             spacing: -3
 
                             Repeater {
-                                model: root.getMonthMatrix(root.today)
+                                model: root.getMonthMatrix(root.today, true)
                                 delegate: RowLayout {
                                     required property var modelData
                                     spacing: 4
@@ -500,7 +473,7 @@ AbstractBackgroundWidget {
                                             required property var modelData
                                             day: modelData.day
                                             currentMonth: modelData.currentMonth
-                                            isToday: modelData.currentMonth && modelData.day === root.today.getDate()
+                                            isToday: modelData.isToday
                                         }
                                     }
                                 }
