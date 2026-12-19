@@ -264,7 +264,7 @@ theme_apply_running() {
 
 # $1 is 1 when the set on disk was just rebuilt.
 publish_icon_theme() {
-  local rebuilt="$1" apply=0 waited=0 theme_applied=0 theme_known=0
+  local rebuilt="$1" apply=0 waited=0 theme_applied=0
 
   # Under a theme apply the theme picks the icon theme, so this waits for it to
   # finish and goes by what it left.
@@ -276,12 +276,12 @@ publish_icon_theme() {
     theme_applied=1
   fi
   # Read again: a pick in Settings since the start must not be undone.
-  read_icon_theme && theme_known=1
+  read_icon_theme || true
 
   if [ "$current_theme" = "$theme_name" ]; then
     # Already in use: Qt and KDE apps follow it too.
     apply=1
-  elif [ "$theme_known" = "1" ] && ! icon_theme_installed "$current_theme"; then
+  elif [ -n "$current_theme" ] && ! icon_theme_installed "$current_theme"; then
     apply=1
   elif [ "$rebuilt" = "1" ] && [ "$theme_applied" = "0" ]; then
     # A stock Papirus variant gets the recolored set layered on it; any other
