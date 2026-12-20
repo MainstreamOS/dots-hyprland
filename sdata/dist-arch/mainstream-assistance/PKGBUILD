@@ -1,7 +1,7 @@
 # Maintainer: mainstreamos <https://github.com/MainstreamOS>
 groups=(mainstream)
 pkgname=mainstream-assistance
-pkgver=2026.12.06
+pkgver=2026.12.20
 pkgrel=1
 pkgdesc='Mainstream OS AI Assistant Model Catalog'
 arch=(any)

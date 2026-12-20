@@ -15,7 +15,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog_loader
 
-USER_AGENT = "antigravity/1.5.12 linux/amd64"
+USER_AGENT = "antigravity/1.6.1 linux/amd64"
 MODELS_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 # Antigravity's own OAuth client, read from the installed CLI rather than kept
@@ -231,10 +231,10 @@ def select_quota(models, target_model, config):
                 break
 
     if not quota:
-        # No quota entry for a model such as Argon or Carbon means this account has none, rather than another model's.
+        # No quota entry for a model such as Carbon means this account has none, rather than another model's.
         if bucket.get("missingMeansExhausted"):
             return {"planType": "google_account", "session": {"utilization": 100.0, "resets_at": None}, "weekly": None}
-        # daily-cloudcode-pa omits dedicated Neon keys even when Neon is usable; try general Flash/tier fallbacks.
+        # daily-cloudcode-pa omits dedicated Neon keys even when Neon is usable; try the general fallbacks.
         for k in general_fallback:
             if isinstance(models.get(k), dict) and models[k].get("quotaInfo"):
                 quota = models[k]["quotaInfo"]

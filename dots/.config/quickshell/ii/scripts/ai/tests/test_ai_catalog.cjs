@@ -68,6 +68,13 @@ test('the shipped catalog is read whole and every name in it leads somewhere', (
     }
 });
 
+test('every shipped Antigravity model brings its own efforts, so none is judged by name', () => {
+    const plan = catalog.parseCatalog(shippedText).catalog.cliPlans['antigravity-cli'].models;
+    for (const [id, entry] of Object.entries(plan)) assert.ok(entry.defaultEffort, `${id} has no default effort`);
+    assert.equal(plan['gemini-plan-helium'].effortMap.extra, 'xhigh');
+    assert.equal(plan['gemini-plan-helium'].effortMap.minimal, 'low');
+});
+
 test('every logo the shipped catalog names is one the shell has', () => {
     const entries = [shipped.geminiGroup, ...Object.values(shipped.geminiApiCatalog), ...Object.values(shipped.apiModels)];
     for (const {name, icon} of entries) {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.06",
+  "catalogVersion": "2026.12.20",
   "defaults": {
     "geminiDefaultModel": "gemini-flash-latest",
     "ollamaSuggestedModel": "llama3.2:3b",
@@ -50,6 +50,21 @@
         "extra": "high",
         "max": "high",
         "ultracode": "high"
+      }
+    },
+    "gemini-helium": {
+      "levels": ["auto", "minimal", "low", "medium", "high", "extra"],
+      "descProfile": "gemini",
+      "defaultEffort": "high",
+      "effortMap": {
+        "none": "minimal",
+        "minimal": "minimal",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "extra": "xhigh",
+        "max": "xhigh",
+        "ultracode": "xhigh"
       }
     },
     "claude-adaptive": {
@@ -128,6 +143,25 @@
         "searchRequiresBilling": true
       }
     },
+    "gemini-helium": {
+      "name": "Gemini Helium",
+      "icon": "google-gemini-symbolic",
+      "description": "Online | Google's model\nSuccessor to Gemini 4 Hydrogen: fast and efficient for everyday coding and high-volume work, with a free tier.",
+      "homepage": "https://aistudio.google.com",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:streamGenerateContent",
+      "model": "gemini-helium",
+      "requires_key": true,
+      "key_id": "gemini",
+      "key_get_link": "https://aistudio.google.com/app/apikey",
+      "keyInstructionKey": "gemini-free",
+      "api_format": "gemini",
+      "sendTemperature": false,
+      "thinkingLevel": "",
+      "thinkingProfile": "gemini-helium",
+      "capabilities": {
+        "searchRequiresBilling": true
+      }
+    },
     "gemini-4-neon": {
       "name": "Gemini 4 Neon",
       "icon": "google-gemini-symbolic",
@@ -166,25 +200,6 @@
         "searchRequiresBilling": true
       }
     },
-    "gemini-4-argon": {
-      "name": "Gemini 4 Argon",
-      "icon": "google-gemini-symbolic",
-      "description": "Online | Google's frontier model\nGoogle's flagship frontier reasoning model: complex coding, mathematics, and research.",
-      "homepage": "https://aistudio.google.com",
-      "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-argon:streamGenerateContent",
-      "model": "gemini-4-argon",
-      "requires_key": true,
-      "key_id": "gemini",
-      "key_get_link": "https://aistudio.google.com/app/apikey",
-      "keyInstructionKey": "gemini-paid",
-      "api_format": "gemini",
-      "sendTemperature": false,
-      "thinkingLevel": "",
-      "thinkingProfile": "gemini-4",
-      "capabilities": {
-        "searchRequiresBilling": true
-      }
-    },
     "gemini-flash-latest": {
       "name": "Gemini Flash",
       "icon": "google-gemini-symbolic",
@@ -192,35 +207,6 @@
       "homepage": "https://aistudio.google.com",
       "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent",
       "model": "gemini-flash-latest",
-      "requires_key": true,
-      "key_id": "gemini",
-      "key_get_link": "https://aistudio.google.com/app/apikey",
-      "keyInstructionKey": "gemini-free",
-      "api_format": "gemini",
-      "sendTemperature": false,
-      "thinkingLevel": "",
-      "thinkingProfile": "gemini-3",
-      "effortMap": {
-        "none": "low",
-        "minimal": "low",
-        "low": "low",
-        "medium": "medium",
-        "high": "high",
-        "extra": "high",
-        "max": "high",
-        "ultracode": "high"
-      },
-      "capabilities": {
-        "searchRequiresBilling": true
-      }
-    },
-    "gemini-pro-latest": {
-      "name": "Gemini Pro",
-      "icon": "google-gemini-symbolic",
-      "description": "Online | Google's model\nGoogle's flagship Pro reasoning model: complex coding, mathematics, and research.",
-      "homepage": "https://aistudio.google.com",
-      "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:streamGenerateContent",
-      "model": "gemini-pro-latest",
       "requires_key": true,
       "key_id": "gemini",
       "key_get_link": "https://aistudio.google.com/app/apikey",
@@ -376,6 +362,12 @@
       },
       "fallbackCatalog": [
         {
+          "slug": "gpt-6.3-astra",
+          "name": "GPT-6.3-Astra",
+          "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+          "defaultEffort": "medium"
+        },
+        {
           "slug": "gpt-6.2-astra",
           "name": "GPT-6.2-Astra",
           "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
@@ -424,6 +416,16 @@
             "quotaSwitchTip": false
           }
         },
+        "gemini-plan-helium": {
+          "alias": "gemini-helium",
+          "name": "Gemini Helium",
+          "thinkingLevel": "",
+          "thinkingProfile": "gemini-xhigh",
+          "defaultEffort": "high",
+          "capabilities": {
+            "quotaSwitchTip": false
+          }
+        },
         "gemini-plan-4-carbon": {
           "alias": "gemini-4-carbon",
           "name": "Gemini 4 Carbon",
@@ -432,36 +434,6 @@
           "defaultEffort": "medium",
           "capabilities": {
             "quotaSwitchTip": true
-          }
-        },
-        "gemini-plan-4-argon": {
-          "alias": "gemini-4-argon",
-          "name": "Gemini 4 Argon",
-          "thinkingLevel": "",
-          "thinkingProfile": "gemini-4",
-          "defaultEffort": "high",
-          "capabilities": {
-            "quotaSwitchTip": true
-          }
-        },
-        "gemini-plan-3-8-flash": {
-          "alias": "gemini-3.8-flash",
-          "name": "Gemini 3.8 Flash",
-          "thinkingLevel": "",
-          "thinkingProfile": "gemini-3",
-          "defaultEffort": "medium",
-          "effortMap": {
-            "none": "low",
-            "minimal": "low",
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "extra": "high",
-            "max": "high",
-            "ultracode": "high"
-          },
-          "capabilities": {
-            "quotaSwitchTip": false
           }
         }
       }
@@ -484,40 +456,45 @@
     "gemini-3.8-flash": "gemini-flash-latest",
     "gemini": "gemini-flash-latest",
     "gemini-flash": "gemini-flash-latest",
-    "gemini-pro": "gemini-pro-latest",
-    "gemini-3.1-pro": "gemini-pro-latest",
-    "gemini-3.1-pro-preview": "gemini-pro-latest",
+    "gemini-pro-latest": "gemini-helium",
+    "gemini-pro": "gemini-helium",
+    "gemini-3.1-pro": "gemini-helium",
+    "gemini-3.1-pro-preview": "gemini-helium",
     "hydrogen": "gemini-4-hydrogen",
     "gemini-hydrogen": "gemini-4-hydrogen",
+    "helium": "gemini-helium",
+    "gemini-4-helium": "gemini-helium",
     "neon": "gemini-4-neon",
     "gemini-neon": "gemini-4-neon",
     "carbon": "gemini-4-carbon",
     "gemini-carbon": "gemini-4-carbon",
-    "argon": "gemini-4-argon",
-    "gemini-argon": "gemini-4-argon",
+    "gemini-4-argon": "gemini-4-carbon",
+    "argon": "gemini-4-carbon",
+    "gemini-argon": "gemini-4-carbon",
     "gemini-4": "gemini-4-neon",
     "gemini-plan-default": "gemini-plan-4-neon",
-    "gemini-plan-3-8-flash-high": "gemini-plan-3-8-flash",
-    "gemini-plan-3-8-flash-medium": "gemini-plan-3-8-flash",
-    "gemini-plan-3-8-flash-low": "gemini-plan-3-8-flash",
+    "gemini-plan-3-8-flash": "gemini-plan-4-hydrogen",
+    "gemini-plan-3-8-flash-high": "gemini-plan-4-hydrogen",
+    "gemini-plan-3-8-flash-medium": "gemini-plan-4-hydrogen",
+    "gemini-plan-3-8-flash-low": "gemini-plan-4-hydrogen",
     "gemini-plan-3-1-pro": "gemini-plan-4-neon",
     "gemini-plan-3-1-pro-high": "gemini-plan-4-neon",
     "gemini-plan-3-1-pro-low": "gemini-plan-4-neon",
     "gemini-plan-neon": "gemini-plan-4-neon",
     "gemini-plan-hydrogen": "gemini-plan-4-hydrogen",
     "gemini-plan-carbon": "gemini-plan-4-carbon",
-    "gemini-plan-argon": "gemini-plan-4-argon",
+    "gemini-plan-4-argon": "gemini-plan-4-carbon",
+    "gemini-plan-argon": "gemini-plan-4-carbon",
     "gemini-plan-4": "gemini-plan-4-neon"
   },
   "scripts": {
     "geminiUsage": {
-      "userAgent": "antigravity/1.5.12 linux/amd64",
+      "userAgent": "antigravity/1.6.1 linux/amd64",
       "generalFallback": [
-        "gemini-4-hydrogen-sonar",
-        "gemini-3.8-flash-tiered",
-        "gemini-3.1-pro-low",
-        "gemini-3.6-flash-high",
-        "gemini-pro-agent"
+        "gemini-4-neon-high",
+        "gemini-helium-high",
+        "gemini-4-hydrogen-high",
+        "gemini-4-carbon-medium"
       ],
       "buckets": [
         {
@@ -532,18 +509,6 @@
           "missingMeansExhausted": true
         },
         {
-          "match": "argon",
-          "preferred": [
-            "gemini-4-argon",
-            "gemini-4.0-argon",
-            "gemini-4-argon-high",
-            "gemini-4-argon-medium",
-            "gemini-4-argon-low"
-          ],
-          "substrKey": "argon",
-          "missingMeansExhausted": true
-        },
-        {
           "match": "neon",
           "preferred": [
             "gemini-4-neon",
@@ -552,14 +517,13 @@
             "gemini-4-neon-medium",
             "gemini-4-neon-low"
           ],
-          "substrKey": "neon",
+          "substrKey": "gemini-4-neon",
           "missingMeansExhausted": false
         },
         {
           "match": "hydrogen",
           "preferred": [
             "gemini-4-hydrogen",
-            "gemini-4-hydrogen-sonar",
             "gemini-4-hydrogen-high",
             "gemini-4-hydrogen-xhigh",
             "gemini-4-hydrogen-medium",
@@ -569,25 +533,15 @@
           "missingMeansExhausted": false
         },
         {
-          "match": "pro",
+          "match": "helium",
           "preferred": [
-            "gemini-3.1-pro-low",
-            "gemini-3.1-pro-high",
-            "gemini-pro-agent",
-            "gemini-2.5-pro"
+            "gemini-helium-high",
+            "gemini-helium-xhigh",
+            "gemini-helium-medium",
+            "gemini-helium-low",
+            "gemini-helium"
           ],
-          "substrKey": null,
-          "missingMeansExhausted": false
-        },
-        {
-          "match": "flash",
-          "preferred": [
-            "gemini-3.8-flash-tiered",
-            "gemini-3.8-flash-medium",
-            "gemini-3.6-flash-high",
-            "gemini-3.1-flash-lite"
-          ],
-          "substrKey": null,
+          "substrKey": "helium",
           "missingMeansExhausted": false
         }
       ]

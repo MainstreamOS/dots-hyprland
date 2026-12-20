@@ -46,13 +46,34 @@ class UsageTests(CatalogCase):
 
     def test_a_model_without_its_own_quota_reads_as_spent_or_falls_back_as_the_catalog_says(self):
         usage = load("gemini-usage.py", SHIPPED)
-        models = {"gemini-4-hydrogen-sonar": self.quota(0.2)}
-        for model in ("gemini-4-argon", "gemini-4-carbon"):
+        models = {"gemini-4-hydrogen-high": self.quota(0.2)}
+        self.assertEqual(usage.select_quota(models, "gemini-4-carbon", usage.config)["session"],
+                         {"utilization": 100.0, "resets_at": None})
+        for model in ("gemini-4-neon", "gemini-helium", ""):
+            with self.subTest(model or "no model"):
+                self.assertEqual(usage.select_quota(models, model, usage.config)["session"]["utilization"], 20.0)
+
+    # Shipped model, the key suffix its own quota uses, and the utilization it should read.
+    SHIPPED_QUOTAS = (("gemini-4-carbon", "-medium", 10.0), ("gemini-4-neon", "-xhigh", 30.0),
+                      ("gemini-4-hydrogen", "-low", 50.0), ("gemini-helium", "-xhigh", 70.0))
+
+    def assert_each_model_reads_its_own_quota(self, usage, extra, suffix=None):
+        models = dict(extra, **{model + (suffix or own): self.quota(used / 100)
+                                for model, own, used in self.SHIPPED_QUOTAS})
+        for model, _, used in self.SHIPPED_QUOTAS:
             with self.subTest(model):
-                self.assertEqual(usage.select_quota(models, model, usage.config)["session"],
-                                 {"utilization": 100.0, "resets_at": None})
-        self.assertEqual(usage.select_quota(models, "gemini-4-neon", usage.config)["session"]["utilization"], 20.0)
-        self.assertEqual(usage.select_quota(models, "", usage.config)["session"]["utilization"], 20.0)
+                self.assertEqual(usage.select_quota(models, model, usage.config)["session"]["utilization"], used)
+
+    def test_each_shipped_model_reads_its_own_quota_and_not_a_similar_name(self):
+        self.assert_each_model_reads_its_own_quota(load("gemini-usage.py", SHIPPED), {})
+
+    def test_a_key_only_the_name_search_finds_still_belongs_to_its_own_model(self):
+        usage = load("gemini-usage.py", SHIPPED)
+        decoys = {"gemini-pro-orchestrator-neon": self.quota(0.9), "gemini-pro-orchestrator": self.quota(0.95)}
+        self.assert_each_model_reads_its_own_quota(usage, decoys, "-preview")
+        # With no Neon key of its own, Neon reads the general fallback, not the Orchestrator's quota.
+        models = dict(decoys, **{"gemini-4-hydrogen-high": self.quota(0.5)})
+        self.assertEqual(usage.select_quota(models, "gemini-4-neon", usage.config)["session"]["utilization"], 50.0)
 
     def user_agent_sent(self, usage):
         sent = []
@@ -75,13 +96,14 @@ class UsageTests(CatalogCase):
     def test_the_quota_request_names_the_agent_the_catalog_gives(self):
         usage = load("gemini-usage.py", self.catalog({"geminiUsage": {"userAgent": "agent/9"}}))
         self.assertEqual(self.user_agent_sent(usage), ["agent/9"])
+        self.assertEqual(load("gemini-usage.py", SHIPPED).config["userAgent"], usage.USER_AGENT)
 
     def test_without_a_usable_catalog_entry_the_shipped_agent_is_named_and_every_model_shares_one_quota(self):
         usage = load("gemini-usage.py", self.catalog({"geminiUsage": {"buckets": "not a list", "generalFallback": 4}}))
         self.assertEqual(self.user_agent_sent(usage), [usage.USER_AGENT])
         self.assertEqual(usage.config["buckets"], [])
         models = {"anything": self.quota(0.4)}
-        self.assertEqual(usage.select_quota(models, "gemini-4-argon", usage.config)["session"]["utilization"], 40.0)
+        self.assertEqual(usage.select_quota(models, "gemini-4-carbon", usage.config)["session"]["utilization"], 40.0)
 
     def test_an_entry_the_catalog_gets_wrong_is_left_out_and_the_rest_answer(self):
         usage = load("gemini-usage.py", self.catalog({"geminiUsage": {"generalFallback": ["general"], "buckets": [
