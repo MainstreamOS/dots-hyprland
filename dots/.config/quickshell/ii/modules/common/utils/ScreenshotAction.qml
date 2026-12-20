@@ -32,7 +32,7 @@ Singleton {
         const rw = Math.round(width);
         const rh = Math.round(height);
         const shotPath = StringUtils.shellSingleQuoteEscape(screenshotPath)
-        const cropBase = `magick ${shotPath} `
+        const cropBase = `magick '${shotPath}' `
             + `-crop ${rw}x${rh}+${rx}+${ry} +repage`
         const cropToStdout = `${cropBase} -`
         const cropInPlace = `${cropBase} '${shotPath}'`
