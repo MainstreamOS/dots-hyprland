@@ -2631,6 +2631,10 @@ Singleton {
         const map = Persistent.states?.ai?.modelThinkingLevels ?? ({});
         if (map[norm] !== undefined) return map[norm];
         if (map[id] !== undefined) return map[id];
+        // A level saved under a retired id follows it to its replacement, also
+        // when the catalog changed while the shell was not running.
+        const from = Object.keys(map).find(k => root._flattenedRetiredModels[k] === norm);
+        if (from !== undefined) return map[from];
         const groupId = root.geminiGroupId.toLowerCase();
         const defGemini = root.geminiDefaultModel.toLowerCase();
         if (norm === defGemini && map[groupId] !== undefined) return map[groupId];
@@ -2657,8 +2661,13 @@ Singleton {
                 targetLevel = "";
             } else {
                 const validLevels = root.getModelThinkingLevels(modelObj).map(item => item.id.toLowerCase());
+                // An unoffered level that this model already sends as one of its
+                // own levels (Minimal as Low, say) keeps that level.
+                const mapped = String(modelObj?.effortMap?.[storedNorm] ?? "").toLowerCase();
                 if (validLevels.includes(storedNorm)) {
                     targetLevel = storedNorm;
+                } else if (mapped && validLevels.includes(mapped) && String(modelObj.effortMap[mapped] ?? "").toLowerCase() === mapped) {
+                    targetLevel = mapped;
                 } else {
                     targetLevel = defaultLevel === "auto" ? "" : defaultLevel;
                 }
