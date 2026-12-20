@@ -77,7 +77,13 @@ Singleton {
                         Translation.tr("Couldn't open a browser for the search. Make sure a default browser is set, then try again."),
                         Translation.tr("Uploading to Google Lens…")]
                 }
-                return ["bash", "-c", `${cropInPlace} && xdg-open "${root.imageSearchEngineBaseUrl}$(${uploadAndGetUrl(screenshotPath)})" && ${cleanup}`]
+                return ["bash", "-c", `if ${cropInPlace}; then url=$(${uploadAndGetUrl(screenshotPath)}); `
+                    + `if [ -n "$url" ] && [ "$url" != null ]; then xdg-open "${root.imageSearchEngineBaseUrl}$url"; `
+                    + `else notify-send -a "$1" "$2" "$3"; fi; fi; ${cleanup}`,
+                    "_",
+                    Translation.tr("Screen snip"),
+                    Translation.tr("Image search didn't start"),
+                    Translation.tr("The screenshot upload failed for this image search engine, so nothing opened. Google Lens doesn't need an upload service.")]
                 break;
             case ScreenshotAction.Action.CharRecognition:
                 return ["bash", "-c", `${cropInPlace} && tesseract '${shotPath}' stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\n' '+' | sed 's/\\+$/\\n/') | wl-copy && ${cleanup}`]
