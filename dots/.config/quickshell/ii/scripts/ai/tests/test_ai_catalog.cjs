@@ -199,3 +199,24 @@ test('a string is translated by the catalog first, then by the shell', () => {
     assert.equal(catalog.trCatalog('toString', 'es_MX', translations, shell), 'toString');
     assert.equal(catalog.trCatalog('', 'es_MX', translations, shell), '');
 });
+
+test('the Gemini free tier line names only the free models', () => {
+    const {geminiApiCatalog} = catalog.parseCatalog(shipped).catalog;
+    const names = plain(catalog.geminiFreeTierNames(geminiApiCatalog));
+    const free = Object.values(shipped.geminiApiCatalog).filter(m => m.keyInstructionKey === 'gemini-free').map(m => m.name);
+    assert.ok(free.length > 0);
+    assert.deepEqual(names, free);
+    for (const m of Object.values(shipped.geminiApiCatalog)) {
+        if (m.keyInstructionKey !== 'gemini-free') assert.ok(!names.includes(m.name), m.name);
+    }
+    assert.deepEqual(plain(catalog.geminiFreeTierNames(undefined)), []);
+    // Every key whose instructions mention a free tier counts.
+    const probe = {
+        a: {name: 'Free', keyInstructionKey: 'gemini-free'},
+        b: {name: 'Mixed', keyInstructionKey: 'gemini-mixed'},
+        c: {name: 'Free and paid', keyInstructionKey: 'gemini-free-paid'},
+        d: {name: 'Paid', keyInstructionKey: 'gemini-paid'},
+        e: {name: 'None', keyInstructionKey: ''},
+    };
+    assert.deepEqual(plain(catalog.geminiFreeTierNames(probe)), ['Free', 'Mixed', 'Free and paid']);
+});

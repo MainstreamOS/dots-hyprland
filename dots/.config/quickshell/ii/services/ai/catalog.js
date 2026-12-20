@@ -553,6 +553,16 @@ function parseCatalog(rawTextOrObject) {
     };
 }
 
+// The Gemini group line promises a free tier, so it names only the models that have one
+// (the same keys Ai.qml's key instructions call free).
+var _geminiFreeTierKeys = ["gemini-free", "gemini-mixed", "gemini-free-paid"];
+function geminiFreeTierNames(geminiApiCatalog) {
+    if (!isPlainObject(geminiApiCatalog)) return [];
+    return Object.values(geminiApiCatalog)
+        .filter(m => isPlainObject(m) && _geminiFreeTierKeys.includes(m.keyInstructionKey))
+        .map(m => m.name);
+}
+
 // A string the catalog brings, such as the description of a model newer than
 // the shell's own translations, is looked up in the catalog first.
 function trCatalog(text, languageCode, catalogTranslations, fallbackTranslator) {

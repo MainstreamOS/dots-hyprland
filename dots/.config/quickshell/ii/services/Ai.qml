@@ -380,7 +380,7 @@ Singleton {
         const g = root._activeCatalog?.geminiGroup ?? {};
         const defId = root.geminiDefaultModel;
         const defEntry = root._activeCatalog?.geminiApiCatalog?.[defId];
-        const names = Object.values(root._activeCatalog?.geminiApiCatalog ?? {}).map(m => m.name);
+        const names = Catalog.geminiFreeTierNames(root._activeCatalog?.geminiApiCatalog);
         const listText = names.length > 0 ? names.join(", ") : "Gemini";
         return {
             "name": g.name || "Gemini",
