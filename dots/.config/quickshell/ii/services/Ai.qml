@@ -599,7 +599,7 @@ Singleton {
         // not come from the catalog.
         const existingObj = root._registry[rawSaved];
         if (existingObj && Catalog.isLocalEndpoint(existingObj.endpoint)) return;
-        const userIds = (Config.options?.ai?.extraModels ?? []).map(m => root.safeModelName(m?.model ?? ""));
+        const userIds = root._userModelIds ? root._userModelIds.split("\n") : [];
         if (userIds.includes(rawSaved)) return;
 
         const resolved = root.canonicalModelId(rawSaved);
@@ -697,7 +697,19 @@ Singleton {
     // Only ever a view of the map. Readonly so no fetch handler can hand it
     // a snapshot that stops following the models registered afterwards.
     readonly property var modelList: Object.keys(root.models)
-    readonly property var retiredModels: root._activeCatalog?.retiredModels ?? ({})
+    // A string, so a config.json rewrite with the same models doesn't re-run
+    // everything that depends on retiredModels.
+    readonly property string _userModelIds: (Config.options?.ai?.extraModels ?? []).map(m => root.safeModelName(m?.model ?? "")).join("\n")
+    // The user's own model keeps its id even when the catalog has retired
+    // that id for its own entry, as Google may still serve it.
+    readonly property var retiredModels: {
+        const raw = root._activeCatalog?.retiredModels ?? ({});
+        const userIds = root._userModelIds ? root._userModelIds.toLowerCase().split("\n") : [];
+        if (!userIds.some(id => Object.prototype.hasOwnProperty.call(raw, id))) return raw;
+        const out = Object.assign({}, raw);
+        for (const id of userIds) delete out[id];
+        return out;
+    }
     // sessions.js looks an id up once, so chains are resolved here.
     readonly property var _flattenedRetiredModels: {
         const raw = root.retiredModels ?? {};
@@ -1754,7 +1766,7 @@ Singleton {
                     const replaced = [];
                     let changed = false;
                     let currentArrived = false;
-                    const userIds = new Set((Config.options?.ai?.extraModels ?? []).map(m => root.safeModelName(m?.model ?? "")));
+                    const userIds = new Set(root._userModelIds ? root._userModelIds.split("\n") : []);
                     for (const model of dataJson) {
                         const id = root.safeModelName(model);
                         const existing = next[id]?.model === model ? next[id] : null;
