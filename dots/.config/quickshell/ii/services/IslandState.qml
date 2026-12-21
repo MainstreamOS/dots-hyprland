@@ -140,7 +140,8 @@ Singleton {
         const mirrored = [];
         for (const n of Notifications.list) {
             if (!n.phoneOrigin || NotificationPolicy.panelFor(n) !== "text") continue;
-            const base = Object.assign(NotificationPolicy.messageFor(n), { live: !!n.notification });
+            const settled = (n.summary + "\n" + n.body) === n.shownText;
+            const base = Object.assign(NotificationPolicy.messageFor(n), { live: !!n.notification && !n.suppressAlert && settled });
             const body = String(base.body || "");
             if (PhoneReactions.isReaction(body)) continue;
             if (body.includes("\n")) {
@@ -239,18 +240,31 @@ Singleton {
         lastCall = id;
     }
     property var lastMessageEntry: null
+    property var seenMessageKeys: []
+    property var seenMessageEntries: []
     onMessagesChanged: {
         IslandPhoneHistory.observeMessages(messages);
         const top = messages[0] ?? null;
         const id = top?.id || "";
+        if (!top || !id || top.live === false) return;
+        const key = id + "\n" + String(top.body || "");
+        const matchesPrevious = prev => !!prev
+            && ((!!prev.mirrored !== !!top.mirrored) || String(prev.body || "") === String(top.body || ""))
+            && (History.sameText(top, prev) || History.sameText(prev, top));
         // The native text replacing the notification already alerted for it is not news.
-        const replacesAlerted = History.sameText(top, lastMessageEntry) || History.sameText(lastMessageEntry, top);
-        if (id && id !== lastMessage && !replacesAlerted && !calls.length && top.live !== false && textAvailable) {
+        const replacesAlerted = matchesPrevious(lastMessageEntry) || seenMessageEntries.some(matchesPrevious);
+        const alreadySeen = (id === lastMessage && String(top.body || "") === String(lastMessageEntry?.body || ""))
+            || seenMessageKeys.includes(key);
+        if (!alreadySeen && !replacesAlerted && !calls.length && textAvailable) {
             alert("text");
             messageReceived(recentMessages[0]?.id || "");
         }
         lastMessage = id;
         lastMessageEntry = top;
+        if (!seenMessageKeys.includes(key)) {
+            seenMessageKeys = seenMessageKeys.concat([key]).slice(-64);
+        }
+        seenMessageEntries = seenMessageEntries.filter(prev => prev.id !== id).concat([top]).slice(-32);
     }
     onPhoneNotificationsChanged: {
         const id = phoneNotifications[0]?.id || "";

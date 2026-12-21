@@ -38,11 +38,13 @@ Singleton {
             ? Config.options.bar.island.phoneIntegration && (IslandPhonePrivacy.suppressed || IslandPanels.enabled(islandPanel))
             : Config.options.bar.island.desktopNotifications && IslandState.calls.length === 0 && IslandPanels.enabled(islandPanel))
         // Calls and messages the Island isn't showing get cards of their own above the pop-ups.
-        // Phone services off: KDE Connect's own alerts stay in the list without popping up.
-        readonly property bool phoneSilenced: phoneOrigin && !Config.options.bar.island.phoneIntegration
+        // Phone services off, or automatic phone alerts off for calls/texts: keep in the list without popping up.
+        readonly property bool phoneSilenced: phoneOrigin && (!Config.options.bar.island.phoneIntegration
+            || (!Config.options.bar.island.automaticAlerts && ["call", "text"].includes(islandPanel)))
         readonly property bool phoneCardOwned: !islandOwned && phoneOrigin
             && Config.options.bar.island.phoneIntegration
             && (IslandPhonePrivacy.suppressed || (Config.options.bar.island.automaticAlerts && ["call", "text"].includes(islandPanel)))
+        property bool suppressAlert: false
         function clearTimer() {
             timer?.stop();
             timer?.destroy();
@@ -306,7 +308,7 @@ Singleton {
         inlineReplySupported: true
         // KDE Connect can send the app and contact as separate header fields
         // instead of joining the sender and message into one HTML body.
-        extraHints: ["x-kde-display-appname", "x-kdeconnect-source-device", "x-kde-origin-name", "x-kde-eventId", "x-kde-appname", "desktop-entry", "x-mainstream-notification-key", "x-mainstream-phone-time", "x-mainstream-image-role", "x-mainstream-icon-hash"]
+        extraHints: ["x-kde-display-appname", "x-kdeconnect-source-device", "x-kde-origin-name", "x-kde-eventId", "x-kde-appname", "desktop-entry", "x-mainstream-notification-key", "x-mainstream-phone-time", "x-mainstream-image-role", "x-mainstream-icon-hash", "x-mainstream-silent"]
         keepOnReload: true
         persistenceSupported: true
 
@@ -322,6 +324,12 @@ Singleton {
             && (n.sourceApp || n.appName) === app).sort((a, b) => b.time - a.time)[0] ?? null;
     }
 
+    function isPhoneSilent(notification, phoneOrigin, islandPanel) {
+        if (!phoneOrigin || islandPanel === "call") return false;
+        const hints = notification?.hints;
+        return hints?.["x-mainstream-silent"] === true || hints?.["suppress-sound"] === true;
+    }
+
     function receiveNotification(notification) {
         notification.tracked = true;
         if (!root.historyReady) {
@@ -334,16 +342,27 @@ Singleton {
             "text": action.text,
         }));
         const notificationId = notification.id + root.idOffset;
+        const phoneOrigin = IslandNotificationPolicy.isPhone(notification);
+        const islandPanel = IslandNotificationPolicy.panelFor(notification);
+        const sourceApp = notification.hints?.["x-kde-display-appname"] || notification.appName;
         const phoneKey = notification.hints?.["x-mainstream-notification-key"] || "";
         const previous = root.list.find(n => n.notificationId === notificationId)
             || (phoneKey ? root.list.find(n => n.phoneKey === phoneKey) : null)
+            || (phoneOrigin && islandPanel !== "call" && !phoneKey && (notification.summary || notification.body)
+                ? root.list.find(n => n.phoneOrigin && n.islandPanel !== "call"
+                    && (n.sourceApp || n.appName) === sourceApp
+                    && n.summary === notification.summary && n.body === notification.body)
+                : null)
             || (notification.lastGeneration ? root.savedCopyOf(notification) : null);
-        // A notification kept through a shell reload was shown before it: it is listed
-        // again, but never popped up or announced to the Island a second time.
-        const replay = notification.lastGeneration || !!previous && !!phoneKey && notification.hints?.["suppress-sound"] === true
+        // A notification kept through a shell reload or re-synced silently / with unchanged content
+        // stays listed without popping up or alerting the Island a second time.
+        const phoneSilent = root.isPhoneSilent(notification, phoneOrigin, islandPanel);
+        const sameContent = !!previous && phoneOrigin && islandPanel !== "call"
+            && (!phoneKey || previous.phoneKey === phoneKey)
             && previous.summary === notification.summary && previous.body === notification.body
-            && previous.sourceApp === (notification.hints?.["x-kde-display-appname"] || notification.appName)
-            && previous.iconHash === (notification.hints?.["x-mainstream-icon-hash"] || "");
+            && (previous.sourceApp || previous.appName) === sourceApp;
+        const replay = notification.lastGeneration || sameContent;
+        const suppressAlert = replay || phoneSilent;
         const retainedImage = !notification.image && previous?.iconHash
             && previous.iconHash === notification.hints?.["x-mainstream-icon-hash"]
             && previous.image.startsWith("file:") ? previous.image : "";
@@ -360,6 +379,7 @@ Singleton {
             "lastImageHash": retainedImage ? previous.iconHash : "",
             "time": replay ? (previous?.time ?? Date.now()) : Date.now(),
             "shownText": notification.summary + "\n" + notification.body,
+            "suppressAlert": suppressAlert,
         });
         root.list = root.list.filter(n => n !== previous && n.notificationId !== notificationId).concat([newNotifObject]);
         if (previous) {
@@ -373,7 +393,7 @@ Singleton {
             root.inspectKdeNotification(newNotifObject);
         }
 
-        if (!replay) {
+        if (!suppressAlert) {
             root.showPopup(newNotifObject);
             root.notify(newNotifObject);
         }
@@ -386,7 +406,8 @@ Singleton {
         // notification signal only fires when a new server ID is allocated.
         const text = notif.summary + "\n" + notif.body;
         const newText = text !== notif.shownText;
-        notif.shownText = text;
+        const phoneSilent = root.isPhoneSilent(notif.notification, notif.phoneOrigin, notif.islandPanel);
+        notif.suppressAlert = newText ? phoneSilent : (notif.suppressAlert || phoneSilent);
         if (newText)
             notif.time = Date.now();
         // Image and hints change separately. Copy after both have settled so
@@ -397,9 +418,10 @@ Singleton {
         } else if (!notif.sourceImage) notif.cachedImage = "";
         notif.savedActions = notif.rawActions;
         notif.savedCanReply = notif.notification.hasInlineReply || notif.rawActions.some(a => IslandNotificationPolicy.isReplyAction(a));
+        notif.shownText = text;
         root.inspectKdeNotification(notif);
         root.triggerListChange();
-        if (newText) {
+        if (newText && !phoneSilent) {
             root.showPopup(notif, false);
             root.notify(notif);
         }
