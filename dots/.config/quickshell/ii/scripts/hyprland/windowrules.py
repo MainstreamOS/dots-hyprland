@@ -48,6 +48,7 @@ EFFECTS = {
     "noDim":          ("no_dim", "bool"),
     "rounding":       ("rounding", "int"),
     "suppressEvent":  ("suppress_event", "string"),
+    "titleBar":       ("hyprbars:no_bar", "titlebar"),
 }
 
 MATCHES = {
@@ -106,6 +107,8 @@ def _type_ok(kind, value):
         return (isinstance(value, (list, tuple)) and len(value) == 2
                 and all(isinstance(n, (int, float)) and not isinstance(n, bool)
                         for n in value))
+    if kind == "titlebar":
+        return value in ("on", "off")
     return isinstance(value, str)
 
 
@@ -157,9 +160,30 @@ def compile_lua(rules):
     out = ["-- Written by the settings page; edits here are overwritten.",
            "-- Rules of your own belong in custom/, which nothing regenerates.",
            ""]
-    for rule in rules:
-        if not rule.get("enabled", True):
-            continue
+    enabled_rules = [r for r in rules if r.get("enabled", True)]
+    has_tb = any((r.get("effects") or {}).get("titleBar") in ("on", "off")
+                 for r in enabled_rules)
+    wants_on = any((r.get("effects") or {}).get("titleBar") == "on"
+                   for r in enabled_rules)
+    # Lets plugins.lua keep hyprbars active when global Title Bars are off
+    # but a per-app rule explicitly asks for one.
+    out.append(f"MainstreamUserRuleWantsTitleBar = {'true' if wants_on else 'false'}")
+    if has_tb:
+        out.append("local _ms_hb = hl.plugin and hl.plugin.hyprbars and hl.plugin.hyprbars.add_button ~= nil")
+        if wants_on:
+            out.append('local _ms_r_ok, _ms_readers = pcall(require, "hyprland.readers")')
+            out.append('local _ms_tb_off = _ms_r_ok and not _ms_readers.customFlag("titlebars")')
+            out.append("if _ms_hb and _ms_tb_off then")
+            out.append('    hl.window_rule({match = {class = ".*"}, ["hyprbars:no_bar"] = true})')
+            out.append("end")
+        out.append("local function _ms_rule(r, no_bar, only_tb)")
+        out.append("    if no_bar ~= nil then")
+        out.append('        if _ms_hb then r["hyprbars:no_bar"] = no_bar')
+        out.append("        elseif only_tb then return end")
+        out.append("    end")
+        out.append("    hl.window_rule(r)")
+        out.append("end")
+    for rule in enabled_rules:
         parts = []
         match = rule.get("match") or {}
         mparts = []
@@ -173,12 +197,24 @@ def compile_lua(rules):
                 mparts.append(f"{lua_key} = {lua_string(v)}")
         parts.append("match = {" + ", ".join(mparts) + "}")
         effects = rule.get("effects") or {}
+        tb = effects.get("titleBar")
+        other_effects = 0
         for k, (lua_key, kind) in EFFECTS.items():
+            if k == "titleBar":
+                continue
             if k in effects and effects[k] is not None:
                 parts.append(f"{lua_key} = {render_effect(kind, effects[k])}")
-        for c in rule.get("custom") or []:
+                other_effects += 1
+        custom = rule.get("custom") or []
+        for c in custom:
             parts.append(f"{c['field']} = {c['value']}")
-        out.append("hl.window_rule({" + ", ".join(parts) + "})")
+            other_effects += 1
+        if tb in ("on", "off"):
+            no_bar = "false" if tb == "on" else "true"
+            only_tb = "true" if other_effects == 0 else "false"
+            out.append("_ms_rule({" + ", ".join(parts) + f"}}, {no_bar}, {only_tb})")
+        else:
+            out.append("hl.window_rule({" + ", ".join(parts) + "})")
     return "\n".join(out) + "\n"
 
 

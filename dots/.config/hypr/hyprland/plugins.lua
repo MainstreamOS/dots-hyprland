@@ -421,7 +421,9 @@ local function applyPluginConfig()
 
     -- hyprbars config + buttons — also probed before apply.
     if hyprbarsActive() and keyAvailable("plugin:hyprbars:bar_height") then
-        local tbOn = titleBarsEnabled()
+        -- Keep hyprbars active when global Title Bars are off if a user window
+        -- rule asks to show one; userrules.lua hides every other window's bar.
+        local tbOn = titleBarsEnabled() or (MainstreamUserRuleWantsTitleBar == true)
         local mode = colorMode()
         -- Built first so a key that only a newer build knows can be added
         -- below, and left out entirely for an older one.

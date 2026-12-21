@@ -3959,5 +3959,9 @@
   "Couldn't open a browser for the search. Make sure a default browser is set, then try again.": "Couldn't open a browser for the search. Make sure a default browser is set, then try again.",
   "Uploading to Google Lens…": "Uploading to Google Lens…",
   "Online | Google's model\nSuccessor to Gemini 4 Hydrogen: fast and efficient for everyday coding and high-volume work, with a free tier.": "Online | Google's model\nSuccessor to Gemini 4 Hydrogen: fast and efficient for everyday coding and high-volume work, with a free tier.",
-  "The screenshot upload failed for this image search engine, so nothing opened. Google Lens doesn't need an upload service.": "The screenshot upload failed for this image search engine, so nothing opened. Google Lens doesn't need an upload service."
+  "The screenshot upload failed for this image search engine, so nothing opened. Google Lens doesn't need an upload service.": "The screenshot upload failed for this image search engine, so nothing opened. Google Lens doesn't need an upload service.",
+  "Show title bar": "Show title bar",
+  "Hide title bar": "Hide title bar",
+  "show title bar": "show title bar",
+  "no title bar": "no title bar"
 }

@@ -54,6 +54,7 @@ ContentSection {
     property bool dNoRounding: false
     property bool dNoDim: false
     property bool dNoAnim: false
+    property string dTitleBar: ""
     property bool dTearing: false
     property bool dKeepAspect: false
     property string dIdleInhibit: ""
@@ -68,7 +69,7 @@ ContentSection {
     readonly property var editorEffectKeys: [
         "opacity", "noBlur", "float", "size", "center", "workspace", "pin",
         "fullscreen", "maximize", "borderSize", "noShadow", "rounding", "noDim",
-        "noAnim", "tearing", "keepAspect", "idleInhibit"]
+        "noAnim", "titleBar", "tearing", "keepAspect", "idleInhibit"]
 
     readonly property var idleInhibitOptions: [
         { displayName: Translation.tr("Allow sleep"), value: "" },
@@ -108,7 +109,7 @@ ContentSection {
         && (root.dOpacityOn || root.dNoBlur || root.dFloat || root.dWorkspaceOn
             || root.dPin || root.dFullscreen || root.dMaximize
             || root.dNoBorder || root.dNoShadow || root.dNoRounding || root.dNoDim
-            || root.dNoAnim || root.dTearing || root.dKeepAspect
+            || root.dNoAnim || root.dTitleBar.length > 0 || root.dTearing || root.dKeepAspect
             || root.dIdleInhibit.length > 0
             || root.dCustom.some(c => c.field.length > 0 && c.value.length > 0)
             || Object.keys(root.dExtraEffects).length > 0)
@@ -176,6 +177,8 @@ ContentSection {
         if (e.rounding === 0) parts.push(Translation.tr("square corners"));
         if (e.noDim) parts.push(Translation.tr("never dimmed"));
         if (e.noAnim) parts.push(Translation.tr("no animation"));
+        if (e.titleBar === "on") parts.push(Translation.tr("show title bar"));
+        else if (e.titleBar === "off") parts.push(Translation.tr("no title bar"));
         if (e.tearing) parts.push(Translation.tr("tearing"));
         if (e.keepAspect) parts.push(Translation.tr("keeps aspect"));
         if (e.idleInhibit) parts.push(Translation.tr("keeps screen awake"));
@@ -270,6 +273,7 @@ ContentSection {
         root.dNoRounding = e.rounding === 0;
         root.dNoDim = e.noDim === true;
         root.dNoAnim = e.noAnim === true;
+        root.dTitleBar = (e.titleBar === "on" || e.titleBar === "off") ? e.titleBar : "";
         root.dTearing = e.tearing === true;
         root.dKeepAspect = e.keepAspect === true;
         root.dIdleInhibit = e.idleInhibit ?? "";
@@ -312,6 +316,7 @@ ContentSection {
         if (root.dNoRounding) effects.rounding = 0;
         if (root.dNoDim) effects.noDim = true;
         if (root.dNoAnim) effects.noAnim = true;
+        if (root.dTitleBar.length > 0) effects.titleBar = root.dTitleBar;
         if (root.dTearing) effects.tearing = true;
         if (root.dKeepAspect) effects.keepAspect = true;
         if (root.dIdleInhibit.length > 0) effects.idleInhibit = root.dIdleInhibit;
@@ -870,6 +875,26 @@ ContentSection {
                         onCheckedChanged: root.dNoAnim = checked
                     }
                     Item { Layout.fillWidth: true }
+                }
+
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        text: Translation.tr("Show title bar")
+                        checked: root.dTitleBar === "on"
+                        onCheckedChanged: {
+                            if (checked) root.dTitleBar = "on";
+                            else if (root.dTitleBar === "on") root.dTitleBar = "";
+                        }
+                    }
+                    ConfigSwitch {
+                        text: Translation.tr("Hide title bar")
+                        checked: root.dTitleBar === "off"
+                        onCheckedChanged: {
+                            if (checked) root.dTitleBar = "off";
+                            else if (root.dTitleBar === "off") root.dTitleBar = "";
+                        }
+                    }
                 }
 
                 ContentSubsectionLabel {
