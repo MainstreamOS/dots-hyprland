@@ -49,13 +49,20 @@ Scope {
             // These panels use pointer controls. Taking keyboard focus here
             // makes an open sidebar's focus grab repeatedly exclude and
             // reinclude the island as the pointer moves between surfaces,
-            // Inline editors borrow focus only while visible, and yield it
-            // while another popup or modal screen is open.
+            // Empty inline editors use OnDemand + GlobalFocusGrab so clicking outside
+            // closes the island; once text is typed, Exclusive holds focus until Esc or Send.
+            readonly property bool otherDismissableOpen: GlobalFocusGrab.dismissable.some(w => w !== window)
+            readonly property bool inlineFocusActive: !window.drawerRequested && window.expanded
+                && !GlobalStates.overviewOpen && !GlobalStates.sessionOpen
+                && !window.otherDismissableOpen
+                && (content.item?.needsKeyboardFocus ?? false)
+            readonly property bool inlineHasDraft: window.inlineFocusActive && (content.item?.hasDraft ?? false)
+            readonly property bool inlineGrabActive: window.inlineFocusActive && !window.inlineHasDraft
             WlrLayershell.keyboardFocus: GlobalStates.scrollOverviewOpen ? WlrKeyboardFocus.None
                 : window.drawerRequested ? WlrKeyboardFocus.OnDemand
-                : window.expanded && !GlobalStates.overviewOpen && !GlobalStates.sessionOpen
-                    && GlobalFocusGrab.dismissable.length === 0 && (content.item?.needsKeyboardFocus ?? false)
-                    ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+                : window.inlineHasDraft ? WlrKeyboardFocus.Exclusive
+                : window.inlineFocusActive ? WlrKeyboardFocus.OnDemand
+                : WlrKeyboardFocus.None
             Component.onCompleted: GlobalFocusGrab.addPersistent(window)
             Component.onDestruction: {
                 GlobalFocusGrab.removeDismissable(window);
@@ -97,12 +104,47 @@ Scope {
                 content.item.focusSearch();
                 GlobalFocusGrab.focus(window);
             }
+            onOtherDismissableOpenChanged: {
+                if (otherDismissableOpen && !window.drawerRequested && content.item?.releaseFocus)
+                    content.item.releaseFocus();
+            }
+            onInlineFocusActiveChanged: {
+                if (inlineFocusActive) {
+                    closeTimer.stop();
+                    Qt.callLater(window.focusInline);
+                } else if (!window.drawerRequested) {
+                    GlobalFocusGrab.removeDismissable(window);
+                }
+            }
+            onInlineGrabActiveChanged: {
+                if (inlineGrabActive) {
+                    GlobalFocusGrab.focus(window);
+                    Qt.callLater(window.focusInline);
+                } else if (!window.drawerRequested) {
+                    GlobalFocusGrab.removeDismissable(window);
+                }
+            }
+            function focusInline() {
+                if (!window.inlineFocusActive || !content.item?.focusInlineInput) return;
+                content.item.focusInlineInput();
+            }
+            function dismissInlineFocus() {
+                if (content.item?.releaseFocus) content.item.releaseFocus();
+                GlobalFocusGrab.removeDismissable(window);
+                closeTimer.stop();
+                window.opened = false;
+                if (IslandState.alertOpen && IslandState.calls.length === 0)
+                    IslandState.alertOpen = false;
+            }
             Connections {
                 target: window.contentItem.Window.window
                 function onActiveChanged() {
-                    if (!window.drawerRequested) return;
-                    if (window.drawerYielding && !window.contentItem.Window.active) window.dismissDrawer();
-                    else if (window.contentItem.Window.active) Qt.callLater(window.focusDrawer);
+                    if (window.drawerRequested) {
+                        if (window.drawerYielding && !window.contentItem.Window.active) window.dismissDrawer();
+                        else if (window.contentItem.Window.active) Qt.callLater(window.focusDrawer);
+                    } else if (window.inlineFocusActive && window.contentItem.Window.active) {
+                        Qt.callLater(window.focusInline);
+                    }
                 }
             }
             Connections {
@@ -120,7 +162,10 @@ Scope {
                     // keyboard focus; removing it sooner can clear both popups.
                     if (!window.contentItem.Window.active) window.dismissDrawer();
                 }
-                function onDismissed() { if (window.drawerRequested) window.dismissDrawer(); }
+                function onDismissed() {
+                    if (window.drawerRequested) window.dismissDrawer();
+                    else if (window.inlineGrabActive) window.dismissInlineFocus();
+                }
             }
             property bool superShow: false
             readonly property bool superHeld: visible && Config.options.bar.autoHide.enable
@@ -805,9 +850,9 @@ Scope {
             Component { id: timers; TimersPanel {} }
             Component { id: system; SystemPanel { screen: window.screen } }
             Component { id: resources; ResourcesPanel {} }
-            Component { id: call; PhonePanel { calls: true } }
-            Component { id: messages; PhonePanel { calls: false } }
-            Component { id: notifications; NotificationsPanel {} }
+            Component { id: call; PhonePanel { calls: true; onDismissed: window.dismissInlineFocus() } }
+            Component { id: messages; PhonePanel { calls: false; onDismissed: window.dismissInlineFocus() } }
+            Component { id: notifications; NotificationsPanel { onDismissed: window.dismissInlineFocus() } }
             Component { id: localSend; LocalSendPanel {} }
         }
     }

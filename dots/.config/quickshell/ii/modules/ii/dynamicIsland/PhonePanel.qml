@@ -44,9 +44,23 @@ ColumnLayout {
     }
     property bool replying: false
     property bool replySent: false
+    signal dismissed()
 
-    readonly property bool busy: callbackPending || !!pendingRequest || replying || replySent || recordingVoice || (canReply && quickReplyInput.text.trim().length > 0)
+    readonly property bool hasDraft: canReply && quickReplyInput.text.trim().length > 0
+    readonly property bool busy: callbackPending || !!pendingRequest || replying || replySent || recordingVoice
     readonly property bool needsKeyboardFocus: canReply && (replying || recordingVoice || quickReplyInput.focus || quickReplyInput.activeFocus)
+
+    function releaseFocus(): void {
+        if (root.recordingVoice) voiceRecordProc.cancel();
+        root.replying = false;
+        root.composing = false;
+        quickReplyInput.focus = false;
+    }
+
+    function focusInlineInput(): void {
+        if (root.recordingVoice) replyBar.forceActiveFocus();
+        else if (root.canReply && root.replying) quickReplyInput.forceActiveFocus();
+    }
 
     function resetSendFeedback(): void {
         sendSuccess.stop();
@@ -610,9 +624,8 @@ ColumnLayout {
                         IslandState.messageDrafts = Object.assign({}, IslandState.messageDrafts, {[root.draftKey]: text});
                 }
                 Keys.onEscapePressed: {
-                    root.replying = false;
-                    quickReplyInput.focus = false;
-                    root.composing = false;
+                    root.releaseFocus();
+                    root.dismissed();
                 }
                 onFocusChanged: {
                     if (focus) root.replying = true;

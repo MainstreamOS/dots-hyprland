@@ -175,8 +175,18 @@ ColumnLayout {
     }
 
     property bool replying: false
-    readonly property bool busy: replying || replyInput.focus || replyInput.activeFocus || replyInput.text.trim().length > 0
+    signal dismissed()
+    readonly property bool hasDraft: replying && replyInput.text.trim().length > 0
+    readonly property bool busy: replying || replyInput.focus || replyInput.activeFocus
     readonly property bool needsKeyboardFocus: replying || replyInput.focus || replyInput.activeFocus
+
+    function releaseFocus(): void {
+        cancelReply();
+    }
+
+    function focusInlineInput(): void {
+        if (root.replying) replyInput.forceActiveFocus();
+    }
     readonly property var liveNotif: root.entry?.notificationId !== undefined
         ? (Notifications.list.find(n => n.notificationId === root.entry.notificationId) ?? null)
         : null
@@ -390,7 +400,10 @@ ColumnLayout {
                 colBackground: "transparent"
                 placeholderText: root.entryReplyPlaceholder || Translation.tr("Reply…")
                 onAccepted: root.submitReply()
-                Keys.onEscapePressed: root.cancelReply()
+                Keys.onEscapePressed: {
+                    root.cancelReply();
+                    root.dismissed();
+                }
             }
 
             RippleButton {

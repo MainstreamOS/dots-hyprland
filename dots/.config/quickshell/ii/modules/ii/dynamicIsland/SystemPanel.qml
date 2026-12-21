@@ -41,6 +41,10 @@ ColumnLayout {
             if (n && n.askingPassword) n.askingPassword = false;
         });
     }
+    function releaseFocus(): void {
+        releasePasswordPrompts();
+        wifiDrawerOpen = false;
+    }
     onWifiDrawerOpenChanged: if (!wifiDrawerOpen) releasePasswordPrompts()
     function stopBluetoothDiscovery(): void {
         if (discoveryAdapter) discoveryAdapter.discovering = false;
