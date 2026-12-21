@@ -10,10 +10,14 @@
 
 set -euo pipefail
 
-SYS_VENDOR="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
-PRODUCT_NAME="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
-CPU_VENDOR="$(awk '$1 == "vendor_id" {print $3; exit}' /proc/cpuinfo 2>/dev/null || true)"
-CPU_MODEL="$(awk '$1 == "model" && $2 == ":" {print $3; exit}' /proc/cpuinfo 2>/dev/null || true)"
+SYS_ROOT="${MAINSTREAM_SYS_ROOT:-/sys}"
+PROC_ROOT="${MAINSTREAM_PROC_ROOT:-/proc}"
+ROOT="${MAINSTREAM_ROOT:-}"
+
+SYS_VENDOR="$(cat "$SYS_ROOT/class/dmi/id/sys_vendor" 2>/dev/null || true)"
+PRODUCT_NAME="$(cat "$SYS_ROOT/class/dmi/id/product_name" 2>/dev/null || true)"
+CPU_VENDOR="$(awk '$1 == "vendor_id" {print $3; exit}' "$PROC_ROOT/cpuinfo" 2>/dev/null || true)"
+CPU_MODEL="$(awk '$1 == "model" && $2 == ":" {print $3; exit}' "$PROC_ROOT/cpuinfo" 2>/dev/null || true)"
 [[ "$CPU_MODEL" =~ ^[0-9]+$ ]] || CPU_MODEL=0
 
 log() {
@@ -23,7 +27,7 @@ log() {
 # A real system battery, not a mouse's or a UPS's.
 battery_present() {
     local bat
-    for bat in /sys/class/power_supply/*; do
+    for bat in "$SYS_ROOT"/class/power_supply/*; do
         [[ -r "$bat/type" && "$(< "$bat/type")" == Battery ]] || continue
         [[ -r "$bat/present" && "$(< "$bat/present")" == 1 ]] || continue
         [[ -r "$bat/scope" && "$(< "$bat/scope")" == Device ]] && continue
@@ -34,10 +38,11 @@ battery_present() {
 
 pci_has() {
     local dev id
-    for dev in /sys/bus/pci/devices/*; do
+    for dev in "$SYS_ROOT"/bus/pci/devices/*; do
         [[ -r "$dev/vendor" && -r "$dev/device" ]] || continue
         id="$(< "$dev/vendor"):$(< "$dev/device")"
         id="${id//0x/}"
+        id="${id,,}"
         [[ " $* " == *" $id "* ]] && return 0
     done
     return 1
@@ -65,7 +70,26 @@ needs_broadcom_wl() {
 # silences a speaker. 7.4 dropped that, so the replacement driver is only for 7.3.
 needs_tas2783_stereo_fix() {
     [[ "$SYS_VENDOR" =~ ^(HP|Hewlett-Packard) && "$(uname -r)" == 7.3.* ]] || return 1
-    compgen -G '/sys/bus/soundwire/devices/sdw:*:*:0102:0000:*:*' >/dev/null && available mainstream-tas2783-dkms
+    compgen -G "$SYS_ROOT/bus/soundwire/devices/sdw:*:*:0102:0000:*:*" >/dev/null && available mainstream-tas2783-dkms
+}
+
+# Laptops with MIPI cameras (Intel IPU3/IPU6/IPU7/IPU8, Qualcomm CAMSS) capture raw Bayer
+# streams that reach apps through libcamera and PipeWire rather than plain V4L2.
+has_mipi_camera() {
+    # Intel IPU3 (9d32), IPU6 (9a19, 4e19, 465d, 462e, a75d, 7d19), IPU7/7.5 (645d, b05d).
+    pci_has 8086:9d32 8086:9a19 8086:4e19 8086:465d 8086:462e 8086:a75d 8086:7d19 8086:645d 8086:b05d && return 0
+    local dev drv
+    for dev in "$SYS_ROOT"/bus/pci/devices/*; do
+        [[ -L "$dev/driver" ]] || continue
+        drv="$(readlink "$dev/driver" 2>/dev/null || true)"
+        case "${drv##*/}" in
+            intel-ipu6|intel-ipu7|intel-ipu8|ipu3-cio2) return 0 ;;
+        esac
+    done
+    for dev in "$SYS_ROOT"/bus/platform/drivers/qcom-camss/*; do
+        [[ -L "$dev" && "${dev##*/}" != "module" ]] && return 0
+    done
+    return 1
 }
 
 # A package the repositories do not carry yet is left out, so the install never fails on it.
@@ -124,6 +148,10 @@ print_packages() {
     is_intel_hybrid_laptop && packages+=(intel-lpmd)
     needs_broadcom_wl && mapfile -t -O "${#packages[@]}" packages < <(dkms_packages broadcom-wl-dkms)
     needs_tas2783_stereo_fix && mapfile -t -O "${#packages[@]}" packages < <(dkms_packages mainstream-tas2783-dkms)
+    if has_mipi_camera; then
+        available pipewire-libcamera && packages+=(pipewire-libcamera)
+        available gst-plugin-pipewire && packages+=(gst-plugin-pipewire)
+    fi
     (( ${#packages[@]} )) && printf '%s\n' "${packages[@]}"
     return 0
 }
@@ -234,6 +262,163 @@ apply_hp_tas2783_firmware() {
     return 0
 }
 
+# ── MIPI / Intel IPU cameras (PipeWire browser capture) ────────────────────
+# Chromium-family browsers and Firefox/Zen keep PipeWire camera capture off by default and open
+# raw /dev/video* nodes directly, which lights up a MIPI camera's LED without producing video.
+# Enable PipeWire camera capture only on MIPI hardware (leaving USB UVC machines on stock V4L2),
+# and record each target once so a user who turns it off later keeps their choice.
+_mipi_ledger_has() {
+    local ledger="$ROOT/var/lib/mainstream/hardware-quirks/mipi-camera-browsers.applied"
+    grep -qxF -- "$1" "$ledger" 2>/dev/null
+}
+
+_mipi_ledger_mark() {
+    local ledger="$ROOT/var/lib/mainstream/hardware-quirks/mipi-camera-browsers.applied"
+    mkdir -p "${ledger%/*}" && printf '%s\n' "$1" >> "$ledger"
+}
+
+_enable_chromium_pipewire_camera() {
+    local file="$1" create="${2:-0}" uid="${3:-}" gid="${4:-}"
+    local feature="WebRtcPipeWireCamera" key="${file#"$ROOT"}" args tmp
+    _mipi_ledger_has "$key" && return 1
+
+    if [[ ! -f "$file" ]]; then
+        (( create )) || return 1
+        [[ -d "$(dirname "$file")" ]] || return 1
+        tmp="$(mktemp "$(dirname "$file")/.mainstream-flags.XXXXXX")" || return 1
+        printf -- '--enable-features=%s\n' "$feature" > "$tmp"
+        chmod 0644 "$tmp"
+        [[ $EUID -eq 0 && -n "$uid" && -n "$gid" ]] && chown "$uid:$gid" "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$file"
+        _mipi_ledger_mark "$key"
+        return 0
+    fi
+
+    args="$(sed -E 's/(^|[[:space:]])#.*$//' "$file")"
+    if grep -qE -- "(^|[[:space:]])--enable-features=([^[:space:]]*,)?$feature([,:<[:space:]]|\$)" <<<"$args"; then
+        _mipi_ledger_mark "$key"
+        return 1
+    fi
+
+    tmp="$(mktemp "$(dirname "$file")/.mainstream-flags.XXXXXX")" || return 1
+    if grep -qE -- '(^|[[:space:]])--enable-features=' <<<"$args"; then
+        sed -E \
+            -e "s/^(([^#]*[[:space:]])?--enable-features=[^[:space:]#]*)/\1,$feature/" \
+            -e "s/--enable-features=,$feature/--enable-features=$feature/" \
+            "$file" > "$tmp"
+    else
+        cat "$file" > "$tmp"
+        if [[ -s "$tmp" && -n "$(tail -c1 "$tmp")" ]]; then
+            printf '\n' >> "$tmp"
+        fi
+        printf -- '--enable-features=%s\n' "$feature" >> "$tmp"
+    fi
+    chmod --reference="$file" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+    if [[ $EUID -eq 0 ]]; then
+        chown --reference="$file" "$tmp" 2>/dev/null || true
+    fi
+    mv -f "$tmp" "$file"
+    _mipi_ledger_mark "$key"
+    return 0
+}
+
+_enable_gecko_pipewire_camera() {
+    local browser="$1" seed="$2"
+    local policy="$ROOT/etc/$browser/policies/policies.json" key="/etc/$browser/policies/policies.json"
+    local src tmp
+    _mipi_ledger_has "$key" && return 1
+    command -v jq >/dev/null 2>&1 || return 1
+
+    if [[ ! -f "$policy" ]]; then
+        case "$browser" in
+            firefox) [[ -x "$ROOT/usr/bin/firefox" || -d "$ROOT/usr/lib/firefox" ]] || return 1 ;;
+            zen)     [[ -x "$ROOT/usr/bin/zen-browser" || -d "$ROOT/opt/zen-browser-bin" || -d "$ROOT/usr/lib/zen-browser" ]] || return 1 ;;
+            *)       return 1 ;;
+        esac
+    fi
+
+    if [[ -f "$policy" ]]; then
+        src="$(cat "$policy")"
+    elif [[ -n "$seed" && -f "$seed" ]]; then
+        # A file under /etc/<browser>/policies shadows the distribution policy file, so start
+        # from the browser's baseline when creating one.
+        src="$(cat "$seed")"
+    else
+        src='{}'
+    fi
+
+    # Leave malformed or non-object policy files untouched.
+    jq -e 'type == "object" and ((.policies // {}) | type == "object") and (((.policies.Preferences) // {}) | type == "object")' <<<"$src" >/dev/null 2>&1 || return 1
+
+    if jq -e '.policies.Preferences["media.webrtc.camera.allow-pipewire"] != null' <<<"$src" >/dev/null 2>&1; then
+        _mipi_ledger_mark "$key"
+        return 1
+    fi
+
+    mkdir -p "$(dirname "$policy")"
+    tmp="$(mktemp "$(dirname "$policy")/.mainstream-policy.XXXXXX")" || return 1
+    if ! jq '.policies = (.policies // {}) | .policies.Preferences = (.policies.Preferences // {}) | .policies.Preferences["media.webrtc.camera.allow-pipewire"] = {"Value": true, "Status": "default"}' <<<"$src" > "$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if [[ -f "$policy" ]]; then
+        chmod --reference="$policy" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+        [[ $EUID -eq 0 ]] && chown --reference="$policy" "$tmp" 2>/dev/null || true
+    else
+        chmod 0644 "$tmp"
+    fi
+    mv -f "$tmp" "$policy"
+    _mipi_ledger_mark "$key"
+    return 0
+}
+
+apply_mipi_camera_quirk() {
+    has_mipi_camera || return 0
+    local changed=false has_chromium=0 f u _ uid gid _ home shell
+    local flag_files=(chromium-flags.conf chrome-flags.conf brave-flags.conf thorium-flags.conf electron-flags.conf)
+
+    if [[ -x "$ROOT/usr/bin/chromium" || -f "$ROOT/usr/share/applications/chromium.desktop" ]]; then
+        has_chromium=1
+    fi
+
+    if [[ -d "$ROOT/etc/skel/.config" ]]; then
+        for f in "${flag_files[@]}"; do
+            local create=0
+            [[ "$f" == "chromium-flags.conf" ]] && create="$has_chromium"
+            if _enable_chromium_pipewire_camera "$ROOT/etc/skel/.config/$f" "$create"; then
+                changed=true
+            fi
+        done
+    fi
+
+    if [[ -r "$ROOT/etc/passwd" ]]; then
+        while IFS=: read -r u _ uid gid _ home shell; do
+            [[ "$uid" =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid < 60000 )) || continue
+            grep -qxF -- "$shell" "$ROOT/etc/shells" 2>/dev/null || continue
+            [[ -d "$ROOT$home/.config" ]] || continue
+            for f in "${flag_files[@]}"; do
+                local create=0
+                [[ "$f" == "chromium-flags.conf" ]] && create="$has_chromium"
+                if _enable_chromium_pipewire_camera "$ROOT$home/.config/$f" "$create" "$uid" "$gid"; then
+                    changed=true
+                fi
+            done
+        done < "$ROOT/etc/passwd"
+    fi
+
+    _enable_gecko_pipewire_camera firefox "$ROOT/usr/lib/firefox/distribution/policies.json" && changed=true
+    if [[ -f "$ROOT/opt/zen-browser-bin/distribution/policies.json" ]]; then
+        _enable_gecko_pipewire_camera zen "$ROOT/opt/zen-browser-bin/distribution/policies.json" && changed=true
+    else
+        _enable_gecko_pipewire_camera zen "$ROOT/usr/lib/zen-browser/distribution/policies.json" && changed=true
+    fi
+
+    if $changed; then
+        log "Enabled PipeWire camera capture in browsers for this MIPI camera."
+    fi
+    return 0
+}
+
 main() {
     case "${1:-}" in
         --packages) print_packages; return ;;
@@ -244,6 +429,7 @@ main() {
     apply_apple_quirks
     apply_intel_power_services
     apply_hp_tas2783_firmware
+    apply_mipi_camera_quirk
 }
 
 main "$@"

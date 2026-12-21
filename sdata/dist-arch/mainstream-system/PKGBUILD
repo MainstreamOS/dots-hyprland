@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=60
+pkgrel=61
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -85,6 +85,8 @@ source=(
   paccache-uninstalled.conf
   hibernate-resume-supported.conf
   mainstream-hardware-quirks
+  camera-wait-access
+  10-mainstream-camera-access.conf
   system-security
   helper-common.sh
   org.mainstreamos.system-security.policy
@@ -119,7 +121,7 @@ sha256sums=(
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
   SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
-  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+  SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 )
 
 build() {
@@ -143,6 +145,9 @@ package() {
   install -Dm755 "$srcdir/mainstream-repair"            "$pkgdir/usr/bin/mainstream-repair"
   install -Dm755 "$srcdir/mainstream-hardware-quirks"    "$pkgdir/usr/lib/mainstream/mainstream-hardware-quirks"
   ln -sf /usr/lib/mainstream/mainstream-hardware-quirks  "$pkgdir/usr/bin/mainstream-hardware-quirks"
+  install -Dm755 "$srcdir/camera-wait-access"            "$pkgdir/usr/lib/mainstream/camera-wait-access"
+  install -Dm644 "$srcdir/10-mainstream-camera-access.conf" \
+      "$pkgdir/usr/lib/systemd/user/wireplumber.service.d/10-mainstream-camera-access.conf"
   install -Dm644 "$srcdir/hyprbars-rebuild.service"      "$pkgdir/usr/lib/systemd/system/hyprbars-rebuild.service"
   install -Dm644 "$srcdir/hyprbars-rebuild.timer"        "$pkgdir/usr/lib/systemd/system/hyprbars-rebuild.timer"
   install -Dm644 "$srcdir/scrolloverview-rebuild.service" "$pkgdir/usr/lib/systemd/system/scrolloverview-rebuild.service"

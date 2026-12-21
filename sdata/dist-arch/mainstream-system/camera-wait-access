@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs before WirePlumber starts. libcamera opens /dev/media* once at startup
+# and does not rescan when logind finishes granting seat uaccess a moment after
+# login. Wait briefly for uaccess on non-UVC (MIPI/IPU) media devices only;
+# USB UVC cameras are watched dynamically by PipeWire's V4L2 monitor and
+# desktops without MIPI cameras exit immediately.
+
+sys_root="${MAINSTREAM_SYS_ROOT:-/sys}"
+dev_root="${MAINSTREAM_DEV_ROOT:-/dev}"
+tries="${MAINSTREAM_CAMERA_ACCESS_TRIES:-50}"
+
+devices=()
+for entry in "$sys_root"/bus/media/devices/media*; do
+    [[ -e "$entry" ]] || continue
+    driver=""
+    real="$(readlink -f "$entry" 2>/dev/null || true)"
+    parent="${real%/*}"
+    if [[ -n "$parent" && -L "$parent/driver" ]]; then
+        driver="$(readlink "$parent/driver" 2>/dev/null || true)"
+        driver="${driver##*/}"
+    elif [[ -L "$entry/device/driver" ]]; then
+        driver="$(readlink "$entry/device/driver" 2>/dev/null || true)"
+        driver="${driver##*/}"
+    fi
+    [[ "$driver" == "uvcvideo" ]] && continue
+
+    dev="$dev_root/${entry##*/}"
+    [[ -e "$dev" && ! -d "$dev" ]] || continue
+    [[ -r "$dev" && -w "$dev" ]] && continue
+    if [[ $(udevadm info --query=property --property=CURRENT_TAGS --value "$dev" 2>/dev/null) == *:uaccess:* ]]; then
+        devices+=("$dev")
+    fi
+done
+
+(( ${#devices[@]} )) || exit 0
+
+for ((try = 0; try < tries; try++)); do
+    waiting=0
+    for dev in "${devices[@]}"; do
+        [[ -r "$dev" && -w "$dev" ]] || waiting=1
+    done
+    (( waiting )) || break
+    sleep 0.1
+done
+
+exit 0
