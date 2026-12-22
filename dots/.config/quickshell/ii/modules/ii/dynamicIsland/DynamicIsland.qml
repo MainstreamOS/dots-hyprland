@@ -628,6 +628,7 @@ Scope {
                                         }
 
                                         Rectangle {
+                                            id: titleBox
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 28 * Appearance.sizes.islandScale
                                             radius: 8 * Appearance.sizes.islandScale
@@ -687,6 +688,8 @@ Scope {
                                                 anchors.centerIn: parent
                                                 implicitHeight: 28 * Appearance.sizes.islandScale
                                                 shownCount: Math.min(Config.options.bar.workspaces.shown, 10)
+                                                slotSpacing: (shownCount >= 10 || shownCount <= 1) ? 0
+                                                    : Math.max(0, (titleBox.width - shownCount * workspaceButtonWidth) / (shownCount + 1))
                                                 monitor: window.monitor
                                                 alwaysShowNumbers: true
                                                 enableWheel: false

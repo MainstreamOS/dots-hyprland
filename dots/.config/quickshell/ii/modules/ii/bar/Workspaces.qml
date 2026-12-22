@@ -30,6 +30,8 @@ ButtonMouseArea {
     property bool superPressAndHeld: false // Relevant modifications at bottom of file
 
     property real workspaceButtonWidth: 26 * root.uiScale
+    property real slotSpacing: 0
+    readonly property real slotStride: workspaceButtonWidth + slotSpacing
     property real activeWorkspaceMargin: 2 * root.uiScale
     property real activeWorkspaceSize: workspaceButtonWidth - activeWorkspaceMargin * 2
     property real workspaceIconSize: workspaceButtonWidth * (Config.options.bar.workspaces.circleAppIcons ? 0.69 : 0.57)
@@ -61,7 +63,8 @@ ButtonMouseArea {
     hoverEnabled: true
     property int hoverIndex: {
         const position = root.vertical ? mouseY : mouseX;
-        return Math.floor(position / root.workspaceButtonWidth);
+        const raw = Math.floor((position + root.slotSpacing / 2) / root.slotStride);
+        return Math.max(0, Math.min(wsModel.shownCount - 1, raw));
     }
 
     function switchWorkspaceToHovered() {
@@ -199,8 +202,8 @@ ButtonMouseArea {
                     required property int index
                     readonly property int wsId: wsModel.getWorkspaceIdAt(index)
                     property bool currentOccupied: wsModel.occupied[index] && wsId != wsModel.fakeWorkspace
-                    property bool previousOccupied: index > 0 && wsModel.occupied[index - 1] && (wsId - 1) != wsModel.fakeWorkspace
-                    property bool nextOccupied: index < wsModel.shownCount - 1 && wsModel.occupied[index + 1] && (wsId + 1) != wsModel.fakeWorkspace
+                    property bool previousOccupied: root.slotSpacing <= 0 && index > 0 && wsModel.occupied[index - 1] && (wsId - 1) != wsModel.fakeWorkspace
+                    property bool nextOccupied: root.slotSpacing <= 0 && index < wsModel.shownCount - 1 && wsModel.occupied[index + 1] && (wsId + 1) != wsModel.fakeWorkspace
                     implicitWidth: root.workspaceButtonWidth
                     implicitHeight: root.workspaceButtonWidth
 
@@ -324,6 +327,7 @@ ButtonMouseArea {
             function onVerticalChanged() { numbersMask.requestRefresh(); }
             function onUiScaleChanged() { numbersMask.requestRefresh(); }
             function onWorkspaceButtonWidthChanged() { numbersMask.requestRefresh(); }
+            function onSlotSpacingChanged() { numbersMask.requestRefresh(); }
             function onContentColorsChanged() { numbersMask.requestRefresh(); }
             function onSuperPressAndHeldChanged() { numbersMask.requestAnimatedRefresh(); }
             function onDragOverChanged() { numbersMask.requestAnimatedRefresh(); }
@@ -545,8 +549,8 @@ ButtonMouseArea {
             right: root.vertical ? parent.right : undefined
         }
 
-        rowSpacing: 0
-        columnSpacing: 0
+        rowSpacing: root.vertical ? root.slotSpacing : 0
+        columnSpacing: root.vertical ? 0 : root.slotSpacing
         vertical: root.vertical
     }
 
@@ -636,8 +640,8 @@ ButtonMouseArea {
                 horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
             }
 
-            property real indicatorPosition: Math.min(idxPair.idx1, idxPair.idx2) * root.workspaceButtonWidth + root.activeWorkspaceMargin
-            property real indicatorLength: Math.abs(idxPair.idx1 - idxPair.idx2) * root.workspaceButtonWidth + root.activeWorkspaceSize
+            property real indicatorPosition: Math.min(idxPair.idx1, idxPair.idx2) * root.slotStride + root.activeWorkspaceMargin
+            property real indicatorLength: Math.abs(idxPair.idx1 - idxPair.idx2) * root.slotStride + root.activeWorkspaceSize
             property real indicatorThickness: root.activeWorkspaceSize
 
             contentLayer: StyledRectangle.ContentLayer.Group
