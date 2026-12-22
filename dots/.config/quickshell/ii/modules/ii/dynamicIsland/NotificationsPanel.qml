@@ -193,7 +193,18 @@ ColumnLayout {
     readonly property bool entryCanReply: Boolean(liveNotif?.canReply)
     // A hidden message keeps its link hidden too: the address is part of the text.
     readonly property string entryLink: root.privateBody ? "" : Notifications.linkFor(root.entry)
-    readonly property int buttonCount: (root.entry?.actions?.length ?? 0) + (root.entryCanReply ? 1 : 0) + (root.entryLink ? 1 : 0)
+    readonly property var visibleActions: (root.entry?.actions ?? []).filter(a => a && (a.text || a.identifier))
+    readonly property int buttonCount: visibleActions.length + (root.entryCanReply ? 1 : 0) + (root.entryLink ? 1 : 0)
+    readonly property var actionSymbolCounts: {
+        const counts = {};
+        for (const a of root.visibleActions) {
+            const label = root.actionLabel(a.text, a.identifier);
+            if (root.isEmojiAction(label)) continue;
+            const sym = root.actionSymbol(label, a.identifier);
+            if (sym) counts[sym] = (counts[sym] || 0) + 1;
+        }
+        return counts;
+    }
     readonly property string entryReplyPlaceholder: liveNotif?.inlineReplyPlaceholder || ""
 
     Connections {
@@ -252,20 +263,47 @@ ColumnLayout {
         }
     }
 
+    function actionLabel(text, id) {
+        const trimmed = (text || "").trim();
+        if (trimmed.length > 0 && trimmed.toLowerCase() !== "default") return trimmed;
+        const trimmedId = (id || "").trim();
+        if (trimmedId.toLowerCase() === "default") return Translation.tr("Open");
+        return trimmedId;
+    }
+
+    function isEmojiAction(label) {
+        const s = (label || "").trim();
+        if (!s || s.length > 16 || /[A-Za-z0-9]/.test(s)) return false;
+        return /[\u2600-\u27BF\uFE0F]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDEFF]|\uD83E[\uDD00-\uDEFF]/.test(s);
+    }
+
     function actionSymbol(text, id) {
         const raw = (text || id || "").toLowerCase().trim();
+        const rawId = (id || "").toLowerCase().trim();
+        if (rawId === "default" || /^(open|show|view|launch|go\s*to)\b/.test(raw)) return "open_in_new";
         if (/^(delete|trash|remove|discard)\b/.test(raw)) return "delete";
         if (/^(archive)\b/.test(raw)) return "archive";
         if (/^(read|mark\s*as\s*read|mark\s*read|seen)\b/.test(raw)) return "mark_chat_read";
+        if (/^(unread|mark\s*as\s*unread|mark\s*unread)\b/.test(raw)) return "mark_chat_unread";
         if (/^(done|mark\s*as\s*done|complete)\b/.test(raw)) return "check";
         if (/^(copy)\b/.test(raw)) return "content_copy";
         if (/^(mute|silence)\b/.test(raw)) return "volume_off";
         if (/^(unmute)\b/.test(raw)) return "volume_up";
-        if (/^(approve|accept)\b/.test(raw)) return "check_circle";
-        if (/^(deny|reject|decline)\b/.test(raw)) return "cancel";
+        if (/^(like|heart|love|favou?rite)\b/.test(raw)) return "favorite";
+        if (/^(repost|retweet|boost)\b/.test(raw)) return "repeat";
+        if (/^(share|forward)\b/.test(raw)) return "share";
+        if (/^(snooze|remind|later)\b/.test(raw)) return "snooze";
+        if (/^(download|save)\b/.test(raw)) return "download";
+        if (/^(retry|try\s*again|refresh|reload)\b/.test(raw)) return "refresh";
+        if (/^(install|update)\b/.test(raw)) return "system_update_alt";
+        if (/^(settings|configure|manage)\b/.test(raw)) return "settings";
+        if (/^(pause)\b/.test(raw)) return "pause";
+        if (/^(play|resume)\b/.test(raw)) return "play_arrow";
+        if (/^(approve|accept|allow|yes|confirm)\b/.test(raw)) return "check_circle";
+        if (/^(deny|reject|decline|block|no)\b/.test(raw)) return "cancel";
         if (/^(cancel|dismiss|clear|stop|close)\b/.test(raw)) return "close";
         if (/^(reply|respond)\b/.test(raw)) return "reply";
-        return "open_in_new";
+        return "";
     }
 
     RowLayout {
@@ -315,16 +353,22 @@ ColumnLayout {
                 id: actionButtons
                 spacing: 6 * Appearance.sizes.islandScale
                 Repeater {
-                    model: (root.entry?.actions ?? []).filter(a => a && (a.text || a.identifier))
+                    model: root.visibleActions
                     delegate: IslandButton {
                         id: actionButton
                         required property var modelData
 
-                        readonly property string actionText: modelData.text || modelData.identifier || ""
                         readonly property string actionId: modelData.identifier || modelData.text || ""
+                        readonly property string actionText: root.actionLabel(modelData.text, modelData.identifier)
+                        readonly property bool emojiAction: root.isEmojiAction(actionText)
+                        readonly property string mappedSymbol: emojiAction ? "" : root.actionSymbol(actionText, actionId)
+                        readonly property bool symbolDuplicated: mappedSymbol.length > 0 && (root.actionSymbolCounts[mappedSymbol] || 0) > 1
+                        readonly property bool collapseToIcon: mappedSymbol.length > 0 && !symbolDuplicated && (root.buttonCount > 3 || (root.buttonCount === 3 && actionText.length > 7))
 
-                        symbol: root.actionSymbol(actionText, actionId)
-                        text: root.buttonCount <= 2 ? actionText : (root.buttonCount === 3 && actionText.length <= 7) ? actionText : ""
+                        symbol: mappedSymbol
+                        text: emojiAction || !collapseToIcon ? actionText : ""
+                        leftPadding: emojiAction ? 8 * Appearance.sizes.islandScale : (iconOnly ? 0 : 12 * Appearance.sizes.islandScale)
+                        rightPadding: emojiAction ? 8 * Appearance.sizes.islandScale : (iconOnly ? 0 : 12 * Appearance.sizes.islandScale)
                         Accessible.name: actionText
 
                         StyledToolTip {
@@ -333,7 +377,7 @@ ColumnLayout {
                         }
 
                         onClicked: {
-                            if (Notifications.attemptInvokeAction(root.entry.notificationId, actionId, actionText)) {
+                            if (Notifications.attemptInvokeAction(root.entry.notificationId, actionId, modelData.text || actionText)) {
                                 root.dismissed();
                             }
                         }

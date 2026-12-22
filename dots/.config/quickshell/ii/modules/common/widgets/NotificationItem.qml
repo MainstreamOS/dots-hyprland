@@ -280,7 +280,12 @@ Item { // Notification item area
                                     id: notifAction
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    buttonText: modelData.text
+                                    buttonText: {
+                                        const trimmed = (modelData.text || "").trim();
+                                        if (trimmed.length > 0 && trimmed.toLowerCase() !== "default") return trimmed;
+                                        const trimmedId = (modelData.identifier || "").trim();
+                                        return trimmedId.toLowerCase() === "default" ? Translation.tr("Open") : trimmedId;
+                                    }
                                     urgency: notificationObject.urgency
                                     onClicked: {
                                         Notifications.attemptInvokeAction(notificationObject.notificationId, modelData.identifier);
