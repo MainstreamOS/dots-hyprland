@@ -79,7 +79,6 @@ Singleton {
     FileView {
         id: defaults
         path: "/usr/share/sddm/themes/pixie/theme.conf"
-        blockLoading: true
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
@@ -89,7 +88,6 @@ Singleton {
     FileView {
         id: overrides
         path: "/usr/share/sddm/themes/pixie/theme.conf.user"
-        blockLoading: true
         printErrors: false
         watchChanges: true
         onFileChanged: reload()

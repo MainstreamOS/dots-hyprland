@@ -10,6 +10,7 @@ import qs.modules.settings.services
 
 ContentPage {
     forceWidth: true
+    Component.onCompleted: Translation.scanLanguages()
 
     // ── Language ──────────────────────────────────────────────────────────────
     ContentSection {

@@ -67,11 +67,17 @@ Singleton {
     // decoded once in each process that loads this rather than twice. Unset
     // until the first read.
     property var _wallpaperAverageRead: undefined
-    property real wallpaperVibrancy: (_wallpaperAverageRead?.hslSaturation + _wallpaperAverageRead?.hslLightness) / 2
+    property real wallpaperVibrancy: _wallpaperAverageRead !== undefined
+        ? (_wallpaperAverageRead.hslSaturation + _wallpaperAverageRead.hslLightness) / 2
+        : 0.5
     // The same for both modes: a light surface that can never be seen through
     // reads as harsh beside a dark one that always can.
     property real autoBackgroundTransparency: { // y = 0.5768x^2 - 0.759x + 0.2896
+        if (_wallpaperAverageRead === undefined)
+            return 0.11
         let x = wallpaperVibrancy
+        if (!Number.isFinite(x))
+            return 0.11
         let y = 0.5768 * (x * x) - 0.759 * (x) + 0.2896
         return Math.max(0, Math.min(0.22, y))
     }
@@ -98,13 +104,51 @@ Singleton {
         const read = wallpaperEdges[edge]
         return read !== undefined ? read : wallpaperAverage
     }
+    // Only the main shell runs `magick` to sample wallpaper edges and average,
+    // publishing the 5 hex colors to a runtime JSON file that auxiliary
+    // processes (Settings, Welcome, dialogs) read via FileView.
+    readonly property string wallpaperEdgesPath: `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/quickshell-wallpaper-edges.json`
+    property bool _sampleWallpaperEnabled: false
+    on_SampleWallpaperEnabledChanged: {
+        if (_sampleWallpaperEnabled && wallpaperFile !== "")
+            wallEdgeDebounce.restart()
+    }
     readonly property string wallpaperFile: FileUtils.trimFileProtocol(root._wallpaperIsVideo
         ? Config.options.background.thumbnailPath : root._wallpaperPath)
-    onWallpaperFileChanged: wallEdgeDebounce.restart()
+    onWallpaperFileChanged: {
+        if (root._sampleWallpaperEnabled)
+            wallEdgeDebounce.restart()
+    }
+    function _adoptWallpaperEdges(raw) {
+        if (root._sampleWallpaperEnabled)
+            return
+        const trimmed = (raw || "").trim()
+        if (!trimmed)
+            return
+        try {
+            const data = JSON.parse(trimmed)
+            const isHex = v => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)
+            if (isHex(data.top) && isHex(data.bottom) && isHex(data.left)
+                    && isHex(data.right) && isHex(data.average)) {
+                root.wallpaperEdges = { top: data.top, bottom: data.bottom, left: data.left, right: data.right }
+                root._wallpaperAverageRead = Qt.color(data.average)
+            }
+        } catch (e) {}
+    }
+    FileView {
+        id: wallpaperEdgesView
+        path: root.wallpaperEdgesPath
+        watchChanges: !root._sampleWallpaperEnabled
+        printErrors: false
+        onFileChanged: if (!root._sampleWallpaperEnabled) reload()
+        onLoaded: root._adoptWallpaperEdges(text())
+    }
     Timer {
         id: wallEdgeDebounce
         interval: 300
         onTriggered: {
+            if (!root._sampleWallpaperEnabled)
+                return
             if (root.wallpaperFile === "") {
                 root.wallpaperEdges = ({})
                 root._wallpaperAverageRead = undefined
@@ -130,10 +174,21 @@ Singleton {
                 // does not pass through the average on its way and turn the
                 // icons twice.
                 const ok = hex.length === 5 && hex.every(h => /^[0-9a-fA-F]{6}$/.test(h))
-                root.wallpaperEdges = ok
-                    ? { top: "#" + hex[0], bottom: "#" + hex[1], left: "#" + hex[2], right: "#" + hex[3] }
-                    : ({})
-                root._wallpaperAverageRead = ok ? Qt.color("#" + hex[4]) : undefined
+                if (ok) {
+                    const payload = {
+                        top: "#" + hex[0],
+                        bottom: "#" + hex[1],
+                        left: "#" + hex[2],
+                        right: "#" + hex[3],
+                        average: "#" + hex[4]
+                    }
+                    root.wallpaperEdges = { top: payload.top, bottom: payload.bottom, left: payload.left, right: payload.right }
+                    root._wallpaperAverageRead = Qt.color(payload.average)
+                    wallpaperEdgesView.setText(JSON.stringify(payload))
+                } else {
+                    root.wallpaperEdges = ({})
+                    root._wallpaperAverageRead = undefined
+                }
             }
         }
     }
@@ -148,22 +203,22 @@ Singleton {
     // kept while they read, and otherwise unless the opposite ones read
     // clearly better against every part.
     readonly property bool autoIconContrast: !paletteSettling && (Config.options?.appearance.autoIconContrast ?? true)
-    // Only the shell draws the launcher, the app list and the dock over the
-    // dim. Settings, the Welcome app and the dialogs load this too, and would
-    // otherwise work out all of their colors again on every palette change
-    // and slider step for nothing. shell.qml turns this on.
+    // Only the shell draws the bar, dock, island, launcher, and app list.
+    // Settings, the Welcome app and the dialogs load this too, and would
+    // otherwise work out all of their adaptive contrast colors on every
+    // palette change and slider step for nothing. shell.qml turns this on.
     property bool _judgeLauncherEnabled: false
     function worstContrast(ink, places) {
         return ColorUtils.worstContrast(ink, places)
     }
     function contentFlipped(places, turnedPlaces) {
-        return autoIconContrast && ColorUtils.inkTurns(m3colors.m3onSurface, places, turnedPlaces)
+        return autoIconContrast && _judgeLauncherEnabled && ColorUtils.inkTurns(m3colors.m3onSurface, places, turnedPlaces)
     }
     // A color someone picked in a middle tone leaves both of the palette's
     // inks short, and there the inks are carried to white or black anyway, so
     // the side whose far end reads better is the one to take.
     function extremeFlipped(places) {
-        if (!autoIconContrast)
+        if (!autoIconContrast || !_judgeLauncherEnabled)
             return false
         const own = worstContrast(m3colors.darkmode ? "white" : "black", places)
         return own < 4.5 && worstContrast(m3colors.darkmode ? "black" : "white", places) > own
@@ -201,7 +256,7 @@ Singleton {
     // read rather than glanced at asks for the contrast its text needs. The
     // dock is the one at rest unless another is given.
     function followsDock(places, need, dock) {
-        return dockLeads && sideReads((dock ?? dockContent).darkmode, places, need)
+        return _judgeLauncherEnabled && dockLeads && sideReads((dock ?? dockContent).darkmode, places, need)
     }
     function barPillPlaces(strip, pill, turned) {
         if (Config.options?.bar.borderless)
@@ -268,7 +323,7 @@ Singleton {
         && ownOpacity(Config.options?.bar.widgetOpacity) < 0 && ownOpacity(Config.options?.dock.backgroundOpacity) < 0
         && (Config.options?.bar.showBackground ?? true) && (Config.options?.dock.showBackground ?? true)
     readonly property bool dockJoinsBar: {
-        if (!dockLeads || !autoIconContrast || barDockStock)
+        if (!_judgeLauncherEnabled || !dockLeads || !autoIconContrast || barDockStock)
             return false
         const own = m3colors.darkmode !== dockOwnFlipped
         return !barShows(own) && barShows(!own) && !barGivesUp(own)
@@ -286,7 +341,7 @@ Singleton {
         palette: root.colors
         backdrops: root.barPillPlaces(root.barBackdrop, root.colors.colBarWidget, root.barPillTurned)
         stockBackdrops: root.barStockPillPlaces
-        adaptive: root.autoIconContrast
+        adaptive: root.autoIconContrast && root._judgeLauncherEnabled
         flipped: root.colors.barWidgetPick !== "" && !Config.options?.bar.borderless
             ? root.barPickedFlipped
             : root.followsDock(root.barPillForDock) ? root.dockContent.flipped
@@ -297,7 +352,7 @@ Singleton {
         palette: root.colors
         backdrops: [root.barBackdrop]
         stockBackdrops: [root.barStockBackdrop]
-        adaptive: root.autoIconContrast
+        adaptive: root.autoIconContrast && root._judgeLauncherEnabled
         flipped: root.followsDock(backdrops) ? root.dockContent.flipped : root.contentFlipped(backdrops, backdrops)
     }
     // Borders share the surface recipe, but choose contrast against the bar
@@ -307,7 +362,7 @@ Singleton {
         palette: root.colors
         backdrops: [root.barBackdrop]
         stockBackdrops: [root.barStockBackdrop]
-        adaptive: root.autoIconContrast
+        adaptive: root.autoIconContrast && root._judgeLauncherEnabled
         flipped: root.contentFlipped(backdrops, backdrops)
     }
     // Judge the Island's translucent cards over its strip, rather than over
@@ -338,7 +393,7 @@ Singleton {
         palette: root.colors
         backdrops: [root.dockBackdrop]
         stockBackdrops: [root.dockStockBackdrop]
-        adaptive: root.autoIconContrast
+        adaptive: root.autoIconContrast && root._judgeLauncherEnabled
         flipped: root.dockJoinsBar ? !root.dockOwnFlipped : root.dockOwnFlipped
     }
 

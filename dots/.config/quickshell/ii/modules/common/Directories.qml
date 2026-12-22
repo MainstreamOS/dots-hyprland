@@ -1,7 +1,6 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
-import qs.services
 import qs.modules.common.functions
 import QtCore
 import QtQuick
@@ -77,18 +76,9 @@ Singleton {
     property string aiGeminiUsageScriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/ai/gemini-usage.py`)
     property string recordScriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/videos/record.sh`)
     property string lensSearchScriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/images/lens-search.sh`)
-    property string userAvatarPathAccountsService: FileUtils.trimFileProtocol(`/var/lib/AccountsService/icons/${SystemInfo.username}`)
+    property string userAvatarPathAccountsService: FileUtils.trimFileProtocol(`/var/lib/AccountsService/icons/${Quickshell.env("USER") || "user"}`)
     property string userAvatarPathRicersAndWeirdSystems: FileUtils.trimFileProtocol(`${Directories.home}/.face`)
     property string userAvatarPathRicersAndWeirdSystems2: FileUtils.trimFileProtocol(`${Directories.home}/.face.icon`)
-    // Every process makes sure these exist; only the main shell clears any
-    // of them, below.
-    Component.onCompleted: {
-        Quickshell.execDetached([
-            "mkdir", "-p",
-            `${shellConfig}`, `${favicons}`, `${coverArt}`, `${booruPreviews}`,
-            `${latexOutput}`, `${cliphistDecode}`, `${aiChats}`, `${userActions}`
-        ])
-    }
 
     // Whatever writes into the folders below reads their paths from here
     // first, so nothing this shell writes there can be older than this.
@@ -97,9 +87,16 @@ Singleton {
     // Only the main shell sets this. Settings, the Welcome app and Uninstall
     // Apps load this too, as processes of their own, and clearing from those
     // would empty the folders under the shell that is showing what is in them.
+    // Creating the shell's cache/state directories is gated here too so
+    // auxiliary windows don't fork `mkdir -p` on every startup.
     property bool _clearCachesEnabled: false
     on_ClearCachesEnabledChanged: {
         if (!_clearCachesEnabled) return
+        Quickshell.execDetached([
+            "mkdir", "-p",
+            `${shellConfig}`, `${favicons}`, `${coverArt}`, `${booruPreviews}`,
+            `${latexOutput}`, `${cliphistDecode}`, `${aiChats}`, `${userActions}`
+        ])
         // Media already playing at startup gets its art fetched straight
         // away, alongside this rather than after it, so only what an earlier
         // run left behind is taken and a fresh download never is. Each folder

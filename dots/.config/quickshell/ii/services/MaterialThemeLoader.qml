@@ -14,6 +14,9 @@ import Quickshell.Hyprland
 Singleton {
     id: root
     property string filePath: Directories.generatedMaterialThemePath
+    // True once the initial colors.json read has settled (loaded or failed),
+    // so windows can activate their initial page once with real theme colors.
+    property bool ready: false
 
     function reapplyTheme() {
         themeFileView.reload()
@@ -111,10 +114,18 @@ Singleton {
             delayedFileRead.start()
         }
         onLoadedChanged: {
-            const fileContent = themeFileView.text()
-            root.applyColorsWhenSettled(fileContent)
+            if (!themeFileView.loaded) return
+            try {
+                const fileContent = themeFileView.text()
+                root.applyColorsWhenSettled(fileContent)
+            } finally {
+                root.ready = true
+            }
         }
-        onLoadFailed: root.resetFilePathNextTime();
+        onLoadFailed: {
+            root.ready = true
+            root.resetFilePathNextTime()
+        }
     }
 
     // Re-entrancy guard: upstream's execDetached double-fires on rapid

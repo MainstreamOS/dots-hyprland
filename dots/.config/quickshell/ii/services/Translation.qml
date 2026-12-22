@@ -41,14 +41,8 @@ Singleton {
         scanGeneratedLanguagesProcess.running = true;
     }
 
-    // Only auxiliary windows (Settings, Welcome) show a language picker; defer
-    // via callLater so shell.qml marks Directories._clearCachesEnabled first.
-    Component.onCompleted: {
-        Qt.callLater(() => {
-            if (!Directories._clearCachesEnabled)
-                root.scanLanguages();
-        });
-    }
+    // Callers that display a language picker (ServicesConfig, welcome-tutorial)
+    // invoke scanLanguages() lazily so Settings cold starts don't fork `find`.
 
     TranslationScanner {
         id: scanLanguagesProcess

@@ -86,7 +86,8 @@ ShellRoot {
         TouchpadAutoDisable._watchEnabled = true
         // Only the shell's bar is ever put away, see _publishBarOpen.
         GlobalStates._publishBarOpen = true
-        // Only the shell draws the launcher, see _judgeLauncherEnabled.
+        // Only the shell samples wallpaper edges and judges surface contrast.
+        Appearance._sampleWallpaperEnabled = true
         Appearance._judgeLauncherEnabled = true
         WallpaperPlacement._panelBlurEnabled = true
         // Only the shell tells Hyprland about the Transparency switch, see _mirrorEnabled.

@@ -46,7 +46,7 @@ Singleton {
     // previewSourceSize or the previews are upscaled.
     //
     // Applied when a theme is saved or updated, and once to the previews
-    // saved before this existed (Component.onCompleted below).
+    // saved before this existed (previewsCappedView below).
     readonly property int previewMaxDimension: 1024
 
     // Qt keys its pixmap cache on the requested size and the fill mode as well
@@ -92,23 +92,34 @@ Singleton {
         root.themes = parsed
     }
 
-    Component.onCompleted: {
-        ensureDirsProc.running = true
-        // Previews saved before the size cap are full screenshots, decoded at
-        // full size on every visit to the page. Brought down to the cap once,
-        // then never looked at again.
-        Quickshell.execDetached(["bash", "-c",
-            'd="$1"; max="$2"; mark="$d/.previews-capped"\n' +
-            '[ -e "$mark" ] || [ ! -d "$d" ] && exit 0\n' +
-            'command -v magick >/dev/null 2>&1 || exit 0\n' +
-            'for p in "$d"/*/preview.png; do\n' +
-            '    [ -f "$p" ] || continue\n' +
-            '    read -r w h < <(magick identify -format "%w %h\\n" "$p[0]" 2>/dev/null) || continue\n' +
-            '    [ "${w:-0}" -gt "$max" ] || [ "${h:-0}" -gt "$max" ] || continue\n' +
-            '    magick "$p" -resize "${max}x${max}>" "$p.tmp.png" 2>/dev/null && mv -f "$p.tmp.png" "$p" || rm -f "$p.tmp.png"\n' +
-            'done\n' +
-            ': > "$mark"',
-            "preview-cap", root.themesDir, String(root.previewMaxDimension)])
+    property bool _dirsEnsured: false
+    property bool _previewCapStarted: false
+
+    // Previews saved before the size cap are full screenshots, decoded at
+    // full size on every visit to the page. Check the marker via FileView so
+    // already-capped libraries never spawn bash; run the one-time resize only
+    // when the marker file is absent.
+    FileView {
+        id: previewsCappedView
+        path: `${root.themesDir}/.previews-capped`
+        printErrors: false
+        onLoadFailed: error => {
+            if (error != FileViewError.FileNotFound || root._previewCapStarted)
+                return
+            root._previewCapStarted = true
+            Quickshell.execDetached(["bash", "-c",
+                'd="$1"; max="$2"; mark="$d/.previews-capped"\n' +
+                '[ -e "$mark" ] || [ ! -d "$d" ] && exit 0\n' +
+                'command -v magick >/dev/null 2>&1 || exit 0\n' +
+                'for p in "$d"/*/preview.png; do\n' +
+                '    [ -f "$p" ] || continue\n' +
+                '    read -r w h < <(magick identify -format "%w %h\\n" "$p[0]" 2>/dev/null) || continue\n' +
+                '    [ "${w:-0}" -gt "$max" ] || [ "${h:-0}" -gt "$max" ] || continue\n' +
+                '    magick "$p" -resize "${max}x${max}>" "$p.tmp.png" 2>/dev/null && mv -f "$p.tmp.png" "$p" || rm -f "$p.tmp.png"\n' +
+                'done\n' +
+                ': > "$mark"',
+                "preview-cap", root.themesDir, String(root.previewMaxDimension)])
+        }
     }
 
     Process {
@@ -147,6 +158,12 @@ Singleton {
         printErrors: false
         onFileChanged: reload()
         onLoaded: root.adoptIndex(text())
+        onLoadFailed: error => {
+            if (error == FileViewError.FileNotFound && !root._dirsEnsured) {
+                root._dirsEnsured = true
+                ensureDirsProc.running = true
+            }
+        }
     }
 
 }

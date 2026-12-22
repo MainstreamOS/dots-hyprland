@@ -201,7 +201,10 @@ ApplicationWindow {
     }
 
     // Every page change asks first whether an update has replaced this
-    // window's files, since the page would load from them.
+    // window's files, since the page would load from them. If a clean check
+    // landed within the last 5 seconds and neither the applied-tag file nor
+    // .update-lock changed since, switch immediately without blocking on a
+    // full tree scan.
     function requestPage(index, setting) {
         if (root.restarting || index < 0 || index >= root.pages.length)
             return;
@@ -212,6 +215,16 @@ ApplicationWindow {
         }
         root.pendingSetting = setting ?? null;
         root.closeSearch();
+        if (root.filesCheckFresh()) {
+            root.pendingPage = -1;
+            if (root.restartRefused && !root.restartBlocked())
+                root.restartRefused = false;
+            if (index !== root.currentPage)
+                root.currentPage = index;
+            else
+                root.revealSearchResult();
+            return;
+        }
         root.pendingPage = index;
         root.checkFiles();
     }
@@ -225,8 +238,9 @@ ApplicationWindow {
     property bool settingsIndexLoaded: false
     property bool settingsIndexFailed: false
     property bool searching: false
+    property bool searchOpened: false
     property Item searchReturnFocus: null
-    readonly property var searchEntries: root.searching ? SettingsSearch.prepareEntries(root.pages, root.settingsIndex, label => Translation.tr(label)) : []
+    readonly property var searchEntries: root.searchOpened ? SettingsSearch.prepareEntries(root.pages, root.settingsIndex, label => Translation.tr(label)) : []
     readonly property var searchMatches: SettingsSearch.search(root.searchEntries, searchField.text)
 
     function openSearch() {
@@ -236,6 +250,7 @@ ApplicationWindow {
             root.searchReturnFocus = focused !== searchField && root.isTextEntry(focused) ? focused : null;
         }
         root.pendingSetting = null;
+        root.searchOpened = true;
         root.searching = true;
         if (!searchIndex.running && !root.settingsIndexLoaded) {
             root.settingsIndexFailed = false;
@@ -332,10 +347,25 @@ ApplicationWindow {
     property bool appsUsed: false
     property bool securityUsed: false
 
+    property double lastFilesSameMs: 0
+    property int filesWatchGen: 0
+    property int checkedWatchGen: -1
+
+    function filesCheckFresh() {
+        return !root.filesReplaced
+            && !root.updateLive
+            && !filesCheck.running
+            && root.filesBaseline.length > 0
+            && root.checkedWatchGen === root.filesWatchGen
+            && (Date.now() - root.lastFilesSameMs) < 5000;
+    }
+
     function checkFiles() {
         // A check under way answers this request too.
-        if (!filesCheck.running)
+        if (!filesCheck.running) {
+            filesCheck.startGen = root.filesWatchGen;
             filesCheck.running = true;
+        }
         checkWatchdog.restart();
     }
 
@@ -350,7 +380,13 @@ ApplicationWindow {
             root.filesBaseline = answer.slice(5);
             answer = "same";
         }
-        if (answer === "replaced" || answer === "updating") {
+        if (answer === "same") {
+            root.updateLive = false;
+            if (filesCheck.startGen === root.filesWatchGen) {
+                root.lastFilesSameMs = Date.now();
+                root.checkedWatchGen = filesCheck.startGen;
+            }
+        } else if (answer === "replaced" || answer === "updating") {
             root.updateLive = answer === "updating";
             if (!root.updateLive)
                 root.filesReplaced = true;
@@ -486,10 +522,34 @@ ApplicationWindow {
 
     readonly property string updatePidPath: Directories.updateStateDir + "/update.pid"
 
+    // Invalidate the short freshness window immediately if an update touches
+    // the applied tag or lock file.
+    FileView {
+        id: appliedTagWatch
+        path: Directories.appliedTagPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            root.filesWatchGen += 1;
+            reload();
+        }
+    }
+    FileView {
+        id: updateLockWatch
+        path: Directories.dotfilesClone + "/.update-lock"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            root.filesWatchGen += 1;
+            reload();
+        }
+    }
+
     // Whether the tree differs from the one this window started on, and whether an update
     // is still copying it. Once replaced it cannot match again, so only the update is asked.
     Process {
         id: filesCheck
+        property int startGen: 0
         command: ["bash", "-c",
             '[ "$1" = replaced ] || {'
             + ' h=$(find -H "$0" -type f \\( -name "*.qml" -o -name "*.js" -o -name qmldir \\) -printf "%i %C@ %P\\n" 2>/dev/null | md5sum);'
@@ -685,8 +745,6 @@ ApplicationWindow {
         Quickshell.watchFiles = false
         root.checkFiles()
         root.signalRestarted()
-        MaterialThemeLoader.reapplyTheme()
-        ThemeLibrary.load()
         Config.readWriteDelay = 0 // Settings app always only sets one var at a time so delay isn't needed
         root.takeWindowGrowth()
         recenterTimer.restart()
@@ -712,10 +770,13 @@ ApplicationWindow {
                 return "restarting";
             const index = page ? root.resolvePage(page) : -1;
             if (index !== -1) {
+                const alreadyLoaded = index === root.currentPage
+                    && pageLoader.status === Loader.Ready
+                    && pageLoader.source.toString().split("/").pop() === root.pages[index].component.split("/").pop();
                 root.pendingSettingsSection = section;
                 // Even for the page shown, so it overrides an earlier request still being checked.
                 root.requestPage(index);
-                if (index === root.currentPage && pageLoader.status === Loader.Ready) {
+                if (alreadyLoaded) {
                     // A page still loading takes the section in onLoaded instead.
                     if (section && pageLoader.item.scrollToSection)
                         pageLoader.item.scrollToSection(section);
@@ -745,8 +806,20 @@ ApplicationWindow {
 
     // An update under way is what the person opening Settings most likely
     // wants to see, so it is shown unless a page was asked for by name.
+    // Check update.pid via FileView first so cold launches with no active
+    // update avoid spawning bash.
+    FileView {
+        id: updatePidView
+        path: !Quickshell.env("QS_SETTINGS_PAGE") ? root.updatePidPath : ""
+        printErrors: false
+        onLoaded: {
+            if (text().trim().length > 0)
+                updateLiveCheck.running = true;
+        }
+    }
     Process {
-        running: !Quickshell.env("QS_SETTINGS_PAGE")
+        id: updateLiveCheck
+        running: false
         // The pid has to name a live process. A run that was killed, or a
         // machine that lost power, leaves the file behind for good, and
         // existence alone would then force this page open on every launch
@@ -1060,122 +1133,147 @@ ApplicationWindow {
                     color: Appearance.colors.colSubtext
                 }
 
-                Loader {
-                    id: pageLoader
+                Item {
+                    id: pageContainer
                     anchors.fill: parent
                     visible: !root.searching
-                    opacity: 1.0
+                    clip: true
 
-                    active: Config.ready
-                    source: Config.ready ? root.pages[root.currentPage].component : ""
-                    // Per-page opt-in (see the page entries above) — currently
-                    // only DisplayConfig flips this on. Async loads avoid the
-                    // page-swap stutter on heavy pages but break layouts that
-                    // assume the Loader's content is sized synchronously, so
-                    // we don't apply it as a blanket setting.
-                    asynchronous: Config.ready
-                        && (root.pages[root.currentPage]?.asynchronous ?? false)
-
-                    onLoaded: {
-                        root.revealSearchResult();
-                        const loadedPage = root.pages[root.currentPage].component;
-                        if (loadedPage.endsWith("SharingConfig.qml"))
-                            root.sharingUsed = true;
-                        else if (loadedPage.endsWith("ManageAppsConfig.qml"))
-                            root.appsUsed = true;
-                        else if (loadedPage.endsWith("GamingConfig.qml"))
-                            root.securityUsed = true;
-                        if (!root.pendingSettingsSection) return;
-                        if (!item?.scrollToSection) {
-                            root.pendingSettingsSection = "";
-                            return;
+                    Loader {
+                        id: pageLoader
+                        anchors.fill: parent
+                        opacity: 1.0
+                        transform: Translate {
+                            id: pageSlide
+                            y: 0
                         }
-                        const name = root.pendingSettingsSection;
-                        const page = item;
-                        // After layout: section positions are not final inside onLoaded.
-                        Qt.callLater(() => {
-                            if (page !== pageLoader.item)
-                                return;
-                            page.scrollToSection(name);
-                            // A request that came in meanwhile keeps its own section.
-                            if (root.pendingSettingsSection === name)
+
+                        // Gate on both Config and MaterialThemeLoader so the initial page
+                        // loads once with real theme colors instead of loading twice on cold start.
+                        // Referencing MaterialThemeLoader.ready also instantiates the singleton.
+                        active: Config.ready && MaterialThemeLoader.ready
+                        // Per-page opt-in (see the page entries above) — currently
+                        // only DisplayConfig flips this on. Async loads avoid the
+                        // page-swap stutter on heavy pages but break layouts that
+                        // assume the Loader's content is sized synchronously, so
+                        // we don't apply it as a blanket setting.
+                        asynchronous: active
+                            && (root.pages[root.currentPage]?.asynchronous ?? false)
+
+                        function loadInitialPage() {
+                            if (active && source.toString() === "")
+                                source = root.pages[root.currentPage].component;
+                        }
+                        onActiveChanged: loadInitialPage()
+                        Component.onCompleted: loadInitialPage()
+
+                        onLoaded: {
+                            root.revealSearchResult();
+                            const loadedPage = root.pages[root.currentPage].component;
+                            if (loadedPage.endsWith("SharingConfig.qml"))
+                                root.sharingUsed = true;
+                            else if (loadedPage.endsWith("ManageAppsConfig.qml"))
+                                root.appsUsed = true;
+                            else if (loadedPage.endsWith("GamingConfig.qml"))
+                                root.securityUsed = true;
+                            if (!root.pendingSettingsSection) return;
+                            if (!item?.scrollToSection) {
                                 root.pendingSettingsSection = "";
-                        });
-                    }
-
-                    function reloadCurrentPage() {
-                        if (!Config.ready)
-                            return;
-
-                        const currentSource = root.pages[root.currentPage].component;
-                        source = "";
-                        source = currentSource;
-                    }
-
-                    Connections {
-                        target: Appearance
-                        function onThemeRevisionChanged() {
-                            // The Update page is left standing: its colors
-                            // follow Appearance on their own, and rebuilding it
-                            // replays the whole run record and asks for the
-                            // pending list again, on every wallpaper change.
-                            // A page holding the window would lose its run.
-                            if (root.pages[root.currentPage].component.endsWith("UpdateConfig.qml")
-                                    || pageLoader.item?.holdsWindow === true)
                                 return;
-                            pageLoader.reloadCurrentPage();
-                        }
-                    }
-
-                    Connections {
-                        target: root
-                        function onCurrentPageChanged() {
-                            switchAnim.complete();
-                            switchAnim.start();
-                        }
-                    }
-
-                    SequentialAnimation {
-                        id: switchAnim
-
-                        NumberAnimation {
-                            target: pageLoader
-                            properties: "opacity"
-                            from: 1
-                            to: 0
-                            duration: 100
-                            easing.type: Appearance.animation.elementMoveExit.type
-                            easing.bezierCurve: Appearance.animationCurves.emphasizedFirstHalf
-                        }
-                        ParallelAnimation {
-                            PropertyAction {
-                                target: pageLoader
-                                property: "source"
-                                value: root.pages[root.currentPage].component
                             }
-                            PropertyAction {
-                                target: pageLoader
-                                property: "anchors.topMargin"
-                                value: 20
+                            const name = root.pendingSettingsSection;
+                            const page = item;
+                            // After layout: section positions are not final inside onLoaded.
+                            Qt.callLater(() => {
+                                if (page !== pageLoader.item)
+                                    return;
+                                page.scrollToSection(name);
+                                // A request that came in meanwhile keeps its own section.
+                                if (root.pendingSettingsSection === name)
+                                    root.pendingSettingsSection = "";
+                            });
+                        }
+
+                        function reloadCurrentPage() {
+                            if (!active || source.toString() === "")
+                                return;
+
+                            const currentSource = root.pages[root.currentPage].component;
+                            source = "";
+                            source = currentSource;
+                        }
+
+                        Connections {
+                            target: Appearance
+                            function onThemeRevisionChanged() {
+                                // Skip while the initial page has not activated yet (e.g., initial
+                                // colors.json 0 -> 1 load before MaterialThemeLoader.ready flips).
+                                if (!pageLoader.active || pageLoader.source.toString() === "")
+                                    return;
+                                // The Update page is left standing: its colors
+                                // follow Appearance on their own, and rebuilding it
+                                // replays the whole run record and asks for the
+                                // pending list again, on every wallpaper change.
+                                // A page holding the window would lose its run.
+                                if (root.pages[root.currentPage].component.endsWith("UpdateConfig.qml")
+                                        || pageLoader.item?.holdsWindow === true)
+                                    return;
+                                pageLoader.reloadCurrentPage();
                             }
                         }
-                        ParallelAnimation {
+
+                        Connections {
+                            target: root
+                            function onCurrentPageChanged() {
+                                if (!pageLoader.active)
+                                    return;
+                                switchAnim.complete();
+                                switchAnim.start();
+                            }
+                        }
+
+                        SequentialAnimation {
+                            id: switchAnim
+
                             NumberAnimation {
                                 target: pageLoader
                                 properties: "opacity"
-                                from: 0
-                                to: 1
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
-                            }
-                            NumberAnimation {
-                                target: pageLoader
-                                properties: "anchors.topMargin"
+                                from: 1
                                 to: 0
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
+                                duration: 100
+                                easing.type: Appearance.animation.elementMoveExit.type
+                                easing.bezierCurve: Appearance.animationCurves.emphasizedFirstHalf
+                            }
+                            ParallelAnimation {
+                                PropertyAction {
+                                    target: pageLoader
+                                    property: "source"
+                                    value: root.pages[root.currentPage].component
+                                }
+                                PropertyAction {
+                                    target: pageSlide
+                                    property: "y"
+                                    value: 20
+                                }
+                            }
+                            ParallelAnimation {
+                                NumberAnimation {
+                                    target: pageLoader
+                                    properties: "opacity"
+                                    from: 0
+                                    to: 1
+                                    duration: 200
+                                    easing.type: Appearance.animation.elementMoveEnter.type
+                                    easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
+                                }
+                                NumberAnimation {
+                                    target: pageSlide
+                                    property: "y"
+                                    to: 0
+                                    duration: 200
+                                    easing.type: Appearance.animation.elementMoveEnter.type
+                                    easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
+                                }
                             }
                         }
                     }
