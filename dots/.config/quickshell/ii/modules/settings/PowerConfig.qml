@@ -439,24 +439,16 @@ ContentPage {
         icon: "notification_sound"
         title: Translation.tr("Sounds")
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            ColumnLayout {
-                spacing: 4
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    buttonIcon: "battery_android_full"
-                    text: Translation.tr("Battery")
-                    checked: Config.options.sounds.battery
-                    onCheckedChanged: {
-                        Config.options.sounds.battery = checked
-                    }
+        ConfigRow {
+            uniform: true
+            ConfigSwitch {
+                buttonIcon: "battery_android_full"
+                text: Translation.tr("Battery")
+                checked: Config.options.sounds.battery
+                onCheckedChanged: {
+                    Config.options.sounds.battery = checked
                 }
             }
-
-            Item { Layout.fillWidth: true }
         }
     }
 
