@@ -182,6 +182,7 @@ ContentPage {
     // that hyprland/scrolling.lua reads on every reload.
     property real scrollingColumns: 2
     property bool scrollingCenter: false
+    property bool scrollingCenterLoaded: false
     FileView {
         path: root.scrollingDir + "/scrolling.columns"
         printErrors: false
@@ -190,7 +191,11 @@ ContentPage {
     FileView {
         path: root.scrollingDir + "/scrolling.center"
         printErrors: false
-        onLoaded: root.scrollingCenter = text().trim() === "1"
+        onLoaded: {
+            root.scrollingCenter = text().trim() === "1"
+            root.scrollingCenterLoaded = true
+        }
+        onLoadFailed: root.scrollingCenterLoaded = true
     }
     function setScrollingColumns(columns) {
         root.scrollingColumns = columns
@@ -697,7 +702,9 @@ if len(sys.argv) > 3:
                         buttonIcon: "center_focus_strong"
                         text: Translation.tr("Keep the focused window centered")
                         checked: root.scrollingCenter
-                        onCheckedChanged: if (checked !== root.scrollingCenter) root.setScrollingCenter(checked)
+                        animateChanges: root.scrollingCenterLoaded
+                        acceptsInput: root.scrollingCenterLoaded
+                        onCheckedChanged: if (root.scrollingCenterLoaded && checked !== root.scrollingCenter) root.setScrollingCenter(checked)
                     }
                 }
 
@@ -800,7 +807,9 @@ if len(sys.argv) > 3:
                             buttonIcon: "title"
                             text: Translation.tr("Title Bars")
                             checked: TitleBars.enabled
-                            onCheckedChanged: TitleBars.setEnabled(checked)
+                            animateChanges: TitleBars.enabledLoaded
+                            acceptsInput: TitleBars.enabledLoaded
+                            onCheckedChanged: if (TitleBars.enabledLoaded) TitleBars.setEnabled(checked)
                             tooltipText: Translation.tr("Show title bars on windows")
                         }
                     }

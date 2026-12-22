@@ -35,6 +35,7 @@ ContentPage {
     property bool ownPasswordHelper: false
     // Off with an older user-manager, which has no autologin-status to answer.
     property bool autologinAvailable: false
+    property bool autologinLoaded: false
     property string autologinUser: ""
     property string gamingBootUser: ""
     readonly property string autologinTip: root.autologinAvailable
@@ -78,6 +79,7 @@ ContentPage {
             root.autologinAvailable = status.available
             root.autologinUser = status.user
             root.gamingBootUser = status.bootUser
+            root.autologinLoaded = true
         }
     }
 
@@ -558,6 +560,7 @@ ContentPage {
                     text: Translation.tr("Log in automatically")
                     tooltipText: root.autologinTip
                     checked: root.autologinUser === account.name
+                    animateChanges: root.autologinLoaded
                     onClicked: {
                         autologinProc.wantOn = root.autologinUser !== account.name
                         autologinProc.command = ["pkexec", "/usr/local/bin/user-manager",

@@ -1185,11 +1185,13 @@ print(json.dumps(result))
                         ? atOrigin.name
                         : (parsed.length > 0 ? parsed[0].name : "");
                 }
-                displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
+                // Populate pendingChanges before assigning monitors so each
+                // monitor section mounts with its real enabled/settings state
+                // instead of falling back to defaults and animating afterward.
                 displayConfigPage.pendingChanges = ({});
                 parsed.forEach(m => displayConfigPage.initPending(m));
-                // Force reassignment so onPendingChangesChanged fires with fully populated data
                 displayConfigPage.pendingChanges = Object.assign({}, displayConfigPage.pendingChanges);
+                displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
             } catch (e) {
                 console.warn("Failed to parse monitor data:", e);
             }

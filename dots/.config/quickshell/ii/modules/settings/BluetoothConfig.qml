@@ -12,6 +12,18 @@ ContentPage {
     id: root
     forceWidth: true
 
+    // Holds switch animations off while BlueZ delivers the adapter on first
+    // open, then enables them on the next turn so initial states snap in place.
+    property bool adapterReady: !!Bluetooth.defaultAdapter
+    readonly property var _adapter: Bluetooth.defaultAdapter
+    on_AdapterChanged: {
+        if (!_adapter) {
+            adapterReady = false;
+        } else if (!adapterReady) {
+            Qt.callLater(() => { if (root._adapter) root.adapterReady = true; });
+        }
+    }
+
     ContentSection {
         icon: "bluetooth"
         title: Translation.tr("Bluetooth")
@@ -54,6 +66,7 @@ ContentPage {
                 enabled: !!Bluetooth.defaultAdapter
                 text: Translation.tr("Enable Bluetooth")
                 checked: BluetoothStatus.enabled
+                animateChanges: root.adapterReady
                 onCheckedChanged: {
                     if (checked !== BluetoothStatus.enabled)
                         BluetoothStatus.setEnabled(checked);
@@ -67,6 +80,7 @@ ContentPage {
                 enabled: BluetoothStatus.enabled
                 text: Translation.tr("Discoverable")
                 checked: Bluetooth.defaultAdapter?.discoverable ?? false
+                animateChanges: root.adapterReady
                 onCheckedChanged: {
                     if (Bluetooth.defaultAdapter && checked !== Bluetooth.defaultAdapter.discoverable)
                         Bluetooth.defaultAdapter.discoverable = checked;
@@ -80,6 +94,7 @@ ContentPage {
                 enabled: BluetoothStatus.enabled
                 text: Translation.tr("Pairable")
                 checked: Bluetooth.defaultAdapter?.pairable ?? false
+                animateChanges: root.adapterReady
                 onCheckedChanged: {
                     if (Bluetooth.defaultAdapter && checked !== Bluetooth.defaultAdapter.pairable)
                         Bluetooth.defaultAdapter.pairable = checked;

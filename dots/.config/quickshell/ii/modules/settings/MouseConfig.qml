@@ -231,11 +231,16 @@ ContentPage {
         }
     }
 
+    property bool disableWithMouseLoaded: false
     FileView {
         id: disableWithMouseFile
         path: root.disableWithMouseFlag
         printErrors: false
-        onLoaded: root.disableWithMouse = disableWithMouseFile.text().trim() === "1"
+        onLoaded: {
+            root.disableWithMouse = disableWithMouseFile.text().trim() === "1"
+            root.disableWithMouseLoaded = true
+        }
+        onLoadFailed: root.disableWithMouseLoaded = true
     }
 
     // If no saved device setting exists, touchpadEnabled remains true.
@@ -437,6 +442,8 @@ ContentPage {
                 buttonIcon: "trending_flat"
                 text: Translation.tr("Mouse Acceleration")
                 checked: root.accelEnabled
+                animateChanges: root.ready
+                acceptsInput: root.ready
                 onCheckedChanged: {
                     root.accelEnabled = checked
                     root.applyInput("accel_profile", checked ? "adaptive" : "flat")
@@ -510,6 +517,8 @@ ContentPage {
                 text: Translation.tr("Disable While Typing")
                 tooltipText: Translation.tr("Ignores the touchpad for a moment after each key press, so a resting palm can't move the pointer")
                 checked: root.disableWhileTyping
+                animateChanges: root.ready
+                acceptsInput: root.ready
                 onCheckedChanged: {
                     if (checked === root.disableWhileTyping) return
                     root.disableWhileTyping = checked
@@ -526,6 +535,8 @@ ContentPage {
                 text: Translation.tr("Disable While Using an External Mouse")
                 tooltipText: Translation.tr("Turns the touchpad off once a USB or Bluetooth mouse is used, and back to the setting above when the mouse is disconnected")
                 checked: root.disableWithMouse
+                animateChanges: root.disableWithMouseLoaded
+                acceptsInput: root.disableWithMouseLoaded
                 onCheckedChanged: {
                     if (checked === root.disableWithMouse) return
                     root.disableWithMouse = checked

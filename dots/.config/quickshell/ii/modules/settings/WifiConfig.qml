@@ -309,6 +309,8 @@ ContentPage {
             ConfigSwitch {
                 text: Translation.tr("Enable Wi-Fi")
                 checked: Network.wifiEnabled
+                animateChanges: Network.devicesKnown
+                acceptsInput: Network.devicesKnown
                 // Only a change Wi-Fi doesn't match yet, so the first status
                 // read, or a change made elsewhere, is never sent back.
                 onCheckedChanged: {

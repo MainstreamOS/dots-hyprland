@@ -190,6 +190,8 @@ ContentPage {
             text: Translation.tr("Set time automatically")
             enabled: dateTime.canAutomatic && !timeChanger.running
             checked: dateTime.automatic
+            animateChanges: dateTime.loaded
+            acceptsInput: dateTime.loaded
             onClicked: dateTime.change(["set-ntp", dateTime.automatic ? "false" : "true"])
         }
 

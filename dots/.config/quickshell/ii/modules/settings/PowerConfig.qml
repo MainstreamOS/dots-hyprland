@@ -96,11 +96,14 @@ ContentPage {
         property var choices
         property bool available: true
         property string unavailableText: ""
+        property bool ready: true
         signal edited(bool active, int secs)
         spacing: 4
         ConfigSwitch {
             Layout.fillWidth: true
             enabled: column.available
+            animateChanges: column.ready
+            acceptsInput: column.ready
             buttonIcon: column.icon
             text: column.text
             tooltipText: column.available ? "" : column.unavailableText
@@ -240,6 +243,7 @@ ContentPage {
                 text: Translation.tr("Automatic Screen Blank")
                 active: screenBlankEnabled
                 secs: screenBlankSecs
+                ready: idleRead
                 choices: [
                     { displayName: Translation.tr("1 minute"),   seconds: 60   },
                     { displayName: Translation.tr("2 minutes"),  seconds: 120  },
@@ -260,6 +264,7 @@ ContentPage {
                 text: Translation.tr("Automatic Suspend")
                 active: autoSuspendEnabled
                 secs: autoSuspendSecs
+                ready: idleRead
                 available: !idleSuspendSkipped
                 unavailableText: Translation.tr("RX 9000 graphics cards often don't wake from sleep, so Mainstream doesn't suspend your PC when it's idle.")
                 choices: [

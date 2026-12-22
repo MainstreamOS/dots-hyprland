@@ -1032,6 +1032,8 @@ ContentPage {
             buttonIcon: "timer"
             text: Translation.tr("Automatic Lock")
             checked: lockEnabled
+            animateChanges: _lockReaderFinished
+            acceptsInput: _lockReaderFinished
             onCheckedChanged: {
                 lockEnabled = checked
                 if (_lockReaderFinished) applyLockTimeout(checked, lockSecs)

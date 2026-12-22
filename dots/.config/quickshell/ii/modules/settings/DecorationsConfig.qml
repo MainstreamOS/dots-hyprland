@@ -623,9 +623,9 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 text: Translation.tr("Title Bars")
                 checked: TitleBars.enabled
                 animateChanges: TitleBars.enabledLoaded
-                acceptsInput: root._decoReady
+                acceptsInput: root._decoReady && TitleBars.enabledLoaded
                 onCheckedChanged: {
-                    if (!root._decoReady) return;
+                    if (!root._decoReady || !TitleBars.enabledLoaded) return;
                     TitleBars.setEnabled(checked);
                 }
                 StyledToolTip {
