@@ -231,7 +231,23 @@ end
 -- over the desktop, without following it there.
 local Workspace = require("hyprland.workspace")
 
-local function toScratchpad()
+local function hyprbarsTargetsWindow()
+    return hl.plugin
+        and hl.plugin.hyprbars
+        and hl.plugin.hyprbars.close_window ~= nil
+end
+
+local function targetWindow(selector)
+    if selector and selector ~= "" then
+        return hl.get_window(selector)
+    end
+    return hl.get_active_window()
+end
+
+local function toScratchpad(w)
+    if w then
+        return hl.dsp.window.move({ workspace = "special", follow = false, window = w })
+    end
     return hl.dsp.window.move({ workspace = "special", follow = false })
 end
 
@@ -240,17 +256,20 @@ end
 -- title bar reaches this config only through `hyprctl dispatch`, which sees
 -- globals and not this file's locals, and the minimize button and the scroll
 -- gestures have to move a window the same way.
-function MainstreamTitleBarMinimize()
-    local w = hl.get_active_window()
-    if w and w.workspace and w.workspace.special then
+function MainstreamTitleBarMinimize(selector)
+    local w = targetWindow(selector)
+    if not w then
+        return hl.dsp.no_op()
+    end
+    if w.workspace and w.workspace.special then
         local m = hl.get_active_monitor()
         local t = m and m.active_workspace
         local destination = Workspace.selector(t)
         if destination then
-            return hl.dsp.window.move({ workspace = destination, follow = true })
+            return hl.dsp.window.move({ workspace = destination, follow = true, window = w })
         end
     end
-    return toScratchpad()
+    return toScratchpad(w)
 end
 
 -- Scrolling on a title bar steps its window one rung along minimized, normal
@@ -273,55 +292,71 @@ local function unmaximize(w)
     if w.floating and MainstreamShrinkRoomFillingFloat then
         hl.timer(function() MainstreamShrinkRoomFillingFloat(w) end, { timeout = 1, type = "oneshot" })
     end
-    return hl.dsp.window.fullscreen({ mode = "maximized", action = "unset" })
+    return hl.dsp.window.fullscreen({ mode = "maximized", action = "unset", window = w })
 end
 
-function MainstreamTitleBarStep(direction)
-    local w = hl.get_active_window()
+function MainstreamTitleBarStep(direction, selector)
+    local w = targetWindow(selector)
     if not w or (direction ~= "up" and direction ~= "down") then
         return hl.dsp.no_op()
     end
     local up = direction == "up"
     if Workspace.isScratchpad(w.workspace) then
-        if up then return MainstreamTitleBarMinimize() end
+        if up then return MainstreamTitleBarMinimize(selector) end
         return hl.dsp.no_op()
     end
     local mode = w.fullscreen or FULLSCREEN_NONE
     if up then
         if mode == FULLSCREEN_NONE then
-            return hl.dsp.window.fullscreen({ mode = "maximized", action = "set" })
+            return hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = w })
         end
         return hl.dsp.no_op()
     end
     if mode == FULLSCREEN_NONE then
-        return toScratchpad()
+        return toScratchpad(w)
     elseif mode == FULLSCREEN_MAXIMIZED then
         return unmaximize(w)
     end
-    return hl.dsp.window.fullscreen({ mode = "maximized", action = "set" })
+    return hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = w })
 end
 
 -- The maximize button, a double-click and Super+D toggle maximized, and
 -- restore the way scrolling down does.
-function MainstreamToggleMaximize()
-    local w = hl.get_active_window()
-    if w and (w.fullscreen or FULLSCREEN_NONE) == FULLSCREEN_MAXIMIZED then
+function MainstreamToggleMaximize(selector)
+    local w = targetWindow(selector)
+    if not w then
+        return hl.dsp.no_op()
+    end
+    if (w.fullscreen or FULLSCREEN_NONE) == FULLSCREEN_MAXIMIZED then
         return unmaximize(w)
     end
-    return hl.dsp.window.fullscreen({ mode = "maximized" })
+    return hl.dsp.window.fullscreen({ mode = "maximized", window = w })
 end
 
--- What the title bar's buttons and gestures run. Each is a shell command, and
--- `hyprctl dispatch X` runs `return hl.dispatch(X)` in this config, so X is a
--- Lua dispatcher, single-quoted so the shell leaves its parentheses and double
--- quotes alone. A middle-click closes the way the close button does, which
--- lets an app ask about unsaved work first, and a double-click maximizes and
--- restores the way the maximize button does.
-local TITLE_BAR_CLOSE = [[hyprctl dispatch 'hl.dsp.window.close()']]
-local TITLE_BAR_MAXIMIZE = [[hyprctl dispatch 'MainstreamToggleMaximize()']]
-local TITLE_BAR_MINIMIZE = [[hyprctl dispatch 'MainstreamTitleBarMinimize()']]
-local TITLE_BAR_SCROLL_UP = [[hyprctl dispatch 'MainstreamTitleBarStep("up")']]
-local TITLE_BAR_SCROLL_DOWN = [[hyprctl dispatch 'MainstreamTitleBarStep("down")']]
+-- What the title bar's buttons and gestures run. Builds with direct window
+-- targeting (probed via hl.plugin.hyprbars.close_window) close synchronously
+-- inside hyprbars ("hyprbars:close") and substitute "{window}" with the
+-- clicked window's address so an async hyprctl call cannot hit a neighboring
+-- window if focus shifts under follow_mouse. Older builds fall back to the
+-- untargeted active-window dispatchers.
+local function titleBarActions()
+    if hyprbarsTargetsWindow() then
+        return {
+            close      = "hyprbars:close",
+            maximize   = [[hyprctl dispatch 'MainstreamToggleMaximize("{window}")']],
+            minimize   = [[hyprctl dispatch 'MainstreamTitleBarMinimize("{window}")']],
+            scrollUp   = [[hyprctl dispatch 'MainstreamTitleBarStep("up", "{window}")']],
+            scrollDown = [[hyprctl dispatch 'MainstreamTitleBarStep("down", "{window}")']],
+        }
+    end
+    return {
+        close      = [[hyprctl dispatch 'hl.dsp.window.close()']],
+        maximize   = [[hyprctl dispatch 'MainstreamToggleMaximize()']],
+        minimize   = [[hyprctl dispatch 'MainstreamTitleBarMinimize()']],
+        scrollUp   = [[hyprctl dispatch 'MainstreamTitleBarStep("up")']],
+        scrollDown = [[hyprctl dispatch 'MainstreamTitleBarStep("down")']],
+    }
+end
 
 -- The wallpaper the overview draws, saved beside the other runtime flags by
 -- switchwall.sh. Read from there rather than written into this file: this file
@@ -438,16 +473,17 @@ local function applyPluginConfig()
             bar_part_of_window = true,
             bar_color = titleBarColor(mode),
         }
+        local actions = titleBarActions()
         -- Only a plugin built with buttons_on_hover knows the key, so an older
         -- build is not handed a setting it would report as unknown.
         if keyAvailable("plugin:hyprbars:buttons_on_hover") then
             hyprbarsCfg.buttons_on_hover = readCustomValue("titlebars.buttonsOnHover") == "1"
         end
         if keyAvailable("plugin:hyprbars:on_double_click") then
-            hyprbarsCfg.on_double_click = TITLE_BAR_MAXIMIZE
+            hyprbarsCfg.on_double_click = actions.maximize
         end
         if keyAvailable("plugin:hyprbars:on_middle_click") then
-            hyprbarsCfg.on_middle_click = TITLE_BAR_CLOSE
+            hyprbarsCfg.on_middle_click = actions.close
         end
         -- Double-click and middle-click are always on. The scroll gestures
         -- have a switch in Settings, saved beside the other title bar values
@@ -455,8 +491,8 @@ local function applyPluginConfig()
         -- "do nothing".
         if keyAvailable("plugin:hyprbars:on_scroll_up") and keyAvailable("plugin:hyprbars:on_scroll_down") then
             local scroll = readCustomValue("titlebars.scrollActions") ~= "0"
-            hyprbarsCfg.on_scroll_up = scroll and TITLE_BAR_SCROLL_UP or ""
-            hyprbarsCfg.on_scroll_down = scroll and TITLE_BAR_SCROLL_DOWN or ""
+            hyprbarsCfg.on_scroll_up = scroll and actions.scrollUp or ""
+            hyprbarsCfg.on_scroll_down = scroll and actions.scrollDown or ""
         end
         hl.config({
             plugin = {
@@ -501,9 +537,9 @@ local function applyPluginConfig()
             -- know. A nil leaves the field out of the table below.
             if not keyAvailable("plugin:hyprbars:buttons_pop_in") then btnHover = nil end
             for _, b in ipairs({
-                { icon = "󰖭", action = TITLE_BAR_CLOSE },
-                { icon = "󰖯", action = TITLE_BAR_MAXIMIZE },
-                { icon = "󰖰", action = TITLE_BAR_MINIMIZE },
+                { icon = "󰖭", action = actions.close },
+                { icon = "󰖯", action = actions.maximize },
+                { icon = "󰖰", action = actions.minimize },
             }) do
                 hl.plugin.hyprbars.add_button({
                     bg_color = btnBg,
