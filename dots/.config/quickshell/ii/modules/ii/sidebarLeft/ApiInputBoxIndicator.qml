@@ -20,7 +20,7 @@ Item { // Model indicator
             text: root.icon
             iconSize: Appearance.font.pixelSize.normal
         }
-        StyledText {
+        AnimatedStyledText {
             id: providerName
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.m3colors.m3onSurface

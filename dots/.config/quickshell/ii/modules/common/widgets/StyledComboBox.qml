@@ -93,7 +93,7 @@ ComboBox {
         color: (root.down && !root.popup.visible) ? root.colBackgroundActive : root.hovered ? root.colBackgroundHover : root.colBackground
 
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
 
         MouseArea {
@@ -112,7 +112,7 @@ ComboBox {
 
         rotation: root.popup.visible ? 180 : 0
         Behavior on rotation {
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+            FastNumberAnimation {}
         }
     }
 
@@ -195,7 +195,7 @@ ComboBox {
             color: itemDelegate.color
 
             Behavior on color {
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                FastColorAnimation {}
             }
 
             MouseArea {

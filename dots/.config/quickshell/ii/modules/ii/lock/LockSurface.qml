@@ -614,7 +614,7 @@ MouseArea {
                 }
                 Loader {
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceComponent: StyledText {
+                    sourceComponent: AnimatedStyledText {
                         text: HyprlandXkb.currentLayoutCode
                         color: Appearance.colors.colOnSurfaceVariant
                         animateChange: true
@@ -705,7 +705,7 @@ MouseArea {
         Layout.rightMargin: 10
         
 
-        MaterialSymbol {
+        AnimatedMaterialSymbol {
             anchors.verticalCenter: parent.verticalCenter
             fill: 1
             text: pair.icon

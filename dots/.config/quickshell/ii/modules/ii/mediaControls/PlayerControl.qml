@@ -328,7 +328,7 @@ Item { // Player instance
                                 easing.type: Easing.Linear
                             }
                         }
-                        StyledText { // Main Text
+                        AnimatedStyledText { // Main Text
                             id: trackTitleMain
                             font.pixelSize: root.fontSizes.large * root.uiScale
                             color: blendedColors.colOnLayer0
@@ -355,7 +355,7 @@ Item { // Player instance
                         }
                     }
                 }
-                StyledText {
+                AnimatedStyledText {
                     id: trackArtist
                     Layout.fillWidth: true
                     Layout.rightMargin: playPauseButton.width + (16 + 3) * root.uiScale

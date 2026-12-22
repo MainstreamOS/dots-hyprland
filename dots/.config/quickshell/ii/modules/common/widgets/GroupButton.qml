@@ -64,19 +64,19 @@ Button {
 
     Behavior on implicitWidth {
         enabled: root.enableImplicitWidthAnimation
-        animation: Appearance.animation.clickBounce.numberAnimation.createObject(this)
+        BounceNumberAnimation {}
     }
 
     Behavior on implicitHeight {
         enabled: root.enableImplicitHeightAnimation
-        animation: Appearance.animation.clickBounce.numberAnimation.createObject(this)
+        BounceNumberAnimation {}
     }
 
     Behavior on leftRadius {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        FastNumberAnimation {}
     }
     Behavior on rightRadius {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        FastNumberAnimation {}
     }
 
     property alias mouseArea: buttonMouseArea
@@ -128,7 +128,7 @@ Button {
 
         color: root.color
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
 
         border.width: root.tabbedTo ? 2 : 0

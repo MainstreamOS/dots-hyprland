@@ -44,7 +44,7 @@ MouseArea {
                 anchors.centerIn: parent
                 spacing: -4 * root.uiScale
 
-                MaterialSymbol {
+                AnimatedMaterialSymbol {
                     id: boltIcon
                     anchors.horizontalCenter: parent.horizontalCenter
                     fill: 1

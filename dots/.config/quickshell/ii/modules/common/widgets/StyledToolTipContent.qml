@@ -35,13 +35,13 @@ Item {
         clip: true
 
         Behavior on implicitWidth {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+            FastNumberAnimation {}
         }
         Behavior on implicitHeight {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+            FastNumberAnimation {}
         }
         Behavior on opacity {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+            FastNumberAnimation {}
         }
 
         StyledText {

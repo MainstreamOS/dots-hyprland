@@ -13,7 +13,7 @@ IconToolbarButton {
     Layout.maximumWidth: fixedWidth > 0 ? fixedWidth : Infinity
     padding: 6 * uiScale
     buttonRadius: Appearance.rounding.full * uiScale
-    contentItem: MaterialSymbol {
+    contentItem: AnimatedMaterialSymbol {
         anchors.centerIn: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

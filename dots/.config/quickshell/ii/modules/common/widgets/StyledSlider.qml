@@ -76,7 +76,7 @@ Slider {
     }
 
     Behavior on handleMargins {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        FastNumberAnimation {}
     }
 
     component TrackDot: Rectangle {
@@ -90,7 +90,7 @@ Slider {
         color: normalizedValue > root.visualPosition ? root.dotColor : root.dotColorHighlighted
 
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
     }
 
@@ -129,40 +129,82 @@ Slider {
             color: root.highlightColor
         }
 
-        property var normalized: root.dividerValues.map(v => (v - root.from) / (root.to - root.from))
-        property var filtered: normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins)
-        property var leftValues: [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition]
-        property var rightValues: [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1]
-        property var leftWidths: leftValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-        property var rightWidths: rightValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
+        readonly property bool hasDividers: root.dividerValues.length > 0
+        property var normalized: hasDividers ? root.dividerValues.map(v => (v - root.from) / (root.to - root.from)) : []
+        property var filtered: hasDividers ? normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins) : []
+        property var leftValues: hasDividers ? [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition] : []
+        property var rightValues: hasDividers ? [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1] : []
+        property var leftWidths: hasDividers ? leftValues.map((v, i, a) => a[i + 1] - v).slice(0, -1) : []
+        property var rightWidths: hasDividers ? rightValues.map((v, i, a) => a[i + 1] - v).slice(0, -1) : []
 
-        // Fill left
+        // Fast path when dividerValues is empty (avoids per-drag array churn and Repeaters)
+        Rectangle {
+            visible: root.showHandle && !background.hasDividers && !root.wavy
+            anchors.verticalCenter: background.verticalCenter
+            x: 0
+            width: Math.max(0, root.visualPosition * root.effectiveDraggingWidth - root.handleMargins - root.handleWidth / 2 + root.leftPadding)
+            height: root.trackWidth
+            color: root.highlightColor
+            topLeftRadius: root.trackRadius
+            bottomLeftRadius: root.trackRadius
+            topRightRadius: root.unsharpenRadius
+            bottomRightRadius: root.unsharpenRadius
+        }
+
+        Loader {
+            active: root.showHandle && !background.hasDividers && root.wavy
+            visible: active
+            anchors.verticalCenter: background.verticalCenter
+            x: 0
+            width: Math.max(0, root.visualPosition * root.effectiveDraggingWidth - root.handleMargins - root.handleWidth / 2 + root.leftPadding)
+            height: Math.ceil(root.trackWidth * (1 + 2 * root.waveAmplitudeMultiplier)) + 2
+            sourceComponent: WavyLine {
+                animate: root.animateWave
+                frequency: root.waveFrequency
+                fullLength: root.width
+                color: root.highlightColor
+                lineWidth: root.trackWidth
+                amplitudeMultiplier: root.waveAmplitudeMultiplier
+            }
+        }
+
+        Rectangle {
+            visible: root.showHandle && !background.hasDividers
+            anchors.verticalCenter: background.verticalCenter
+            x: root.visualPosition * root.effectiveDraggingWidth + root.handleMargins + root.handleWidth / 2 + root.leftPadding
+            width: Math.max(0, (1 - root.visualPosition) * root.effectiveDraggingWidth - root.handleMargins - root.handleWidth / 2 + root.rightPadding)
+            height: root.trackWidth
+            color: root.trackColor
+            topRightRadius: root.trackRadius
+            bottomRightRadius: root.trackRadius
+            topLeftRadius: root.unsharpenRadius
+            bottomLeftRadius: root.unsharpenRadius
+        }
+
+        // Fill left (multi-segment divider path)
         Repeater {
-            model: root.showHandle ? background.leftWidths.length : 0
+            model: (root.showHandle && background.hasDividers && !root.wavy) ? background.leftWidths.length : 0
 
-            Loader {
-                required property real index
+            Rectangle {
+                required property int index
                 anchors.verticalCenter: background.verticalCenter
                 property real leftMargin: index > 0 ? root.dividerMargins : 0
                 property real rightMargin: index < background.leftWidths.length - 1 ? root.dividerMargins : root.handleMargins
                 x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
                 width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
                 height: root.trackWidth
-                active: !root.wavy
-                sourceComponent: Rectangle {
-                    color: root.highlightColor
-                    topLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    bottomLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    topRightRadius: root.unsharpenRadius
-                    bottomRightRadius: root.unsharpenRadius
-                }
+                color: root.highlightColor
+                topLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
+                bottomLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
+                topRightRadius: root.unsharpenRadius
+                bottomRightRadius: root.unsharpenRadius
             }
         }
 
         Repeater {
-            model: root.showHandle ? background.leftWidths.length : 0
+            model: (root.showHandle && background.hasDividers && root.wavy) ? background.leftWidths.length : 0
 
-            Loader {
+            WavyLine {
                 required property int index
                 anchors.verticalCenter: background.verticalCenter
                 property real leftMargin: index > 0 ? root.dividerMargins : 0
@@ -170,21 +212,18 @@ Slider {
                 x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
                 width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
                 height: Math.ceil(root.trackWidth * (1 + 2 * root.waveAmplitudeMultiplier)) + 2
-                active: root.wavy
-                sourceComponent: WavyLine {
-                    animate: root.animateWave
-                    frequency: root.waveFrequency
-                    fullLength: root.width
-                    color: root.highlightColor
-                    lineWidth: root.trackWidth
-                    amplitudeMultiplier: root.waveAmplitudeMultiplier
-                }
+                animate: root.animateWave
+                frequency: root.waveFrequency
+                fullLength: root.width
+                color: root.highlightColor
+                lineWidth: root.trackWidth
+                amplitudeMultiplier: root.waveAmplitudeMultiplier
             }
         }
 
-        // Fill right
+        // Fill right (multi-segment divider path)
         Repeater {
-            model: root.showHandle ? background.rightWidths.length : 0
+            model: (root.showHandle && background.hasDividers) ? background.rightWidths.length : 0
 
             Rectangle {
                 required property int index
@@ -224,7 +263,7 @@ Slider {
         color: root.showHandle ? root.handleColor : "transparent"
 
         Behavior on implicitWidth {
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+            FastNumberAnimation {}
         }
 
         StyledToolTip {

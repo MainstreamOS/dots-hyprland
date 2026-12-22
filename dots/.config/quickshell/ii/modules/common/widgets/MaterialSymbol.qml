@@ -1,12 +1,18 @@
 import qs.modules.common
 import QtQuick
+import Quickshell
 
-StyledText {
+Text {
     id: root
+    property real uiScale: QsWindow.window?.uiScale ?? 1
+    readonly property QtObject fontSizes: Appearance.font.sizesFor(QsWindow.window)
     property real iconSize: (fontSizes?.small ?? 16) * uiScale
     property real fill: 0
-    property real truncatedFill: fill.toFixed(1) // Reduce memory consumption spikes from constant font remapping
+    property bool animateFill: true
+    property real truncatedFill: Math.round(fill * 10) / 10 // Reduce memory consumption spikes from constant font remapping
     property real truncatedOpsz: Math.round(iconSize / 4) * 4
+    verticalAlignment: Text.AlignVCenter
+    color: Appearance?.m3colors.m3onBackground ?? "black"
     // These glyphs animate their own outline: FILL runs 0 to 1 on a click and opsz
     // changes with the icon size. Distance-field glyphs are cached by glyph
     // index, which a variable axis does not change, so the cache keeps serving
@@ -28,11 +34,10 @@ StyledText {
         }
     }
 
-    Behavior on fill { // Leaky leaky, no good
-        NumberAnimation {
-            duration: Appearance?.animation.elementMoveFast.duration ?? 200
-            easing.type: Appearance?.animation.elementMoveFast.type ?? Easing.BezierSpline
-            easing.bezierCurve: Appearance?.animation.elementMoveFast.bezierCurve ?? [0.34, 0.80, 0.34, 1.00, 1, 1]
+    Behavior on fill {
+        enabled: root.animateFill
+        FastNumberAnimation {
+            alwaysRunToEnd: false
         }
     }
 }

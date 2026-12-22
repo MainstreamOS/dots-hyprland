@@ -69,9 +69,14 @@ RippleButton {
         }
     }
 
-    StyledToolTip {
-        text: root.tooltipText
-        extraVisibleCondition: root.tooltipText.length > 0
+    Loader {
+        anchors.fill: parent
+        active: root.tooltipText.length > 0 && root.hovered
+        sourceComponent: StyledToolTip {
+            text: root.tooltipText
+            extraVisibleCondition: false
+            alternativeVisibleCondition: root.hovered
+        }
     }
 }
 

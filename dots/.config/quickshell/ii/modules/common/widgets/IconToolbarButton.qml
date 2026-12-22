@@ -11,7 +11,7 @@ ToolbarButton {
     colRippleToggled: Appearance.colors.colSecondaryContainerActive
     property color colText: toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
 
-    contentItem: MaterialSymbol {
+    contentItem: AnimatedMaterialSymbol {
         anchors.centerIn: parent
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

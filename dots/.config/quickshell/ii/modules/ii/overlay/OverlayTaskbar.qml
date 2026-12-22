@@ -88,7 +88,7 @@ Rectangle {
         spacing: 2
         property color colText: Battery.isLowAndNotCharging ? Appearance.colors.colError : Appearance.colors.colOnSurface
 
-        MaterialSymbol {
+        AnimatedMaterialSymbol {
             id: boltIcon
             anchors.verticalCenter: parent.verticalCenter
             fill: 1

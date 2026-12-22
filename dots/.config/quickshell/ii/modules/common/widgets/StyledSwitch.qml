@@ -35,11 +35,11 @@ Switch {
 
         Behavior on color {
             enabled: root.animateChanges
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
         Behavior on border.color {
             enabled: root.animateChanges
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
     }
 
@@ -79,7 +79,7 @@ Switch {
         }
         Behavior on color {
             enabled: root.animateChanges
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
     }
 }
