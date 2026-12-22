@@ -159,27 +159,64 @@ Singleton {
         _persistLocal()
     }
 
-    function refresh() {
-        todoFileView.reload()
+    function refreshEds() {
         if (!edsFetchProc.running) edsFetchProc.running = true
     }
 
+    function refresh() {
+        todoFileView.reload()
+        refreshEds()
+    }
+
     Component.onCompleted: {
-        refresh()
+        todoFileView.reload()
+        startupEdsTimer.interval = Network.online ? 400 : 5400
+        startupEdsTimer.start()
     }
 
     Process {
         id: edsFetchProc
-        command: [root.helperPath, "list"]
+        command: [root.helperPath, "list", "--if-unlocked"]
         stdout: StdioCollector {
             onStreamFinished: {
+                const raw = (this.text || "").trim()
+                if (raw.length === 0) return
                 try {
-                    const data = JSON.parse(this.text || "{}")
+                    const data = JSON.parse(raw)
                     root.edsLists = data.lists ?? []
                     root.edsTasks = data.tasks ?? []
                 } catch (e) {
                     // keep the previous state on parse trouble
                 }
+            }
+        }
+    }
+
+    // Stagger EDS startup slightly behind CalendarEvents and avoid waking
+    // evolution-source-registry before network or keyring unlock settles.
+    Timer {
+        id: startupEdsTimer
+        interval: 5400
+        repeat: false
+        onTriggered: root.refreshEds()
+    }
+
+    Connections {
+        target: KeyringStorage
+        function onLoadedChanged() {
+            if (KeyringStorage.loaded && (Network.online || !startupEdsTimer.running)) {
+                startupEdsTimer.interval = 400
+                startupEdsTimer.restart()
+            }
+        }
+    }
+
+    Connections {
+        target: Network
+        function onOnlineChanged() {
+            if (Network.online) {
+                startupEdsTimer.interval = 400
+                startupEdsTimer.restart()
             }
         }
     }

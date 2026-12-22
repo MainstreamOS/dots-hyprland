@@ -13,7 +13,44 @@
 #   delete <listUid> <uid>
 
 import json
+import os
 import sys
+
+
+def _has_goa_accounts():
+    cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    path = os.path.join(cfg, "goa-1.0", "accounts.conf")
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return any(line.lstrip().startswith("[Account ") for line in f)
+    except OSError:
+        return False
+
+
+def _keyring_is_unlocked():
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except Exception:
+        return False
+    for obj_path in ("/org/freedesktop/secrets/aliases/default",
+                     "/org/freedesktop/secrets/collection/login"):
+        try:
+            res = bus.call_sync(
+                "org.freedesktop.secrets",
+                obj_path,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                GLib.Variant("(ss)", ("org.freedesktop.Secret.Collection", "Locked")),
+                GLib.VariantType("(v)"),
+                Gio.DBusCallFlags.NO_AUTO_START,
+                2000,
+                None,
+            )
+            return not bool(res.unpack()[0])
+        except Exception:
+            continue
+    return False
 
 
 def ical_escape(text):
@@ -22,13 +59,20 @@ def ical_escape(text):
 
 
 def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    args = sys.argv[1:]
+    require_unlocked = False
+    if "--if-unlocked" in args:
+        require_unlocked = True
+        args = [a for a in args if a != "--if-unlocked"]
+    cmd = args[0] if args else "list"
     try:
         import gi
         gi.require_version("ECal", "2.0")
         gi.require_version("EDataServer", "1.2")
         gi.require_version("ICalGLib", "4.0")
         from gi.repository import ECal, EDataServer, ICalGLib
+        if require_unlocked and cmd == "list" and _has_goa_accounts() and not _keyring_is_unlocked():
+            return 2
         registry = EDataServer.SourceRegistry.new_sync(None)
     except Exception:
         print(json.dumps({"lists": [], "tasks": []} if cmd == "list" else {"ok": False}))
@@ -90,8 +134,8 @@ def main():
 
     try:
         if cmd == "add":
-            luid, summary = sys.argv[2], sys.argv[3]
-            datearg = sys.argv[4] if len(sys.argv) > 4 else "-"
+            luid, summary = args[1], args[2]
+            datearg = args[3] if len(args) > 3 else "-"
             client = connect_uid(luid)
             due = ""
             if datearg != "-":
@@ -101,7 +145,7 @@ def main():
             client.create_object_sync(comp, ECal.OperationFlags.NONE, None)
 
         elif cmd == "set-done":
-            luid, uid, val = sys.argv[2], sys.argv[3], sys.argv[4] == "1"
+            luid, uid, val = args[1], args[2], args[3] == "1"
             client = connect_uid(luid)
             ical = client.get_object_sync(uid, None, None)[1]
             comp = ECal.Component.new_from_icalcomponent(ical)
@@ -117,8 +161,8 @@ def main():
                                       ECal.OperationFlags.NONE, None)
 
         elif cmd == "update":
-            luid, uid, summary = sys.argv[2], sys.argv[3], sys.argv[4]
-            datearg = sys.argv[5] if len(sys.argv) > 5 else "-"
+            luid, uid, summary = args[1], args[2], args[3]
+            datearg = args[4] if len(args) > 4 else "-"
             client = connect_uid(luid)
             ical = client.get_object_sync(uid, None, None)[1]
             ical.set_summary(summary)
@@ -130,7 +174,7 @@ def main():
                                       ECal.OperationFlags.NONE, None)
 
         elif cmd == "delete":
-            luid, uid = sys.argv[2], sys.argv[3]
+            luid, uid = args[1], args[2]
             client = connect_uid(luid)
             client.remove_object_sync(uid, None, ECal.ObjModType.THIS,
                                       ECal.OperationFlags.NONE, None)

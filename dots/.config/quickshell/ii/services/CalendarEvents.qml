@@ -51,12 +51,14 @@ Singleton {
         id: fetchProc
         command: {
             const script = FileUtils.trimFileProtocol(`${Directories.scriptPath}/calendar/eds-events.py`)
-            return root._syncMode ? [script, "--sync"] : [script]
+            return root._syncMode ? [script, "--sync"] : [script, "--if-unlocked"]
         }
         stdout: StdioCollector {
             onStreamFinished: {
+                const raw = (this.text || "").trim()
+                if (raw.length === 0) return
                 try {
-                    const list = JSON.parse(this.text || "[]")
+                    const list = JSON.parse(raw)
                     const map = {}
                     for (const ev of list) {
                         if (!map[ev.date]) map[ev.date] = []
@@ -84,6 +86,35 @@ Singleton {
         }
     }
 
+    Connections {
+        target: KeyringStorage
+        function onLoadedChanged() {
+            if (KeyringStorage.loaded && (Network.online || !startupTimer.running)) {
+                startupTimer.stop()
+                root.refresh()
+            }
+        }
+    }
+
+    Connections {
+        target: Network
+        function onOnlineChanged() {
+            if (Network.online) {
+                startupTimer.stop()
+                root.refresh()
+            }
+        }
+    }
+
+    // Fallback for offline sessions so local/cached calendars still load
+    // without racing Wi-Fi or a locked login keyring at t = 0s.
+    Timer {
+        id: startupTimer
+        interval: 5000
+        repeat: false
+        onTriggered: root.refresh()
+    }
+
     Timer {
         interval: 15 * 60 * 1000
         running: true
@@ -98,7 +129,10 @@ Singleton {
     }
 
     Component.onCompleted: {
-        refresh()
+        if (Network.online)
+            refresh()
+        else
+            startupTimer.start()
         accountsCheckProc.running = true
     }
 }

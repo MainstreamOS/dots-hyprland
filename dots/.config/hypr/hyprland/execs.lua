@@ -13,6 +13,12 @@ hl.on("hyprland.start", function ()
         -- Export session environment to dbus and systemd first so any service
         -- spawned by systemd or dbus activation has WAYLAND_DISPLAY and DISPLAY.
         "dbus-update-activation-environment --systemd --all",
+        -- Ensure the Secret Service owns org.freedesktop.secrets before the shell
+        -- or autostarted apps wake GOA/EDS, without spawning a second daemon
+        -- alongside systemd's socket-activated gnome-keyring-daemon.service or
+        -- unlinking a standalone PAM daemon's control socket when the socket unit
+        -- is inactive.
+        "(if systemctl --user is-active --quiet gnome-keyring-daemon.socket 2>/dev/null; then systemctl --user start gnome-keyring-daemon.service 2>/dev/null || true; else gnome-keyring-daemon --start --components=secrets || true; fi)",
         -- A crash can leave these targets active, and starting an active target skips
         -- what it wants, so the ones an earlier session left are stopped first.
         "(\"$HOME/.config/hypr/hyprland/scripts/stop_stale_session.sh\" --login || true)",
@@ -45,8 +51,7 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("$HOME/.config/quickshell/ii/scripts/keyboard/login-layout.sh")
 
     -- Core components (authentication, lock screen, notification daemon)
-    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
- hl.exec_cmd("sh -c 'command -v spice-vdagent >/dev/null && systemd-detect-virt -q && exec spice-vdagent'")
+    hl.exec_cmd("sh -c 'command -v spice-vdagent >/dev/null && systemd-detect-virt -q && exec spice-vdagent'")
     hl.exec_cmd("hypridle")
 
     -- Audio

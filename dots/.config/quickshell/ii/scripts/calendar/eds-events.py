@@ -12,8 +12,45 @@
 #           "calendar":str,"color":"#RRGGBB"|null}, ...]
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta
+
+
+def _has_goa_accounts():
+    cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    path = os.path.join(cfg, "goa-1.0", "accounts.conf")
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return any(line.lstrip().startswith("[Account ") for line in f)
+    except OSError:
+        return False
+
+
+def _keyring_is_unlocked():
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except Exception:
+        return False
+    for obj_path in ("/org/freedesktop/secrets/aliases/default",
+                     "/org/freedesktop/secrets/collection/login"):
+        try:
+            res = bus.call_sync(
+                "org.freedesktop.secrets",
+                obj_path,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                GLib.Variant("(ss)", ("org.freedesktop.Secret.Collection", "Locked")),
+                GLib.VariantType("(v)"),
+                Gio.DBusCallFlags.NO_AUTO_START,
+                2000,
+                None,
+            )
+            return not bool(res.unpack()[0])
+        except Exception:
+            continue
+    return False
 
 
 def main():
@@ -29,9 +66,16 @@ def main():
 
     args = sys.argv[1:]
     do_sync = False
-    if args and args[0] == "--sync":
-        do_sync = True
-        args = args[1:]
+    require_unlocked = False
+    while args and args[0].startswith("--"):
+        flag = args.pop(0)
+        if flag == "--sync":
+            do_sync = True
+        elif flag == "--if-unlocked":
+            require_unlocked = True
+
+    if require_unlocked and not do_sync and _has_goa_accounts() and not _keyring_is_unlocked():
+        return 2
 
     def _int(value, default):
         try:
