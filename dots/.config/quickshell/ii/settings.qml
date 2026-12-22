@@ -35,13 +35,15 @@ ApplicationWindow {
             group: 1,
             name: "Wi-Fi",
             icon: "wifi",
-            component: "modules/settings/WifiConfig.qml"
+            component: "modules/settings/WifiConfig.qml",
+            cacheable: false
         },
         {
             group: 1,
             name: Translation.tr("Bluetooth"),
             icon: "bluetooth",
-            component: "modules/settings/BluetoothConfig.qml"
+            component: "modules/settings/BluetoothConfig.qml",
+            cacheable: false
         },
         {
             group: 2,
@@ -95,7 +97,8 @@ ApplicationWindow {
             // thread so the swap stays smooth. Only this page is opted-in;
             // other pages stay sync because their layouts don't tolerate
             // having a 0-width parent during the brief async-loading window.
-            asynchronous: true
+            asynchronous: true,
+            cacheable: false
         },
         {
             group: 3,
@@ -125,13 +128,15 @@ ApplicationWindow {
             group: 3,
             name: Translation.tr("Gaming"),
             icon: "sports_esports",
-            component: "modules/settings/GamingConfig.qml"
+            component: "modules/settings/GamingConfig.qml",
+            cacheable: false
         },
         {
             group: 4,
             name: Translation.tr("Accounts"),
             icon: "manage_accounts",
-            component: "modules/settings/AccountsConfig.qml"
+            component: "modules/settings/AccountsConfig.qml",
+            cacheable: false
         },
         {
             group: 4,
@@ -143,7 +148,8 @@ ApplicationWindow {
             group: 4,
             name: Translation.tr("Sharing"),
             icon: "folder_shared",
-            component: "modules/settings/SharingConfig.qml"
+            component: "modules/settings/SharingConfig.qml",
+            cacheable: false
         },
         {
             group: 4,
@@ -155,19 +161,22 @@ ApplicationWindow {
             group: 4,
             name: Translation.tr("Storage"),
             icon: "hard_drive",
-            component: "modules/settings/StorageConfig.qml"
+            component: "modules/settings/StorageConfig.qml",
+            cacheable: false
         },
         {
             group: 4,
             name: Translation.tr("Update@@page"),
             icon: "system_update_alt",
-            component: "modules/settings/UpdateConfig.qml"
+            component: "modules/settings/UpdateConfig.qml",
+            cacheable: false
         },
         {
             group: 4,
             name: Translation.tr("Recovery"),
             icon: "healing",
-            component: "modules/settings/RecoverConfig.qml"
+            component: "modules/settings/RecoverConfig.qml",
+            cacheable: false
         },
         {
             group: 5,
@@ -190,10 +199,13 @@ ApplicationWindow {
         root.requestPage(root.pageIndex(name));
     }
 
+    readonly property Item activePageItem: pageHost.activeItem
+    readonly property bool activePageReady: pageHost.activeReady
+
     // A page whose run would die with it sets holdsWindow, and stays until the
     // run ends. Its leaveRefused lets it say why.
     function pageHeld() {
-        const page = pageLoader.item;
+        const page = root.activePageItem;
         if (page?.holdsWindow !== true)
             return false;
         page.leaveRefused = true;
@@ -281,12 +293,12 @@ ApplicationWindow {
 
     function revealSearchResult() {
         const result = root.pendingSetting;
-        const page = pageLoader.item;
-        if (root.searching || !result || result.page !== root.currentPage || pageLoader.status !== Loader.Ready
-                || pageLoader.source.toString().split("/").pop() !== root.pages[result.page].component.split("/").pop())
+        const page = root.activePageItem;
+        if (root.searching || !result || result.page !== root.currentPage
+                || !root.activePageReady || pageHost.displayedPage !== result.page)
             return;
         Qt.callLater(() => {
-            if (root.searching || root.pendingSetting !== result || pageLoader.item !== page) return;
+            if (root.searching || root.pendingSetting !== result || root.activePageItem !== page) return;
             root.pendingSetting = null;
             page.revealSetting?.(Translation.tr(result.sourceLabel), result.sourceSections.map(label => Translation.tr(label)));
         });
@@ -441,7 +453,7 @@ ApplicationWindow {
         const focused = root.activeFocusItem;
         if (focused !== searchField && root.isTextEntry(focused) && focused.text.length > 0)
             return true;
-        const stack = pageLoader.item ? [pageLoader.item] : [];
+        const stack = pageHost.loadedPageItems();
         const seen = new Set();
         while (stack.length > 0) {
             const item = stack.pop();
@@ -582,12 +594,12 @@ ApplicationWindow {
     onCurrentPageChanged: root.restartRefused = false
 
     Connections {
-        target: pageLoader.item
+        target: root.activePageItem
         ignoreUnknownSignals: true
         // The end of a run is when an update has just replaced these files. The
         // pause lets the update's own processes exit before the check.
         function onIsRunningChanged() {
-            if (!pageLoader.item.isRunning)
+            if (root.activePageItem && !root.activePageItem.isRunning)
                 runEndCheck.restart();
         }
         // The Display page's scale apply has fully landed, which Screen.* does
@@ -635,8 +647,8 @@ ApplicationWindow {
             if (SystemSecurity.busy)
                 SystemSecurity.closeRefused = true;
             const gaming = root.pageIndex("GamingConfig.qml");
-            if (gaming === root.currentPage && pageLoader.status === Loader.Ready) {
-                pageLoader.item.scrollToSection(section);
+            if (gaming === root.currentPage && pageHost.displayedPage === gaming && root.activePageReady) {
+                root.activePageItem.scrollToSection(section);
             } else {
                 root.pendingSettingsSection = section;
                 root.requestPage(gaming);
@@ -771,15 +783,15 @@ ApplicationWindow {
             const index = page ? root.resolvePage(page) : -1;
             if (index !== -1) {
                 const alreadyLoaded = index === root.currentPage
-                    && pageLoader.status === Loader.Ready
-                    && pageLoader.source.toString().split("/").pop() === root.pages[index].component.split("/").pop();
+                    && pageHost.displayedPage === index
+                    && root.activePageReady;
                 root.pendingSettingsSection = section;
                 // Even for the page shown, so it overrides an earlier request still being checked.
                 root.requestPage(index);
                 if (alreadyLoaded) {
-                    // A page still loading takes the section in onLoaded instead.
-                    if (section && pageLoader.item.scrollToSection)
-                        pageLoader.item.scrollToSection(section);
+                    // A page still loading takes the section on activation/load instead.
+                    if (section && root.activePageItem?.scrollToSection)
+                        root.activePageItem.scrollToSection(section);
                     root.pendingSettingsSection = "";
                 }
             }
@@ -1139,8 +1151,8 @@ ApplicationWindow {
                     visible: !root.searching
                     clip: true
 
-                    Loader {
-                        id: pageLoader
+                    Item {
+                        id: pageHost
                         anchors.fill: parent
                         opacity: 1.0
                         transform: Translate {
@@ -1151,84 +1163,250 @@ ApplicationWindow {
                         // Gate on both Config and MaterialThemeLoader so the initial page
                         // loads once with real theme colors instead of loading twice on cold start.
                         // Referencing MaterialThemeLoader.ready also instantiates the singleton.
-                        active: Config.ready && MaterialThemeLoader.ready
-                        // Per-page opt-in (see the page entries above) — currently
-                        // only DisplayConfig flips this on. Async loads avoid the
-                        // page-swap stutter on heavy pages but break layouts that
-                        // assume the Loader's content is sized synchronously, so
-                        // we don't apply it as a blanket setting.
-                        asynchronous: active
-                            && (root.pages[root.currentPage]?.asynchronous ?? false)
+                        readonly property bool ready: Config.ready && MaterialThemeLoader.ready
+                        // Bounded LRU cache cap for static/config-backed pages (oldest -> newest).
+                        readonly property int maxCachedPages: 7
+                        property int displayedPage: -1
+                        property var cachedPages: []
 
-                        function loadInitialPage() {
-                            if (active && source.toString() === "")
-                                source = root.pages[root.currentPage].component;
+                        readonly property Loader activeLoader: displayedPage >= 0 && pageRepeater.count > displayedPage
+                            ? pageRepeater.itemAt(displayedPage)
+                            : null
+                        readonly property Item activeItem: activeLoader?.item ?? null
+                        readonly property bool activeReady: activeLoader?.status === Loader.Ready && activeItem !== null
+
+                        function isCacheable(index) {
+                            return index >= 0 && index < root.pages.length && root.pages[index].cacheable !== false;
                         }
-                        onActiveChanged: loadInitialPage()
-                        Component.onCompleted: loadInitialPage()
 
-                        onLoaded: {
-                            root.revealSearchResult();
-                            const loadedPage = root.pages[root.currentPage].component;
+                        function isPageCachedAndReady(index) {
+                            if (index < 0 || index >= pageRepeater.count || cachedPages.indexOf(index) === -1)
+                                return false;
+                            const loader = pageRepeater.itemAt(index);
+                            return loader?.status === Loader.Ready && loader.item !== null;
+                        }
+
+                        function loadedPageItems() {
+                            const items = [];
+                            for (let i = 0; i < pageRepeater.count; i++) {
+                                const loader = pageRepeater.itemAt(i);
+                                if (loader?.active && loader.item)
+                                    items.push(loader.item);
+                            }
+                            return items;
+                        }
+
+                        function evictToCapacity(limit, keepIndex) {
+                            if (cachedPages.length <= limit)
+                                return;
+                            const next = cachedPages.slice();
+                            while (next.length > limit) {
+                                const victimPos = next.findIndex(i => {
+                                    if (i === keepIndex || i === displayedPage)
+                                        return false;
+                                    const loader = pageRepeater.itemAt(i);
+                                    return loader?.item?.holdsWindow !== true;
+                                });
+                                if (victimPos === -1)
+                                    break;
+                                next.splice(victimPos, 1);
+                            }
+                            cachedPages = next;
+                        }
+
+                        function commitPageSwitch(target) {
+                            if (!ready || target < 0 || target >= root.pages.length)
+                                return;
+                            const cacheable = isCacheable(target);
+                            const alreadyCached = cachedPages.indexOf(target) !== -1;
+                            const wasReady = isPageCachedAndReady(target);
+
+                            // Evict the oldest unheld entry before creating a new cacheable
+                            // page so peak cached instances never exceed maxCachedPages.
+                            if (cacheable && !alreadyCached)
+                                evictToCapacity(Math.max(0, maxCachedPages - 1), target);
+
+                            displayedPage = target;
+
+                            if (cacheable) {
+                                const next = cachedPages.filter(i => i !== target);
+                                next.push(target);
+                                cachedPages = next;
+                                evictToCapacity(maxCachedPages, target);
+                            }
+
+                            // Cache hits do not re-emit Loader.onLoaded, so run activation hooks now.
+                            if (wasReady)
+                                handlePageReady(target, activeItem);
+                        }
+
+                        function handlePageReady(index, item) {
+                            if (index !== displayedPage || !item)
+                                return;
+                            const loadedPage = root.pages[index].component;
                             if (loadedPage.endsWith("SharingConfig.qml"))
                                 root.sharingUsed = true;
                             else if (loadedPage.endsWith("ManageAppsConfig.qml"))
                                 root.appsUsed = true;
                             else if (loadedPage.endsWith("GamingConfig.qml"))
                                 root.securityUsed = true;
-                            if (!root.pendingSettingsSection) return;
-                            if (!item?.scrollToSection) {
+                            root.revealSearchResult();
+                            if (!root.pendingSettingsSection)
+                                return;
+                            if (!item.scrollToSection) {
                                 root.pendingSettingsSection = "";
                                 return;
                             }
                             const name = root.pendingSettingsSection;
-                            const page = item;
                             // After layout: section positions are not final inside onLoaded.
                             Qt.callLater(() => {
-                                if (page !== pageLoader.item)
+                                if (item !== root.activePageItem)
                                     return;
-                                page.scrollToSection(name);
+                                item.scrollToSection(name);
                                 // A request that came in meanwhile keeps its own section.
                                 if (root.pendingSettingsSection === name)
                                     root.pendingSettingsSection = "";
                             });
                         }
 
-                        function reloadCurrentPage() {
-                            if (!active || source.toString() === "")
-                                return;
+                        function loadInitialPage() {
+                            if (ready && displayedPage === -1 && root.currentPage >= 0 && root.currentPage < root.pages.length)
+                                commitPageSwitch(root.currentPage);
+                        }
 
-                            const currentSource = root.pages[root.currentPage].component;
-                            source = "";
-                            source = currentSource;
+                        function transitionToCurrentPage() {
+                            if (!ready)
+                                return;
+                            const target = root.currentPage;
+                            if (target < 0 || target >= root.pages.length)
+                                return;
+                            if (target === displayedPage) {
+                                switchAnim.stop();
+                                enterAnim.stop();
+                                pageHost.opacity = 1.0;
+                                pageSlide.y = 0;
+                                handlePageReady(target, activeItem);
+                                return;
+                            }
+                            switchAnim.stop();
+                            enterAnim.stop();
+                            if (isPageCachedAndReady(target)) {
+                                // Cache hit: page already exists — swap immediately and slide in.
+                                commitPageSwitch(target);
+                                pageHost.opacity = 0.0;
+                                pageSlide.y = 20;
+                                enterAnim.start();
+                            } else {
+                                switchAnim.start();
+                            }
+                        }
+
+                        function evictCachedPagesForThemeChange() {
+                            // Drop all cached pages except any holding the window so subsequent
+                            // revisits rebuild against the updated palette.
+                            cachedPages = cachedPages.filter(i => {
+                                const loader = pageRepeater.itemAt(i);
+                                return loader?.item?.holdsWindow === true;
+                            });
+                        }
+
+                        function reloadCurrentPage() {
+                            if (!ready || displayedPage < 0)
+                                return;
+                            const loader = activeLoader;
+                            if (!loader || !loader.active)
+                                return;
+                            const current = displayedPage;
+                            cachedPages = cachedPages.filter(i => i !== current);
+                            loader.reloadPage();
+                            if (isCacheable(current))
+                                cachedPages = [...cachedPages, current];
+                        }
+
+                        onReadyChanged: loadInitialPage()
+                        Component.onCompleted: loadInitialPage()
+
+                        Repeater {
+                            id: pageRepeater
+                            model: root.pages
+                            delegate: Loader {
+                                id: pageSlot
+                                required property int index
+                                required property var modelData
+
+                                readonly property bool isCurrent: pageHost.displayedPage === index
+                                readonly property bool isCached: pageHost.cachedPages.indexOf(index) !== -1
+                                property bool reloading: false
+
+                                anchors.fill: parent
+                                // Hidden cached pages stay dormant (no visible-gated timers, focus, or input).
+                                visible: isCurrent
+                                enabled: isCurrent
+                                active: pageHost.ready && !reloading && (isCurrent || isCached)
+                                // Per-page opt-in (see the page entries above) — currently
+                                // only DisplayConfig flips this on. Async loads avoid the
+                                // page-swap stutter on heavy pages but break layouts that
+                                // assume the Loader's content is sized synchronously, so
+                                // we don't apply it as a blanket setting.
+                                asynchronous: active && (modelData.asynchronous ?? false)
+                                source: active ? modelData.component : ""
+
+                                function reloadPage() {
+                                    reloading = true;
+                                    reloading = false;
+                                }
+
+                                onLoaded: pageHost.handlePageReady(index, item)
+                            }
                         }
 
                         Connections {
                             target: Appearance
                             function onThemeRevisionChanged() {
-                                // Skip while the initial page has not activated yet (e.g., initial
-                                // colors.json 0 -> 1 load before MaterialThemeLoader.ready flips).
-                                if (!pageLoader.active || pageLoader.source.toString() === "")
+                                // Skip cold-start initial palette load (0 -> 1) and pre-ready state;
+                                // evict cached pages on live theme changes (themeRevision > 1).
+                                if (!pageHost.ready || pageHost.displayedPage < 0 || Appearance.themeRevision <= 1)
                                     return;
+                                const current = pageHost.displayedPage;
                                 // The Update page is left standing: its colors
                                 // follow Appearance on their own, and rebuilding it
                                 // replays the whole run record and asks for the
                                 // pending list again, on every wallpaper change.
                                 // A page holding the window would lose its run.
-                                if (root.pages[root.currentPage].component.endsWith("UpdateConfig.qml")
-                                        || pageLoader.item?.holdsWindow === true)
-                                    return;
-                                pageLoader.reloadCurrentPage();
+                                const keepCurrent = root.pages[current].component.endsWith("UpdateConfig.qml")
+                                    || root.activePageItem?.holdsWindow === true;
+                                pageHost.evictCachedPagesForThemeChange();
+                                if (!keepCurrent)
+                                    pageHost.reloadCurrentPage();
                             }
                         }
 
                         Connections {
                             target: root
                             function onCurrentPageChanged() {
-                                if (!pageLoader.active)
-                                    return;
-                                switchAnim.complete();
-                                switchAnim.start();
+                                pageHost.transitionToCurrentPage();
+                            }
+                        }
+
+                        ParallelAnimation {
+                            id: enterAnim
+                            NumberAnimation {
+                                target: pageHost
+                                properties: "opacity"
+                                from: 0
+                                to: 1
+                                duration: 200
+                                easing.type: Appearance.animation.elementMoveEnter.type
+                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
+                            }
+                            NumberAnimation {
+                                target: pageSlide
+                                property: "y"
+                                from: 20
+                                to: 0
+                                duration: 200
+                                easing.type: Appearance.animation.elementMoveEnter.type
+                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
                             }
                         }
 
@@ -1236,19 +1414,16 @@ ApplicationWindow {
                             id: switchAnim
 
                             NumberAnimation {
-                                target: pageLoader
+                                target: pageHost
                                 properties: "opacity"
-                                from: 1
                                 to: 0
                                 duration: 100
                                 easing.type: Appearance.animation.elementMoveExit.type
                                 easing.bezierCurve: Appearance.animationCurves.emphasizedFirstHalf
                             }
                             ParallelAnimation {
-                                PropertyAction {
-                                    target: pageLoader
-                                    property: "source"
-                                    value: root.pages[root.currentPage].component
+                                ScriptAction {
+                                    script: pageHost.commitPageSwitch(root.currentPage)
                                 }
                                 PropertyAction {
                                     target: pageSlide
@@ -1258,7 +1433,7 @@ ApplicationWindow {
                             }
                             ParallelAnimation {
                                 NumberAnimation {
-                                    target: pageLoader
+                                    target: pageHost
                                     properties: "opacity"
                                     from: 0
                                     to: 1
@@ -1323,7 +1498,7 @@ ApplicationWindow {
                     (navBtn.down ? Appearance.colors.colLayer1Active : navBtn.hovered ? Appearance.colors.colLayer1Hover : CF.ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1))
 
                 Behavior on color {
-                    animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                    FastColorAnimation {}
                 }
             }
 
@@ -1345,7 +1520,7 @@ ApplicationWindow {
                     color: navBtn.toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer1
 
                     Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                        FastColorAnimation {}
                     }
                 }
             }
