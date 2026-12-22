@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
-import QtMultimedia
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -57,17 +56,87 @@ ContentPage {
     // size; a picture it has not measured yet is measured the same way here.
     property string autoScheme: "scheme-tonal-spot"
     readonly property string autoSchemeWallpaper: FileUtils.trimFileProtocol(Config.options.background.wallpaperPath)
-    Component.onCompleted: autoSchemeProc.running = true
+    readonly property string autoSchemeCachePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/scheme-for-image.cache`)
+    property bool _autoSchemeCacheReady: false
+    property string _autoSchemeCacheText: ""
+    property string _autoSchemeRequestedWall: ""
+
+    function lookupCachedAutoScheme(wall, cacheText) {
+        if (!wall || !cacheText) return "";
+        const safeWall = wall.replace(/[\t\n]/g, " ");
+        const prefix = safeWall + ":";
+        const isVideo = /\.(mp4|webm|mkv|avi|mov|m4v|ogv)$/i.test(wall);
+        const lines = cacheText.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const tab = line.indexOf("\t");
+            if (tab <= 0) continue;
+            let key = line.slice(0, tab);
+            const scheme = line.slice(tab + 1).trim();
+            if (!scheme.startsWith("scheme-")) continue;
+            if (isVideo) {
+                if (!key.endsWith("|frame")) continue;
+                key = key.slice(0, -6);
+            } else if (key.endsWith("|frame")) {
+                continue;
+            }
+            if (!key.startsWith(prefix)) continue;
+            if (/^\d+:\d+$/.test(key.slice(prefix.length)))
+                return scheme;
+        }
+        return "";
+    }
+
+    function resolveAutoScheme() {
+        if (!page._autoSchemeCacheReady) return;
+        const wall = page.autoSchemeWallpaper;
+        if (!wall) {
+            autoSchemeProc.running = false;
+            page._autoSchemeRequestedWall = "";
+            page.autoScheme = "scheme-tonal-spot";
+            return;
+        }
+        const cached = page.lookupCachedAutoScheme(wall, page._autoSchemeCacheText);
+        if (cached.length > 0) {
+            autoSchemeProc.running = false;
+            page._autoSchemeRequestedWall = wall;
+            page.autoScheme = cached;
+            return;
+        }
+        if (page._autoSchemeRequestedWall === wall && autoSchemeProc.running)
+            return;
+        page._autoSchemeRequestedWall = wall;
+        autoSchemeProc.running = false;
+        autoSchemeProc.running = true;
+    }
+
+    onAutoSchemeWallpaperChanged: {
+        if (page._autoSchemeCacheReady)
+            autoSchemeCache.reload();
+    }
+
+    FileView {
+        id: autoSchemeCache
+        path: page.autoSchemeCachePath
+        watchChanges: true
+        printErrors: false
+        onLoaded: {
+            page._autoSchemeCacheText = autoSchemeCache.text();
+            page._autoSchemeCacheReady = true;
+            page.resolveAutoScheme();
+        }
+        onLoadFailed: {
+            page._autoSchemeCacheText = "";
+            page._autoSchemeCacheReady = true;
+            page.resolveAutoScheme();
+        }
+        onFileChanged: autoSchemeCache.reload()
+    }
 
     Process {
         id: autoSchemeProc
-        // Restarted from the command rather than the wallpaper, so the new run
-        // is sure to measure the new picture.
-        onCommandChanged: {
-            running = false;
-            running = true;
-        }
-        // Without a picture, or an answer, switchwall settles on Tonal Spot.
+        // Fallback only on a cache miss (or missing cache file): measures the
+        // wallpaper once without spawning a shell on cached opens.
         command: ["bash", "-c", `
             wall="$1"; cache="$2"; detect="$3"; detect_on="$1"
             [ -f "$wall" ] || { echo scheme-tonal-spot; exit 0; }
@@ -80,7 +149,7 @@ ContentPage {
             [ -n "$scheme" ] || scheme="$("$venv/bin/python" "$detect" "$detect_on" 2>/dev/null)"
             printf '%s\\n' "\${scheme:-scheme-tonal-spot}"
         `, "auto-scheme", page.autoSchemeWallpaper,
-            FileUtils.trimFileProtocol(`${Directories.state}/user/generated/scheme-for-image.cache`),
+            page.autoSchemeCachePath,
             `${FileUtils.trimFileProtocol(Directories.scriptPath)}/colors/scheme_for_image.py`,
             FileUtils.trimFileProtocol(Config.options.background.thumbnailPath)]
         stdout: StdioCollector {
@@ -193,66 +262,7 @@ ContentPage {
                     id: videoPreviewLoader
                     active: wallpaperPreviewBox.isVideo
                     anchors.fill: parent
-                    sourceComponent: Rectangle {
-                        id: videoContainer
-                        color: "transparent"
-                        
-                        VideoOutput {
-                            id: videoOutput
-                            anchors.fill: parent
-                            fillMode: VideoOutput.PreserveAspectCrop
-                        }
-                        
-                        MediaPlayer {
-                            id: mediaPlayer
-                            source: videoContainer.visible ? Config.options.background.wallpaperPath : ""
-                            videoOutput: videoOutput
-                            audioOutput: AudioOutput {
-                                muted: true
-                            }
-                            loops: MediaPlayer.Infinite
-                            playbackRate: 1.0
-                            
-                            onPlaybackStateChanged: {
-                                if (playbackState === MediaPlayer.StoppedState && source !== "") {
-                                    play();
-                                }
-                            }
-                            
-                            onSourceChanged: {
-                                if (source !== "" && videoContainer.visible) {
-                                    // Small delay to ensure video output is ready
-                                    playTimer.restart();
-                                }
-                            }
-
-                            Component.onCompleted: {
-                                if (source !== "" && videoContainer.visible) {
-                                    playTimer.restart();
-                                }
-                            }
-                        }
-                        
-                        Timer {
-                            id: playTimer
-                            interval: 100
-                            repeat: false
-                            onTriggered: {
-                                if (mediaPlayer.source !== "" && videoContainer.visible) {
-                                    mediaPlayer.play();
-                                }
-                            }
-                        }
-                        
-                        layer.enabled: visible
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: videoContainer.width
-                                height: videoContainer.height
-                                radius: Appearance.rounding.normal
-                            }
-                        }
-                    }
+                    source: wallpaperPreviewBox.isVideo ? "VideoWallpaperPreview.qml" : ""
                 }
             }
 

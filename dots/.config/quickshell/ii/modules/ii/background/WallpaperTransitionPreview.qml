@@ -68,7 +68,7 @@ Rectangle {
         source: root.stockWallpaper
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        sourceSize: Qt.size(root.width * 2, root.height * 2)
+        sourceSize: Images.wallpaperPreviewSourceSize
         layer.enabled: true
         layer.effect: HueSaturation { hue: 0.5 }
         transform: [
@@ -89,16 +89,28 @@ Rectangle {
         y: 0
         width: Math.max(0, root.width - root.fromRevealed)
         height: root.height
-        Image {
+        Item {
             id: fromPicture
             width: root.width
             height: root.height
-            source: root.userWallpaper !== "" ? ("file://" + root.userWallpaper) : root.stockWallpaper
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize: Qt.size(root.width * 2, root.height * 2)
             opacity: root.fromOpacity
             transform: Translate { x: root.fromShift - root.fromRevealed }
+
+            ThumbnailImage {
+                anchors.fill: parent
+                visible: root.userWallpaper !== ""
+                sourcePath: root.userWallpaper
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Images.wallpaperPreviewSourceSize
+            }
+            Image {
+                anchors.fill: parent
+                visible: root.userWallpaper === ""
+                source: visible ? root.stockWallpaper : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                sourceSize: Images.wallpaperPreviewSourceSize
+            }
         }
     }
 
