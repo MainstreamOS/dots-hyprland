@@ -25,8 +25,7 @@ RippleButton {
     implicitHeight: implicitWidth
 
     toggled: (isToday == 1)
-    // Round, as the Dynamic Island marks today.
-    buttonRadius: Appearance.rounding.full
+    buttonRadius: Appearance.rounding.small * uiScale
 
     property Popup dayPopUp: null
     // Made by the click that opens it: most days are never opened, and the bar's

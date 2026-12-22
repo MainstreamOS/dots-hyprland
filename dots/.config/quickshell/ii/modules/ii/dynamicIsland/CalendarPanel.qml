@@ -104,7 +104,7 @@ ColumnLayout {
                             anchors.centerIn: parent
                             width: 17 * Appearance.sizes.islandScale
                             height: 17 * Appearance.sizes.islandScale
-                            radius: 8.5 * Appearance.sizes.islandScale
+                            radius: 5 * Appearance.sizes.islandScale
                             color: Appearance.colors.colPrimary
                             visible: parent.modelData.today === 1
                         }

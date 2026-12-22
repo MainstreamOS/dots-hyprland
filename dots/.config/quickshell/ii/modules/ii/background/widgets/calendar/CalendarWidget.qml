@@ -97,7 +97,7 @@ AbstractBackgroundWidget {
 
         implicitWidth: 28
         implicitHeight: 28
-        radius: 14
+        radius: Appearance.rounding.verysmall
         color: isToday ? Appearance.colors.colPrimary : "transparent"
 
         StyledText {
@@ -254,7 +254,7 @@ AbstractBackgroundWidget {
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 28; height: 28
-                                radius: 14
+                                radius: Appearance.rounding.verysmall
                                 color: modelData.isToday ? Appearance.colors.colPrimary : "transparent"
 
                                 StyledText {
