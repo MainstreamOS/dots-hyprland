@@ -329,7 +329,11 @@ ColumnLayout {
                         ToolTip.text: actionText
                         ToolTip.delay: 300
 
-                        onClicked: Notifications.attemptInvokeAction(root.entry.notificationId, actionId, actionText)
+                        onClicked: {
+                            if (Notifications.attemptInvokeAction(root.entry.notificationId, actionId, actionText)) {
+                                root.dismissed();
+                            }
+                        }
                     }
                 }
             }

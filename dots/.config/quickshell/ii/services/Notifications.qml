@@ -5,12 +5,14 @@ import qs.modules.common
 import qs
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Notifications
 import "IslandNotificationPolicy.js" as IslandNotificationPolicy
 import "IslandText.js" as IslandText
 import "NotificationIcons.js" as NotificationIcons
 import "NotificationLinks.js" as NotificationLinks
+import "NotificationWindowMatch.js" as NotificationWindowMatch
 
 /**
  * Provides extra features not in Quickshell.Services.Notifications:
@@ -83,6 +85,7 @@ Singleton {
             rawActions, phoneOrigin, effectiveApp, notification !== null
         )
         property bool isTransient: notification?.hints.transient ?? false
+        property string desktopEntry: notification?.desktopEntry || notification?.hints?.["desktop-entry"] || ""
         property string appIcon: notification?.appIcon ?? ""
         readonly property string headerIcon: root.resolveAppIcon(wrapper)
         property string appName: notification?.appName ?? ""
@@ -139,6 +142,7 @@ Singleton {
             "kdeInternalId": notif.kdeInternalId,
             "replyDraft": notif.replyDraft,
             "kdeReplyId": notif.kdeReplyId,
+            "desktopEntry": notif.desktopEntry,
             "appIcon": notif.appIcon,
             "appName": notif.appName,
             "body": notif.body,
@@ -642,9 +646,53 @@ Singleton {
         onTriggered: if (root.activePhoneJob) root.phoneJobDone({id: root.activePhoneJob.id, ok: false})
     }
 
-    function attemptInvokeAction(id, notifIdentifier, actionLabel) {
+    function findWindowForNotification(notif) {
+        const apps = DesktopEntries?.applications?.values ?? [];
+        return NotificationWindowMatch.findMatchingWindow(notif, HyprlandData.windowList, apps);
+    }
+
+    function focusMatchedWindow(win): bool {
+        const addr = String(win?.address || "");
+        if (!/^0x[0-9a-fA-F]+$/.test(addr)) return false;
+        if (HyprlandData.isSpecialWorkspace(win?.workspace)) {
+            Hyprland.dispatch(
+                `(function() ` +
+                    `local m = hl.get_active_monitor(); ` +
+                    `local t = m and m.active_workspace; ` +
+                    `local destination = require("hyprland.workspace").selector(t); ` +
+                    `if destination then ` +
+                        `return hl.dsp.window.move({workspace = destination, follow = true, window = "address:${addr}"}) ` +
+                    `end ` +
+                `end)()`
+            );
+        } else {
+            Hyprland.dispatch(`hl.dsp.focus({window = "address:${addr}"})`);
+        }
+        if (win?.floating) Hyprland.dispatch(`MainstreamRaiseFloat("address:${addr}")`);
+        return true;
+    }
+
+    function focusWindowForNotification(notif): bool {
+        return root.focusMatchedWindow(root.findWindowForNotification(notif));
+    }
+
+    function scheduleDiscardAfterInvoke(id) {
+        const timer = Qt.createQmlObject(
+            `import QtQuick; Timer { interval: 350; repeat: false }`,
+            root
+        );
+        timer.triggered.connect(() => {
+            if (root.list.some(n => n.notificationId === id)) {
+                root.discardNotification(id);
+            }
+            timer.destroy();
+        });
+        timer.start();
+    }
+
+    function attemptInvokeAction(id, notifIdentifier, actionLabel): bool {
         const notif = root.list.find(n => n.notificationId === id);
-        if (!notif || notif.actionPending) return;
+        if (!notif || notif.actionPending) return false;
         const matched = (notif.rawActions || []).find(a => a.identifier === notifIdentifier || a.text === notifIdentifier || (actionLabel && a.text === actionLabel));
         const label = actionLabel || matched?.text || notifIdentifier || "";
         // A phone's Copy action would copy on the phone; copy here instead.
@@ -652,19 +700,36 @@ Singleton {
             const code = (label + " " + notif.plainBody).match(/\b([0-9]{4,8}|[A-Z0-9]{5,8})\b/);
             Quickshell.clipboardText = code ? code[1] : notif.plainBody;
             root.discardNotification(id);
-            return;
+            return false;
         }
+        const shouldFocus = !notif.phoneOrigin && NotificationWindowMatch.isFocusAction(notifIdentifier, label);
         const action = notif.notification?.actions.find(a => a.identifier === notifIdentifier || a.text === label);
         if (action) {
+            // Look up the window before invoke() (synchronous close can clear live
+            // notification properties), then invoke first so Wayland activation token
+            // acquisition sees the click's input serial before Hyprland switches focus.
+            const targetWin = shouldFocus ? root.findWindowForNotification(notif) : null;
             action.invoke();
-            root.discardNotification(id);
-            return;
+            const focused = targetWin ? root.focusMatchedWindow(targetWin) : false;
+            // Do not call notif.dismiss() synchronously before invoke()'s async Wayland
+            // activation-token roundtrip completes: non-resident notifications close on
+            // their own (triggering onNotificationChanged -> discardNotification), and the
+            // short fallback timer cleans up resident or stalled entries.
+            notif.popup = false;
+            root.scheduleDiscardAfterInvoke(id);
+            return focused;
+        }
+        if (shouldFocus) {
+            const focused = root.focusWindowForNotification(notif);
+            if (focused) root.discardNotification(id);
+            return focused;
         }
         if (notif.phoneOrigin && root.queuePhoneJob({cmd: "action", notificationId: id,
             device: notif.kdeDeviceId, internalId: notif.kdeInternalId, identity: notif.kdeIdentity, label})) {
             notif.actionPending = true;
             notif.actionError = "";
         }
+        return false;
     }
 
     function sendReply(id, replyText): bool {
@@ -753,6 +818,7 @@ Singleton {
                     "kdeInternalId": notif.kdeInternalId || "",
                     "replyDraft": notif.replyDraft || "",
                     "kdeReplyId": notif.kdeReplyId || "",
+                    "desktopEntry": notif.desktopEntry || "",
                     "appIcon": notif.appIcon,
                     "appName": notif.appName,
                     "body": notif.body,
