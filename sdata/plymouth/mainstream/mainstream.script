@@ -117,36 +117,52 @@ scan_x_end   = row_x + bar_w - scan_display_w;
 // Shown instead of the bar/scan/status row when systemd-cryptsetup (or
 // any other plymouth client) asks for a passphrase. Layout (top-down):
 //
-//   prompt label           "Enter passphrase to unlock"
-//   bullets row            "• • • • • •"
-//   underline              re-uses bar.png stretched wider, sits at bar_y
+//   prompt label           "Enter passphrase to unlock" (Google Sans Flex)
+//   input capsule          elevated Night pill (entry.png) with PNG dot sprites
 //
-// Vertically anchored on the same bar_y as the boot bar so the layout
-// doesn't shift when the prompt appears mid-boot.
-prompt_color_r = 0.79;     // off-white, matches the boot status row
-prompt_color_g = 0.80;
-prompt_color_b = 0.83;
-prompt_font    = "Sans 11";
-bullets_font   = "Sans 18";
-field_width    = 360.0 * s;
+// Bullets are rendered as PNG sprites (bullet.png) rather than Image.Text("•")
+// because the initramfs runs label-freetype under the C locale, where mbrtowc
+// cannot decode multi-byte UTF-8 glyphs and draws tofu squares instead.
+// Vertically anchored relative to bar_y so the layout stays balanced between
+// the logo mark and the bottom "Mainstream" wordmark.
+prompt_color_r = 0.69;     // quiet secondary off-white (#b0b6c2) on Night
+prompt_color_g = 0.71;
+prompt_color_b = 0.76;
+prompt_pt      = Math.Int(10.5 * s + 0.5);
+if (prompt_pt < 9)  prompt_pt = 9;
+if (prompt_pt > 24) prompt_pt = 24;
+prompt_font    = "Google Sans Flex " + prompt_pt;
+field_width    = 340.0 * s;
+field_height   = 40.0  * s;
 
-// Stretch the bar art to field width to act as the text-input underline.
-field_underline = bar_img.Scale(field_width, bar_h);
-field_sprite    = Sprite(field_underline);
-field_x         = (W - field_width) / 2;
-field_sprite.SetPosition(field_x, bar_y, 2);
+entry_img      = Image("entry.png");
+entry_scaled   = entry_img.Scale(field_width, field_height);
+field_sprite   = Sprite(entry_scaled);
+field_x        = (W - field_width) / 2;
+field_y        = bar_y - field_height + 4.0 * s;
+field_sprite.SetPosition(field_x, field_y, 2);
 field_sprite.SetOpacity(0.0);
 
-// Empty placeholder sprites for the prompt/bullets text -- their images
-// get assigned the first time DisplayPassword fires.
-prompt_sprite  = Sprite();
-bullets_sprite = Sprite();
-prompt_sprite.SetOpacity(0.0);
-bullets_sprite.SetOpacity(0.0);
+bullet_img     = Image("bullet.png");
+bullet_size    = 8.5  * s;
+if (bullet_size < 4.0) bullet_size = 4.0;
+bullet_scaled  = bullet_img.Scale(bullet_size, bullet_size);
+bullet_gap     = 9.5  * s;
+bullet_pad     = 22.0 * s;
+bullet_max     = 26;
+bullet_y       = field_y + (field_height - bullet_size) / 2;
 
-password_mode  = 0;   // 1 while a passphrase prompt is active
-last_bullets   = -1;
-last_prompt    = "";
+// Empty placeholder sprite for the prompt text; its image is assigned the
+// first time DisplayPassword fires. Bullet sprites are created on demand in
+// global.bullet_sprites[] and reused across edits/retries.
+prompt_sprite    = Sprite();
+prompt_sprite.SetOpacity(0.0);
+
+password_mode    = 0;   // 1 while a passphrase prompt is active
+last_bullets     = -1;
+last_prompt      = "";
+bullet_pool_size = 0;
+active_bullets   = 0;
 
 fun render_prompt(text) {
     if (text == last_prompt) return;
@@ -155,29 +171,50 @@ fun render_prompt(text) {
     prompt_sprite.SetImage(img);
     pw = img.GetWidth();
     ph = img.GetHeight();
-    // Place 24 px (scaled) above the underline.
-    prompt_sprite.SetPosition((W - pw) / 2, bar_y - ph - 24.0 * s, 2);
+    // Place 12 px (scaled) above the input capsule.
+    prompt_sprite.SetPosition((W - pw) / 2, field_y - ph - 12.0 * s, 2);
 }
 
 fun render_bullets(n) {
-    if (n == last_bullets) return;
-    last_bullets = n;
-    txt = "";
+    visible = n;
+    if (visible < 0) visible = 0;
+    if (visible > bullet_max) visible = bullet_max;
+    if (visible == last_bullets) return;
+    last_bullets   = visible;
+    active_bullets = visible;
+
+    cur_opacity = 0.0;
+    if (password_mode == 1)
+        cur_opacity = overlay_opacity();
+
+    if (visible > 0) {
+        max_row_w = field_width - 2.0 * bullet_pad;
+        gap = bullet_gap;
+        if (visible > 1) {
+            row_w = visible * bullet_size + (visible - 1) * gap;
+            if (row_w > max_row_w) {
+                gap = (max_row_w - visible * bullet_size) / (visible - 1);
+                if (gap < 1.0) gap = 1.0;
+            }
+        }
+        total_w = visible * bullet_size + (visible - 1) * gap;
+        start_x = (W - total_w) / 2;
+    }
+
     i = 0;
-    while (i < n) {
-        if (i > 0) txt += " ";
-        txt += "•";
+    while (i < visible) {
+        if (i >= bullet_pool_size) {
+            global.bullet_sprites[i] = Sprite(bullet_scaled);
+            bullet_pool_size = i + 1;
+        }
+        global.bullet_sprites[i].SetPosition(start_x + i * (bullet_size + gap), bullet_y, 3);
+        global.bullet_sprites[i].SetOpacity(cur_opacity);
         i++;
     }
-    // Plymouth sprites need at least one glyph for sane width metrics;
-    // a single space keeps the sprite present but invisible while empty.
-    if (n == 0) txt = " ";
-    img = Image.Text(txt, prompt_color_r, prompt_color_g, prompt_color_b, 1.0, bullets_font);
-    bullets_sprite.SetImage(img);
-    bw = img.GetWidth();
-    bh = img.GetHeight();
-    // Bullets sit 6 px (scaled) above the underline.
-    bullets_sprite.SetPosition((W - bw) / 2, bar_y - bh - 6.0 * s, 2);
+    while (i < bullet_pool_size) {
+        global.bullet_sprites[i].SetOpacity(0.0);
+        i++;
+    }
 }
 
 // -- animation timing ---------------------------------------------------
@@ -220,7 +257,15 @@ fun refresh_cb() {
 
             field_sprite.SetOpacity(opacity);
             prompt_sprite.SetOpacity(opacity);
-            bullets_sprite.SetOpacity(opacity);
+            i = 0;
+            while (i < active_bullets) {
+                global.bullet_sprites[i].SetOpacity(opacity);
+                i++;
+            }
+            while (i < bullet_pool_size) {
+                global.bullet_sprites[i].SetOpacity(0.0);
+                i++;
+            }
             last_opacity       = opacity;
             last_password_mode = 1;
         }
@@ -231,7 +276,11 @@ fun refresh_cb() {
         // Normal boot animation.
         field_sprite.SetOpacity(0.0);
         prompt_sprite.SetOpacity(0.0);
-        bullets_sprite.SetOpacity(0.0);
+        i = 0;
+        while (i < bullet_pool_size) {
+            global.bullet_sprites[i].SetOpacity(0.0);
+            i++;
+        }
 
         bar_sprite.SetOpacity(opacity);
         status_sprite.SetOpacity(0.55 * opacity);
@@ -277,6 +326,7 @@ fun display_password_cb(prompt, bullets) {
 
 fun display_normal_cb() {
     password_mode = 0;
+    last_bullets  = -1;
 }
 
 Plymouth.SetDisplayPasswordFunction(display_password_cb);

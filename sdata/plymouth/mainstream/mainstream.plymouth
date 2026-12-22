@@ -6,6 +6,7 @@ ModuleName=script
 [script]
 ImageDir=/usr/share/plymouth/themes/mainstream
 ScriptFile=/usr/share/plymouth/themes/mainstream/mainstream.script
+Font=Google Sans Flex 12
 
 [boot-up]
 UseEndAnimation=false
