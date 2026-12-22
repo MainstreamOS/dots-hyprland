@@ -317,6 +317,7 @@ ColumnLayout {
                 Repeater {
                     model: (root.entry?.actions ?? []).filter(a => a && (a.text || a.identifier))
                     delegate: IslandButton {
+                        id: actionButton
                         required property var modelData
 
                         readonly property string actionText: modelData.text || modelData.identifier || ""
@@ -324,10 +325,12 @@ ColumnLayout {
 
                         symbol: root.actionSymbol(actionText, actionId)
                         text: root.buttonCount <= 2 ? actionText : (root.buttonCount === 3 && actionText.length <= 7) ? actionText : ""
+                        Accessible.name: actionText
 
-                        ToolTip.visible: hovered && text === "" && actionText.length > 0
-                        ToolTip.text: actionText
-                        ToolTip.delay: 300
+                        StyledToolTip {
+                            extraVisibleCondition: actionButton.text === "" && actionButton.actionText.length > 0
+                            text: actionButton.actionText
+                        }
 
                         onClicked: {
                             if (Notifications.attemptInvokeAction(root.entry.notificationId, actionId, actionText)) {
