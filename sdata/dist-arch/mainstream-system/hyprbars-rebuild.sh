@@ -152,6 +152,11 @@ build_at_ref() {
 
 auto_detect_refs() {
     # Echo candidate refs in preferred order, separated by newlines.
+    # Prefer the configured default branch (Mainstream's fork branch) first so
+    # fork fixes are never shadowed by an older upstream version tag, and so
+    # first_resolvable_sha tracks new commits pushed to the fork.
+    echo "$HYPRBARS_DEFAULT_BRANCH"
+
     if git -C "$SRC_DIR" rev-parse -q --verify "refs/tags/v${HYPR_VER}" >/dev/null 2>&1; then
         echo "v${HYPR_VER}"
     fi
@@ -161,8 +166,6 @@ auto_detect_refs() {
     local highest
     highest=$(git -C "$SRC_DIR" tag -l "v${mm}.*" | sort -V | tail -n1)
     [[ -n "$highest" ]] && echo "$highest"
-
-    echo "$HYPRBARS_DEFAULT_BRANCH"
 
     # Last, and only as a way back. A cached ref that still compiles would
     # otherwise be preferred over the branch forever, so every commit made

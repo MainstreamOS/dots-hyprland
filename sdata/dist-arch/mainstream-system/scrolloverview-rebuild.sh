@@ -178,6 +178,11 @@ hyprpm_pinned_ref() {
 
 auto_detect_refs() {
     # Echo candidate refs in preferred order, separated by newlines.
+    # Prefer the configured default branch (Mainstream's fork branch) first so
+    # fork fixes are never shadowed by an upstream hyprpm.toml pin or tag, and
+    # so first_resolvable_sha tracks new commits pushed to the fork.
+    echo "$SCROLLOVERVIEW_DEFAULT_BRANCH"
+
     local pinned
     pinned=$(hyprpm_pinned_ref)
     [[ -n "$pinned" ]] && echo "$pinned"
@@ -191,8 +196,6 @@ auto_detect_refs() {
     local highest
     highest=$(git -C "$SRC_DIR" tag -l "v${mm}.*" | sort -V | tail -n1)
     [[ -n "$highest" ]] && echo "$highest"
-
-    echo "$SCROLLOVERVIEW_DEFAULT_BRANCH"
 
     # Last, and only as a way back. A cached ref that still compiles would
     # otherwise be preferred over the branch forever, so every commit made
