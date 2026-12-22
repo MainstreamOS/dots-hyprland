@@ -654,20 +654,9 @@ Singleton {
     function focusMatchedWindow(win): bool {
         const addr = String(win?.address || "");
         if (!/^0x[0-9a-fA-F]+$/.test(addr)) return false;
-        if (HyprlandData.isSpecialWorkspace(win?.workspace)) {
-            Hyprland.dispatch(
-                `(function() ` +
-                    `local m = hl.get_active_monitor(); ` +
-                    `local t = m and m.active_workspace; ` +
-                    `local destination = require("hyprland.workspace").selector(t); ` +
-                    `if destination then ` +
-                        `return hl.dsp.window.move({workspace = destination, follow = true, window = "address:${addr}"}) ` +
-                    `end ` +
-                `end)()`
-            );
-        } else {
-            Hyprland.dispatch(`hl.dsp.focus({window = "address:${addr}"})`);
-        }
+        // Focusing a window on a special workspace opens that special workspace
+        // in place instead of moving the window out of it.
+        Hyprland.dispatch(`hl.dsp.focus({window = "address:${addr}"})`);
         if (win?.floating) Hyprland.dispatch(`MainstreamRaiseFloat("address:${addr}")`);
         return true;
     }
