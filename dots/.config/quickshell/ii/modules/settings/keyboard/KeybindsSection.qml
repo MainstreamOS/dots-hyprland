@@ -35,6 +35,9 @@ ContentSection {
         id: dispatchers
     }
 
+    // Read by the window, which can't find the dialog under this page.
+    readonly property bool editorOpen: editDialogLoader.item?.show ?? false
+
     // ── Merged data ──────────────────────────────────────────────────────
     property var merged: ({ owned: [], locked: [] })
 

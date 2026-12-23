@@ -449,26 +449,32 @@ ApplicationWindow {
         const focused = root.activeFocusItem;
         if (focused !== searchField && root.isTextEntry(focused) && focused.text.length > 0)
             return true;
-        const stack = pageHost.loadedPageItems();
-        const seen = new Set();
+        // A typed password is kept nowhere a new window could read it back.
+        return root.anyItem(pageHost.loadedPageItems(), item => root.busyFlags.some(flag => item[flag] === true)
+            || (root.isTextEntry(item) && item.echoMode !== undefined
+                && item.echoMode !== TextInput.Normal && item.text.length > 0));
+    }
+
+    function anyItem(items, test) {
+        const stack = items.slice();
+        const entered = new Set();
         while (stack.length > 0) {
             const item = stack.pop();
-            if (!item || seen.has(item))
+            if (!item)
                 continue;
-            seen.add(item);
-            if (root.busyFlags.some(flag => item[flag] === true))
-                return true;
-            // A typed password is kept nowhere a new window could read it back.
-            if (root.isTextEntry(item) && item.echoMode !== undefined
-                    && item.echoMode !== TextInput.Normal && item.text.length > 0)
+            if (test(item))
                 return true;
             for (const list of [item.children, item.resources]) {
                 for (let i = 0; i < (list?.length ?? 0); i++)
                     stack.push(list[i]);
             }
-            // A popup's content sits in the window overlay, not under the page.
-            if (item.contentItem)
-                stack.push(item.contentItem);
+            // A popup's content sits in the window overlay, not under the page. It's
+            // the only way back up the tree, so the only one that could go in circles.
+            const content = item.contentItem;
+            if (content && content.parent !== item && !entered.has(content)) {
+                entered.add(content);
+                stack.push(content);
+            }
         }
         return false;
     }
@@ -1221,6 +1227,14 @@ ApplicationWindow {
                             // page so peak cached instances never exceed maxCachedPages.
                             if (cacheable && !alreadyCached)
                                 evictToCapacity(Math.max(0, maxCachedPages - 1), target);
+
+                            // A picker or editor lives in the window, so a kept page would leave its own open
+                            // over the next one. Its items are only searched when the overlay shows something.
+                            const left = displayedPage;
+                            if (left !== target && cachedPages.includes(left) && (activeItem?.editorOpen === true
+                                    || (root.Overlay.overlay.visibleChildren.length > 0
+                                        && root.anyItem([activeItem], item => item.opened === true || item.item?.opened === true))))
+                                cachedPages = cachedPages.filter(i => i !== left);
 
                             displayedPage = target;
 

@@ -35,6 +35,7 @@ ContentPage {
         if (!first) return root.themes
         return [first].concat(root.themes.filter(t => t.slug !== root.lastAppliedSlug))
     }
+    // The dialogs live in the window, so each shows only while this page does.
     property bool saveDialogOpen: false
     property bool countingDown: false
     property int  countdownMax: 1      // slider value 1–30
@@ -1985,7 +1986,7 @@ finally:
         parent: Overlay.overlay
         anchors.fill: parent
         z: 1000
-        active: root.exportDialogOpen
+        active: root.exportDialogOpen && root.visible
         visible: active
         sourceComponent: Rectangle {
             id: exportDialogScrim
@@ -2094,7 +2095,7 @@ finally:
         parent: Overlay.overlay
         anchors.fill: parent
         z: 1000
-        active: root.deleteCandidate !== null
+        active: root.deleteCandidate !== null && root.visible
         visible: active
         sourceComponent: Rectangle {
             id: deleteDialogScrim
@@ -2191,7 +2192,7 @@ finally:
         parent: Overlay.overlay
         anchors.fill: parent
         z: 1000
-        active: root.saveDialogOpen
+        active: root.saveDialogOpen && root.visible
         visible: active
         sourceComponent: Rectangle {
             id: saveDialogScrim
