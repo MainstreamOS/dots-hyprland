@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services.settings
 
 // Runs one case of the Update page's process-side tests against the real page.
 // auto-update-page.test.py starts it, one Quickshell per case, and lays out what
@@ -23,6 +24,8 @@ ShellRoot {
     property int checks: 0
     property int failures: 0
     property bool finished: false
+    // Whether the shell's record of the last automatic update was there when the page was built.
+    property bool recordAtLoad: false
     // The start a case makes the moment a run's pid file shows up, ahead of the page's own look.
     property bool startOnPid: false
 
@@ -102,6 +105,49 @@ ShellRoot {
     ]
 
     readonly property var cases: ({
+        // The record is read after the page is up, so what it says still has to reach the page.
+        "opened": () => t.idle.concat([
+            then(() => {
+                t.check(!t.recordAtLoad, "the record was there before the page");
+                t.check(AutoUpdate.stateLoaded, "the record was never read");
+            })
+        ]),
+        // Built anew with the record already read, and the shell yet to note the first telling.
+        "opened-again": () => t.idle.concat([
+            then(() => {
+                t.remove("qs.log");
+                loader.active = false;
+            }),
+            pause(500),
+            then(() => loader.active = true),
+            wait("the page to load again", () => t.page !== null && t.page.markChecked),
+            pause(500),
+            then(() => t.check(t.recordAtLoad, "the record was not there before the page"))
+        ]),
+        // The window coming forward again, with the page left as it was.
+        "fronted": () => t.idle.concat([
+            then(() => {
+                t.remove("qs.log");
+                other.visible = true;
+                other.requestActivate();
+            }),
+            wait("the window to go behind", () => !loader.Window.active),
+            pause(300),
+            then(() => loader.Window.window.requestActivate()),
+            wait("the window to come back", () => loader.Window.active),
+            pause(500)
+        ]),
+        // The page is up and has nothing to tell when an automatic update fails.
+        "failed-later": () => t.idle.concat([
+            then(() => {
+                t.check(AutoUpdate.stateLoaded && AutoUpdate.lastOutcome === "", "a failure was there already");
+                // Anything told before now can't be about this failure.
+                Quickshell.execDetached(["sh", "-c", 'grep -qs "autoUpdate acknowledge" "$1/qs.log" && touch "$1/told-early"; echo \'{"lastOutcome": "failed"}\' > "$0/auto-update.json"', t.stateDir, t.ctl]);
+            }),
+            wait("the page to see the failure", () => AutoUpdate.lastOutcome === "failed"),
+            pause(500)
+        ]),
+
         // Clear output asked for while a run is live, as it can be in the moment before the
         // page has turned to a run started elsewhere: the run's record stays.
         "clear-live": () => t.idle.concat([
@@ -373,6 +419,10 @@ ShellRoot {
         }
     }
 
+    Window {
+        id: other
+    }
+
     FloatingWindow {
         implicitWidth: 900
         implicitHeight: 900
@@ -380,6 +430,7 @@ ShellRoot {
             id: loader
             anchors.fill: parent
             source: "modules/settings/UpdateConfig.qml"
+            onLoaded: t.recordAtLoad = AutoUpdate.stateLoaded
         }
     }
 }

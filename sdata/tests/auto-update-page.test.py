@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Settings > Update, its process side: what the page does when an update is started
 somewhere else (an automatic update, another window), when the launcher refuses a second
-one, and what it asks the shared scripts before a restart and about leftovers.
+one, what it asks the shared scripts before a restart and about leftovers, and when it
+tells the shell that an automatic update's failure has been seen.
 
 The cases in auto-update-page/driver.qml run against the real page and the real scripts in
 scripts/update. Each Quickshell is started offscreen with an empty environment, a home of
@@ -13,6 +14,7 @@ it was asked. Skipped when qs is not installed.
 One case:  python3 sdata/tests/auto-update-page.test.py -k refused
 """
 import fcntl
+import json
 from pathlib import Path
 import os
 import re
@@ -132,24 +134,61 @@ class UpdatePageTests(unittest.TestCase):
         path = self.ctl / name
         return path.read_text() if path.exists() else ''
 
+    def record(self, **fields):
+        """The shell's record of the last automatic update."""
+        (self.state / 'auto-update.json').write_text(json.dumps(fields))
+
+    def acknowledged(self):
+        return self.read('qs.log').splitlines().count('-c ii ipc call autoUpdate acknowledge')
+
     def run_case(self, case):
         out = qs_harness.run_qs(self.tree / 'pagetest.qml', {**self.env, 'PAGE_CASE': case}, 120,
                                 out_file=self.place / 'qs.out')
         lines, problems, _ = qs_harness.read_run(out, f'TEST DONE {case} ', WATCHED)
         problems += qs_harness.logged(self.ctl)
         self.assertEqual(problems, [], '\n'.join(problems))
-        # Opening the page tells the shell an automatic update's failure has been seen.
-        self.assertIn('-c ii ipc call autoUpdate acknowledge\n', self.read('qs.log'))
+
+    def test_opening_tells_the_shell_a_failure_was_seen(self):
+        for outcome in ('failed', 'held'):
+            with self.subTest(outcome=outcome):
+                (self.ctl / 'qs.log').unlink(missing_ok=True)
+                self.record(lastOutcome=outcome, lastAcknowledged=False)
+                self.run_case('opened')
+                self.assertGreaterEqual(self.acknowledged(), 1, self.read('qs.log'))
+
+    def test_opening_tells_the_shell_again_until_it_has_noted_it(self):
+        self.record(lastOutcome='failed', lastAcknowledged=False)
+        self.run_case('opened-again')
+        self.assertGreaterEqual(self.acknowledged(), 1, self.read('qs.log'))
+
+    def test_coming_to_the_front_tells_the_shell(self):
+        self.record(lastOutcome='failed', lastAcknowledged=False)
+        self.run_case('fronted')
+        self.assertGreaterEqual(self.acknowledged(), 1, self.read('qs.log'))
+
+    def test_failure_recorded_while_the_page_is_open_is_told_too(self):
+        self.run_case('failed-later')
+        self.assertFalse((self.ctl / 'told-early').exists(), 'told before there was a failure')
+        self.assertGreaterEqual(self.acknowledged(), 1, self.read('qs.log'))
+
+    def test_nothing_is_told_without_a_failure_to_see(self):
+        for fields in ({}, {'lastOutcome': 'ok'}, {'lastOutcome': 'failed', 'lastAcknowledged': True},
+                       {'lastOutcome': 'held', 'lastAcknowledged': True}):
+            with self.subTest(**fields):
+                self.record(**fields)
+                self.run_case('opened')
+                self.assertEqual(self.acknowledged(), 0, self.read('qs.log'))
 
     def test_own_run_is_started_and_followed(self):
+        self.record(lastOutcome='failed', lastAcknowledged=False)
         self.run_case('start')
         self.assertTrue(self.read('sudo.log').startswith('-S /usr/local/bin/mainstream-update-helper'), self.read('sudo.log'))
         self.assertEqual(len(self.read('sudo.log').splitlines()), 1)
         self.assertEqual(self.read('sudo.password'), 'pw-123\n')
         self.assertEqual((self.state / 'update.exit').read_text(), '0\n')
         self.assertNotIn('pw-123', (self.state / 'update.log').read_text())
-        # Told on opening and on coming to the front.
-        self.assertEqual(self.read('qs.log').count('autoUpdate acknowledge'), 2, self.read('qs.log'))
+        # Told on opening, maybe once more on coming to the front, and not again by the run.
+        self.assertIn(self.acknowledged(), (1, 2), self.read('qs.log'))
 
     def test_clear_output_leaves_a_run_the_page_has_not_reached_yet(self):
         self.run_case('clear-live')
@@ -175,7 +214,7 @@ class UpdatePageTests(unittest.TestCase):
             self.run_case('refused')
         # The password went nowhere and no record was started.
         self.assertEqual(self.read('sudo.log'), '')
-        self.assertEqual(self.read('qs.log').count('autoUpdate acknowledge'), 2, self.read('qs.log'))
+        self.assertEqual(self.acknowledged(), 0, self.read('qs.log'))
         self.assertEqual(sorted(p.name for p in self.state.iterdir()), ['update.launch.lock'])
 
     def test_refusal_during_a_live_run_shows_the_sentence_above_that_run(self):
