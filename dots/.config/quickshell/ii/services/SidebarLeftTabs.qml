@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import qs.modules.common
 import qs.services.core
 
 // The left sidebar's tabs, in the order its tab strip shows them. The
