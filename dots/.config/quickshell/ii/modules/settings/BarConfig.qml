@@ -14,6 +14,9 @@ ContentPage {
     id: root
     readonly property bool island: Appearance.sizes.barIsIsland
 
+    // Has Settings work out whether the pills' stock color below turns, which it only does with an opacity of its own.
+    readonly property bool showsPillColor: Appearance.barPillTurns
+
     ContentSection {
         icon: "toolbar"
         title: Translation.tr("Desktop bar")

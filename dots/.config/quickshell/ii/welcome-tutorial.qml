@@ -300,6 +300,8 @@ ApplicationWindow {
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()
         Translation.scanLanguages()
+        // The previews draw the bar, dock and Island, so their icons turn with the wallpaper as well.
+        Appearance._judgeLauncherEnabled = true
         // No file work here: the marker is already written by the
         // FirstRunExperience service, so the tutorial is disabled by
         // default. Only an explicit toggle (below) changes that.

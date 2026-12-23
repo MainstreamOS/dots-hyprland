@@ -595,6 +595,13 @@ ApplicationWindow {
     }
     onCurrentPageChanged: root.restartRefused = false
 
+    // Here rather than on the page, which can be rebuilt before it could put the old value back.
+    Binding {
+        target: Appearance
+        property: "_judgeSidesEnabled"
+        value: root.activePageItem?.showsPillColor ?? false
+    }
+
     Connections {
         target: root.activePageItem
         ignoreUnknownSignals: true

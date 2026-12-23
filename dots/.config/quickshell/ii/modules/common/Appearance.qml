@@ -203,22 +203,22 @@ Singleton {
     // kept while they read, and otherwise unless the opposite ones read
     // clearly better against every part.
     readonly property bool autoIconContrast: !paletteSettling && (Config.options?.appearance.autoIconContrast ?? true)
-    // Only the shell draws the bar, dock, island, launcher, and app list.
-    // Settings, the Welcome app and the dialogs load this too, and would
-    // otherwise work out all of their adaptive contrast colors on every
-    // palette change and slider step for nothing. shell.qml turns this on.
+    // Off where nothing draws the bar, dock or launcher, since every palette change
+    // would work out all their colors again. Whatever draws them turns it on.
     property bool _judgeLauncherEnabled: false
+    // Only which way their content turns, for Settings > Bar to show the pills' color.
+    property bool _judgeSidesEnabled: _judgeLauncherEnabled
     function worstContrast(ink, places) {
         return ColorUtils.worstContrast(ink, places)
     }
     function contentFlipped(places, turnedPlaces) {
-        return autoIconContrast && _judgeLauncherEnabled && ColorUtils.inkTurns(m3colors.m3onSurface, places, turnedPlaces)
+        return autoIconContrast && _judgeSidesEnabled && ColorUtils.inkTurns(m3colors.m3onSurface, places, turnedPlaces)
     }
     // A color someone picked in a middle tone leaves both of the palette's
     // inks short, and there the inks are carried to white or black anyway, so
     // the side whose far end reads better is the one to take.
     function extremeFlipped(places) {
-        if (!autoIconContrast || !_judgeLauncherEnabled)
+        if (!autoIconContrast || !_judgeSidesEnabled)
             return false
         const own = worstContrast(m3colors.darkmode ? "white" : "black", places)
         return own < 4.5 && worstContrast(m3colors.darkmode ? "black" : "white", places) > own
@@ -256,7 +256,7 @@ Singleton {
     // read rather than glanced at asks for the contrast its text needs. The
     // dock is the one at rest unless another is given.
     function followsDock(places, need, dock) {
-        return _judgeLauncherEnabled && dockLeads && sideReads((dock ?? dockContent).darkmode, places, need)
+        return _judgeSidesEnabled && dockLeads && sideReads((dock ?? dockContent).darkmode, places, need)
     }
     function barPillPlaces(strip, pill, turned) {
         if (Config.options?.bar.borderless)
@@ -323,7 +323,7 @@ Singleton {
         && ownOpacity(Config.options?.bar.widgetOpacity) < 0 && ownOpacity(Config.options?.dock.backgroundOpacity) < 0
         && (Config.options?.bar.showBackground ?? true) && (Config.options?.dock.showBackground ?? true)
     readonly property bool dockJoinsBar: {
-        if (!_judgeLauncherEnabled || !dockLeads || !autoIconContrast || barDockStock)
+        if (!_judgeSidesEnabled || !dockLeads || !autoIconContrast || barDockStock)
             return false
         const own = m3colors.darkmode !== dockOwnFlipped
         return !barShows(own) && barShows(!own) && !barGivesUp(own)
