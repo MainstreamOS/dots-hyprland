@@ -21,7 +21,7 @@ Singleton {
             root.closeRefused = false;
     }
 
-    // Session-cached probe state for Settings > Gaming. Refreshed after apply() finishes.
+    // Probe state for Settings > Gaming, kept between visits. Refreshed on each one and after apply().
     property bool helperPresent: false
     property bool schedulerInstalled: false
     property bool schedulerSupported: false
@@ -32,15 +32,9 @@ Singleton {
     property string runningCmdline: ""
     property string runningThp: ""
     property bool ready: false
-    property bool probedOnce: false
 
     signal finished
     signal probed
-
-    function ensureProbed() {
-        if (!root.probedOnce && !probeProc.running)
-            root.refreshProbe();
-    }
 
     function refreshProbe() {
         root.ready = false;
@@ -53,6 +47,8 @@ Singleton {
     function watch() {
         root.watchers++;
         leaveTimer.stop();
+        // The last answers stay up meanwhile. An update may have installed the helper since.
+        probeProc.running = true;
     }
 
     function unwatch() {
@@ -128,7 +124,6 @@ Singleton {
                 root.runningThp = val("thp");
                 root.kernelCmdline = val("cmdline");
                 root.runningCmdline = val("running");
-                root.probedOnce = true;
                 root.ready = true;
                 root.probed();
             }

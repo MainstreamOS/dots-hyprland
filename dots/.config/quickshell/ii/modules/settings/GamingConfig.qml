@@ -62,10 +62,7 @@ ContentPage {
         GamingTuning.refreshProbe();
     }
 
-    Component.onCompleted: {
-        GamingTuning.watch();
-        GamingTuning.ensureProbed();
-    }
+    Component.onCompleted: GamingTuning.watch()
     Component.onDestruction: GamingTuning.unwatch()
 
     Connections {

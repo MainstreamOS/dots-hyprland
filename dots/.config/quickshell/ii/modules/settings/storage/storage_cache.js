@@ -16,7 +16,6 @@ function _ensure() {
             largeFiles: [],
             games: [],
             hasLarge: false,
-            hasGames: false,
             scanCompletedAt: 0
         };
     }
@@ -77,9 +76,7 @@ function setLargeFiles(entries) {
 }
 
 function setGames(entries) {
-    const s = _ensure();
-    s.games = entries || [];
-    s.hasGames = true;
+    _ensure().games = entries || [];
 }
 
 function markScanCompleted() {

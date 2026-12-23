@@ -17,7 +17,8 @@ HELPER_PROBE = helper[start:end + 1]
 
 recover = (ROOT / 'dots/.config/quickshell/ii/modules/settings/RecoverConfig.qml').read_text()
 RECOVER_DEFAULT = json.loads(re.search(r'property string kernelEntry: ("[^"]*")', recover).group(1))
-block = recover[recover.index('id: kernelEntryProbe'):]
+RECOVER_FALLBACK = json.loads(re.search(r'kernelEntry: kname\.length > 0 \? kname : ("[^"]*")', recover).group(1))
+block = recover[recover.index('id: staticProbe'):]
 command = re.search(r'command: \["sh", "-c",(.*?)\]\n', block, re.DOTALL).group(1)
 RECOVER_PROBE = ''.join(json.loads(s) for s in re.findall(r'"(?:[^"\\]|\\.)*"', command))
 
@@ -39,14 +40,18 @@ def helper_entry(modules):
 
 def recover_entry(modules):
     out = subprocess.run(['sh', '-c', RECOVER_PROBE.replace(MODULES, modules)], capture_output=True,
-                         text=True, env={'PATH': '/usr/bin:/bin'}).stdout.strip()
-    return out or RECOVER_DEFAULT
+                         text=True, env={'PATH': '/usr/bin:/bin'}).stdout
+    # The page's one probe answers other questions too, each on a line of its own.
+    return re.search(r'^kernel=(.*)$', out, re.MULTILINE).group(1).strip() or RECOVER_FALLBACK
 
 
 class KernelBootEntryTests(unittest.TestCase):
     def test_probes_read_the_module_trees(self):
         self.assertIn(MODULES, HELPER_PROBE)
         self.assertIn(MODULES, RECOVER_PROBE)
+
+    def test_page_names_the_same_entry_before_the_probe_answers(self):
+        self.assertEqual(RECOVER_DEFAULT, RECOVER_FALLBACK)
 
     def test_both_name_the_same_entry(self):
         cases = [

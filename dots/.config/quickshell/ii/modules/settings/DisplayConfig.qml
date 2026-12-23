@@ -206,11 +206,11 @@ ContentPage {
 
     // Keyed by monitor name (e.g. "DP-1").
     // Each entry: { vrr, tenBit, hdr, hdr*Luminance, colorBT2020 }
-    // Populated from DisplayCache on revisits or after capabilitiesProc finishes.
+    // Populated from DisplayCache on revisits, then by capabilitiesProc on every visit.
     property var monitorCapabilities: ({})
 
     // Parallel startup barrier: general.lua (FileView), monitors.lua (FileView),
-    // GPU/EDID capabilities (session-cached python3 -I), and `hyprctl monitors all -j`
+    // GPU/EDID capabilities (python3 -I, or the last visit's answer), and `hyprctl monitors all -j`
     // all run in 1 parallel pass. Once all four settle, applyParsedMonitors() builds
     // pendingChanges BEFORE assigning monitors so disabled switches snap without animating.
     property bool _generalReady: false
@@ -225,12 +225,34 @@ ContentPage {
         if (_startupComplete) return;
         if (!_generalReady || !_monitorsConfReady || !_capsReady || !_monitorsReady) return;
         _startupComplete = true;
-        if (_rawMonitors !== null) {
+        if (_rawMonitors !== null)
             applyParsedMonitors(_rawMonitors);
-            // If capabilities came from the session cache and a newly hotplugged
-            // monitor isn't in the cache yet, refresh capabilities in the background.
-            if (_rawMonitors.some(m => !(m.name in monitorCapabilities)) && !capabilitiesProc.running)
-                capabilitiesProc.running = true;
+    }
+
+    // What a display suggests for HDR (its EDID), or our own values where it doesn't say.
+    function capLuminance(caps, name) {
+        const c = caps[name];
+        return {
+            maxLuminance: c?.hdrMaxLuminance ?? hdrDefaults.maxLuminance,
+            maxAvgLuminance: c?.hdrMaxAvgLuminance ?? hdrDefaults.maxAvgLuminance,
+            minLuminance: c?.hdrMinLuminance ?? hdrDefaults.minLuminance
+        };
+    }
+
+    // Takes newly read capabilities, and moves the HDR values that came from the
+    // old ones along. Anything edited or saved in monitors.lua stays.
+    function updateCapabilities(caps) {
+        const before = monitorCapabilities;
+        if (JSON.stringify(caps) === JSON.stringify(before)) return;
+        monitorCapabilities = caps;
+        for (const name in pendingChanges) {
+            const was = capLuminance(before, name), now = capLuminance(caps, name);
+            const changed = {};
+            for (const key in now) {
+                if (now[key] !== was[key] && conf[name]?.[key] === undefined && pendingChanges[name][key] === was[key])
+                    changed[key] = now[key];
+            }
+            if (Object.keys(changed).length > 0) updatePendingBatch(name, changed);
         }
     }
 
@@ -479,7 +501,7 @@ print(json.dumps(result))
             try {
                 const parsed = JSON.parse(capabilitiesOut.text.trim());
                 DisplayCache.setCapabilities(parsed);
-                displayConfigPage.monitorCapabilities = parsed;
+                displayConfigPage.updateCapabilities(parsed);
             } catch(e) {
                 console.warn("Failed to parse monitor capabilities:", e);
             }
@@ -771,6 +793,7 @@ print(json.dumps(result))
         if (!pendingChanges[name]) {
             let isDefault = name === displayConfigPage.defaultMonitor;
             const c = conf[name] ?? {};
+            const suggested = capLuminance(monitorCapabilities, name);
             pendingChanges[name] = {
                 width: monitor.width,
                 height: monitor.height,
@@ -801,9 +824,9 @@ print(json.dumps(result))
                 // HDR users won't need to run the calibration wizard
                 // at all to get sensible starting values; the wizard
                 // becomes "fine-tune" rather than "set up from scratch".
-                maxLuminance:    c.maxLuminance    ?? monitorCapabilities[name]?.hdrMaxLuminance    ?? hdrDefaults.maxLuminance,
-                maxAvgLuminance: c.maxAvgLuminance ?? monitorCapabilities[name]?.hdrMaxAvgLuminance ?? hdrDefaults.maxAvgLuminance,
-                minLuminance:    c.minLuminance    ?? monitorCapabilities[name]?.hdrMinLuminance    ?? hdrDefaults.minLuminance,
+                maxLuminance:    c.maxLuminance    ?? suggested.maxLuminance,
+                maxAvgLuminance: c.maxAvgLuminance ?? suggested.maxAvgLuminance,
+                minLuminance:    c.minLuminance    ?? suggested.minLuminance,
                 sdrMaxLuminance: c.sdrMaxLuminance ?? hdrDefaults.sdrMaxLuminance,
                 sdrMinLuminance: c.sdrMinLuminance ?? hdrDefaults.sdrMinLuminance,
                 sdrBrightness:   c.sdrBrightness   ?? hdrDefaults.sdrBrightness,
@@ -1176,14 +1199,14 @@ print(json.dumps(result))
     }
 
     // Start all startup probes in parallel (general.lua + monitors.lua via FileView,
-    // session-cached python3 -I EDID/driver capabilities, hyprctl monitors, and ICC scan).
+    // python3 -I EDID/driver capabilities, hyprctl monitors, and ICC scan).
     Component.onCompleted: {
         if (DisplayCache.hasCapabilities()) {
             displayConfigPage.monitorCapabilities = DisplayCache.getCapabilities();
             displayConfigPage._capsReady = true;
-        } else {
-            capabilitiesProc.running = true;
         }
+        // Read again even so: another display may be on the same connector by now.
+        capabilitiesProc.running = true;
         monitorProc.running = true;
         iccScanProc.running = true;
         displayConfigPage.tryFinalizeStartup();

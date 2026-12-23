@@ -121,13 +121,15 @@ ContentPage {
     readonly property string inputScript: Quickshell.shellPath("scripts/hypr/touchpad_option.py")
 
     Component.onCompleted: {
-        if (!HardwareCache.hasTouchpad())
-            tpNameProc.running = true
+        tpNameProc.running = true
         if (!HardwareCache.gesturesSelfHealed()) {
             HardwareCache.markGesturesSelfHealed()
             root.applyGestures(false)
         }
     }
+
+    // The page is kept between visits, and a touchpad may have been connected since.
+    onVisibleChanged: if (visible) tpNameProc.running = true
 
     // A speed change still waiting on its timers goes out now, so leaving the
     // page right after one doesn't lose it.
@@ -265,12 +267,13 @@ ContentPage {
     }
 
     // The touchpad under the name Hyprland gives it, so the per-device enabled
-    // setting can be updated. Cached once per session since hardware is static.
+    // setting can be updated. The last answer shows until this one lands, or if it fails.
     Process {
         id: tpNameProc
         command: ["python3", "-I", Quickshell.shellPath("scripts/hypr/touchpad_auto_disable.py"), "touchpads"]
         stdout: StdioCollector { id: tpNameOut }
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0 || exitStatus !== 0) return
             let deviceName = ""
             let internal = false
             for (const data of tpNameOut.text.split("\n")) {

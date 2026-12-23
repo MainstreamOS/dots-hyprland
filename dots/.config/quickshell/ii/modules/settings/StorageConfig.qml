@@ -170,6 +170,8 @@ ContentPage {
     }
 
     function rescan() {
+        // The scan measures the cleanups again, and an older answer must not land after it.
+        cleanupsFinder.running = false;
         scanner.running = false;
         scanner.running = true;
     }
@@ -225,15 +227,11 @@ ContentPage {
             root._pendingFollowUpFiles = true;
             root.rescan();
         } else {
-            const snap = StorageCache.snapshot();
-            if (!snap.hasLarge) {
-                largeFinder.running = false;
+            // Only the walks over Home are skipped. The rest is quick, and may have changed since.
+            cleanupsFinder.running = true;
+            gamesFinder.running = true;
+            if (!StorageCache.snapshot().hasLarge)
                 largeFinder.running = true;
-            }
-            if (!snap.hasGames) {
-                gamesFinder.running = false;
-                gamesFinder.running = true;
-            }
             if (!root.browseResult)
                 root.browse(root.browsePath, true);
         }
@@ -289,6 +287,9 @@ ContentPage {
                     scanner.publishUsage();
                     scanner.publishCleanups();
                 } else if (entry.kind === "clean") {
+                    // The saved scan is never newer than what is already shown.
+                    if (!scanner.replayed && entry.id in root.cleanups)
+                        return;
                     // Only a scan started after a cleanup finished measures it as it is now.
                     if (!root.cleanedIds.includes(entry.id) || (scanner.replayed && scanner.cleanedAtStart.includes(entry.id)))
                         scanner.pendingCleanups[entry.id] = entry;
@@ -321,6 +322,26 @@ ContentPage {
             } else if (needsHomeBrowse) {
                 root.browse(root.homePath, true);
             }
+        }
+    }
+
+    Process {
+        id: cleanupsFinder
+        command: [...root.lowPriority, "python3", "-I", root.script, "cleanups"]
+        stdout: StdioCollector {
+            id: cleanupsOutput
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0 || exitStatus !== 0)
+                return;
+            const entries = cleanupsOutput.text.trim().split("\n").map(line => JSON.parse(line));
+            const cleanups = {};
+            for (const entry of entries.filter(entry => entry.kind === "clean"))
+                cleanups[entry.id] = entry;
+            root.disks = entries.filter(entry => entry.kind === "disk");
+            StorageCache.setDisks(root.disks);
+            root.cleanups = cleanups;
+            StorageCache.setCleanups(root.cleanups);
         }
     }
 

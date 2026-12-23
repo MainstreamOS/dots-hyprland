@@ -587,15 +587,17 @@ def main(argv):
     command = argv[1] if len(argv) > 1 else ''
     if command == 'touchpads':
         mice = hyprland_mice()
-        if mice is not None:
-            internal = resolve_touchpads(input_nodes(root), mice)
-            for name in internal:
-                print('internal\t' + name)
-            # The on/off row on the Mouse page also serves a touchpad the udev
-            # rule leaves out, a USB or Bluetooth one for one.
-            if not internal:
-                for name in named_touchpad(mice):
-                    print('other\t' + name)
+        # Not the same answer as having none.
+        if mice is None:
+            return 1
+        internal = resolve_touchpads(input_nodes(root), mice)
+        for name in internal:
+            print('internal\t' + name)
+        # The on/off row on the Mouse page also serves a touchpad the udev
+        # rule leaves out, a USB or Bluetooth one for one.
+        if not internal:
+            for name in named_touchpad(mice):
+                print('other\t' + name)
         return 0
     if command == 'mice':
         for node in external_mice(input_nodes(root) or []):

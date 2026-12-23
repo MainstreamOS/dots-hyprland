@@ -51,18 +51,20 @@ ContentPage {
 
     Component.onCompleted: {
         const cached = SessionCache.getRecoverStatic();
-        if (cached !== null) {
-            root.snapshotsAvailable = cached.snapshotsAvailable;
-            root.keyRepairPresent = cached.keyRepairPresent;
-            sudoAccess.isAdmin = cached.isAdmin;
-            root.kernelEntry = cached.kernelEntry;
-        } else {
-            staticProbe.running = true;
-        }
+        if (cached !== null)
+            root.showStatic(cached);
+        staticProbe.running = true;
     }
 
-    // Merges the 4 static local probes (snapshots, key repair tool, wheel group,
-    // and primary kernel entry) into one session-cached invocation.
+    function showStatic(found) {
+        root.snapshotsAvailable = found.snapshotsAvailable;
+        root.keyRepairPresent = found.keyRepairPresent;
+        sudoAccess.isAdmin = found.isAdmin;
+        root.kernelEntry = found.kernelEntry;
+    }
+
+    // Four local checks in one run. The last answers show until it's done, since
+    // a kernel may have been installed or removed meanwhile.
     Process {
         id: staticProbe
         running: false
@@ -80,17 +82,14 @@ ContentPage {
                 const flag = k => new RegExp("^" + k + "=1$", "m").test(out);
                 const m = out.match(/^kernel=(.*)$/m);
                 const kname = m ? m[1].trim() : "";
-                const cached = {
+                const found = {
                     snapshotsAvailable: flag("snapshots"),
                     keyRepairPresent: flag("keyrepair"),
                     isAdmin: flag("admin"),
                     kernelEntry: kname.length > 0 ? kname : "linux"
                 };
-                SessionCache.setRecoverStatic(cached);
-                root.snapshotsAvailable = cached.snapshotsAvailable;
-                root.keyRepairPresent = cached.keyRepairPresent;
-                sudoAccess.isAdmin = cached.isAdmin;
-                root.kernelEntry = cached.kernelEntry;
+                SessionCache.setRecoverStatic(found);
+                root.showStatic(found);
             }
         }
     }
