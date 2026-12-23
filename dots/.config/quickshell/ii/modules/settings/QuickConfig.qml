@@ -62,29 +62,10 @@ ContentPage {
     property string _autoSchemeRequestedWall: ""
 
     function lookupCachedAutoScheme(wall, cacheText) {
-        if (!wall || !cacheText) return "";
-        const safeWall = wall.replace(/[\t\n]/g, " ");
-        const prefix = safeWall + ":";
+        const prefix = wall.replace(/[\t\n]/g, " ") + ":";
         const isVideo = /\.(mp4|webm|mkv|avi|mov|m4v|ogv)$/i.test(wall);
-        const lines = cacheText.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const tab = line.indexOf("\t");
-            if (tab <= 0) continue;
-            let key = line.slice(0, tab);
-            const scheme = line.slice(tab + 1).trim();
-            if (!scheme.startsWith("scheme-")) continue;
-            if (isVideo) {
-                if (!key.endsWith("|frame")) continue;
-                key = key.slice(0, -6);
-            } else if (key.endsWith("|frame")) {
-                continue;
-            }
-            if (!key.startsWith(prefix)) continue;
-            if (/^\d+:\d+$/.test(key.slice(prefix.length)))
-                return scheme;
-        }
-        return "";
+        const line = cacheText.split("\n").find(l => l.startsWith(prefix) && l.includes("|frame\t") === isVideo);
+        return line?.split("\t")[1] ?? "";
     }
 
     function resolveAutoScheme() {
@@ -97,12 +78,10 @@ ContentPage {
             return;
         }
         const cached = page.lookupCachedAutoScheme(wall, page._autoSchemeCacheText);
-        if (cached.length > 0) {
-            autoSchemeProc.running = false;
-            page._autoSchemeRequestedWall = wall;
+        // The match goes by path alone and can be an older picture's, so it only
+        // fills in until autoSchemeProc, which checks the file, answers.
+        if (cached.length > 0)
             page.autoScheme = cached;
-            return;
-        }
         if (page._autoSchemeRequestedWall === wall && autoSchemeProc.running)
             return;
         page._autoSchemeRequestedWall = wall;
@@ -135,8 +114,7 @@ ContentPage {
 
     Process {
         id: autoSchemeProc
-        // Fallback only on a cache miss (or missing cache file): measures the
-        // wallpaper once without spawning a shell on cached opens.
+        // Reads the style kept for this exact picture, and measures it only when there is none.
         command: ["bash", "-c", `
             wall="$1"; cache="$2"; detect="$3"; detect_on="$1"
             [ -f "$wall" ] || { echo scheme-tonal-spot; exit 0; }
