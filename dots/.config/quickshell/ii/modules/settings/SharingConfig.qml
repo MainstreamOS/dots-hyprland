@@ -18,11 +18,41 @@ ContentPage {
     property bool showPassword: false
     property bool changingPassword: false
     property bool renaming: false
+    property string newPasswordText: ""
+    property string renameText: ""
 
     readonly property var currentNetwork: FileSharing.currentConnection
     // Everything past the notices needs the helper, and a Samba setup this
     // page is allowed to manage.
     readonly property bool canManage: FileSharing.loaded && FileSharing.helper && !FileSharing.foreign
+
+    // Shared sensitive clipboard helper so CopyRow instances do not each own a Process.
+    property string _sensitivePayload: ""
+    property var _sensitiveRow: null
+    function copySensitive(value, row) {
+        root._sensitivePayload = value;
+        root._sensitiveRow = row;
+        sharedSensitiveCopy.running = false;
+        sharedSensitiveCopy.stdinEnabled = true;
+        sharedSensitiveCopy.running = true;
+    }
+
+    Process {
+        id: sharedSensitiveCopy
+        command: ["wl-copy", "--sensitive"]
+        onRunningChanged: {
+            if (running) {
+                write(root._sensitivePayload);
+                stdinEnabled = false;
+            }
+        }
+        onExited: code => {
+            if (code !== 0 && root._sensitiveRow)
+                root._sensitiveRow.justCopied = false;
+            root._sensitivePayload = "";
+            root._sensitiveRow = null;
+        }
+    }
 
     Component.onCompleted: FileSharing.watch()
     Component.onDestruction: FileSharing.unwatch()
@@ -35,11 +65,11 @@ ContentPage {
             mainSwitch.checked = root.canManage && FileSharing.isOn;
         }
         function onPasswordSuggested(suggestion) {
-            newPasswordField.text = suggestion;
+            root.newPasswordText = suggestion;
         }
         function onPasswordSaved() {
             root.changingPassword = false;
-            newPasswordField.text = "";
+            root.newPasswordText = "";
         }
         function onRenamed() {
             root.renaming = false;
@@ -151,8 +181,7 @@ ContentPage {
                 enabled: copyRow.value.length > 0
                 onClicked: {
                     if (copyRow.sensitive) {
-                        sensitiveCopy.stdinEnabled = true;
-                        sensitiveCopy.running = true;
+                        root.copySensitive(copyRow.value, copyRow);
                     } else {
                         Quickshell.clipboardText = copyRow.value;
                     }
@@ -164,23 +193,6 @@ ContentPage {
                     interval: 1500
                     onTriggered: copyRow.justCopied = false
                 }
-            }
-        }
-
-        // The clipboard history skips what wl-copy marks sensitive, and stdin
-        // keeps the value out of the process list while wl-copy serves it.
-        Process {
-            id: sensitiveCopy
-            command: ["wl-copy", "--sensitive"]
-            onRunningChanged: {
-                if (running) {
-                    write(copyRow.value);
-                    stdinEnabled = false;
-                }
-            }
-            onExited: code => {
-                if (code !== 0)
-                    copyRow.justCopied = false;
             }
         }
     }
@@ -460,9 +472,16 @@ ContentPage {
         }
     }
 
+    // ── Ready-only sections (lazy-loaded once sharing is enabled & set up) ────
+    Loader {
+        Layout.fillWidth: true
+        active: root.canManage && FileSharing.ready
+        visible: active
+        sourceComponent: ColumnLayout {
+            spacing: root.sectionSpacing
+
     // ── How to Connect ────────────────────────────────────────────────────────
     ContentSection {
-        visible: root.canManage && FileSharing.ready
         icon: "link"
         title: Translation.tr("How to Connect")
 
@@ -552,104 +571,116 @@ ContentPage {
         // Open by itself when there is no password to show. Setting one is
         // then the only thing to do, and an icon's name lives in a tooltip,
         // which a touch screen never shows.
-        ColumnLayout {
-            visible: root.changingPassword || FileSharing.passwordMissing
+        Loader {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            spacing: 8
-
-            MaterialTextField {
-                id: newPasswordField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("New sharing password")
-                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-            }
-            StyledText {
-                Layout.fillWidth: true
-                visible: newPasswordField.text.length > 0 && !FileSharing.validPassword(newPasswordField.text)
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                text: Translation.tr("Use 8 to 128 characters. Letters with accents and emoji are not allowed.")
-            }
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                text: Translation.tr("This is not your login password. Computers that saved the old one will ask again.")
-            }
-            SharingError {
-                forScope: "password"
-            }
-            RowLayout {
-                Layout.fillWidth: true
+            active: root.changingPassword || FileSharing.passwordMissing
+            visible: active
+            sourceComponent: ColumnLayout {
                 spacing: 8
 
-                Item {
+                MaterialTextField {
+                    id: newPasswordField
                     Layout.fillWidth: true
-                }
-                RippleButton {
-                    visible: !FileSharing.passwordMissing
-                    implicitWidth: 80
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colLayer3
-                    colBackgroundHover: Appearance.colors.colLayer3Hover
-                    onClicked: {
-                        root.changingPassword = false;
-                        newPasswordField.text = "";
-                    }
-                    contentItem: StyledText {
-                        horizontalAlignment: Text.AlignHCenter
-                        text: Translation.tr("Cancel")
-                        color: Appearance.colors.colOnLayer2
-                        font.pixelSize: Appearance.font.pixelSize.small
-                    }
-                }
-                RippleButton {
-                    implicitWidth: suggestContent.implicitWidth + 28
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colLayer3
-                    colBackgroundHover: Appearance.colors.colLayer3Hover
-                    enabled: !FileSharing.busy
-                    onClicked: FileSharing.suggestPassword()
-                    contentItem: ButtonContentRow {
-                        id: suggestContent
-                        spacing: 4
-                        MaterialSymbol {
-                            text: "casino"
-                            iconSize: 14
-                            color: Appearance.colors.colOnLayer2
+                    placeholderText: Translation.tr("New sharing password")
+                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    Component.onCompleted: text = root.newPasswordText
+                    onTextChanged: root.newPasswordText = text
+                    Connections {
+                        target: root
+                        function onNewPasswordTextChanged() {
+                            if (newPasswordField.text !== root.newPasswordText)
+                                newPasswordField.text = root.newPasswordText;
                         }
-                        StyledText {
-                            text: Translation.tr("Suggest One")
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: newPasswordField.text.length > 0 && !FileSharing.validPassword(newPasswordField.text)
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("Use 8 to 128 characters. Letters with accents and emoji are not allowed.")
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("This is not your login password. Computers that saved the old one will ask again.")
+                }
+                SharingError {
+                    forScope: "password"
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    RippleButton {
+                        visible: !FileSharing.passwordMissing
+                        implicitWidth: 80
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colLayer3
+                        colBackgroundHover: Appearance.colors.colLayer3Hover
+                        onClicked: {
+                            root.changingPassword = false;
+                            root.newPasswordText = "";
+                        }
+                        contentItem: StyledText {
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Translation.tr("Cancel")
                             color: Appearance.colors.colOnLayer2
                             font.pixelSize: Appearance.font.pixelSize.small
                         }
                     }
-                }
-                RippleButton {
-                    implicitWidth: savePasswordContent.implicitWidth + 28
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    enabled: FileSharing.validPassword(newPasswordField.text) && !FileSharing.busy
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    onClicked: FileSharing.changePassword(newPasswordField.text)
-                    contentItem: ButtonContentRow {
-                        id: savePasswordContent
-                        spacing: 4
-                        MaterialSymbol {
-                            text: FileSharing.busyAction === "password" ? "hourglass_top" : "lock_reset"
-                            iconSize: 14
-                            color: Appearance.colors.colOnPrimary
+                    RippleButton {
+                        implicitWidth: suggestContent.implicitWidth + 28
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colLayer3
+                        colBackgroundHover: Appearance.colors.colLayer3Hover
+                        enabled: !FileSharing.busy
+                        onClicked: FileSharing.suggestPassword()
+                        contentItem: ButtonContentRow {
+                            id: suggestContent
+                            spacing: 4
+                            MaterialSymbol {
+                                text: "casino"
+                                iconSize: 14
+                                color: Appearance.colors.colOnLayer2
+                            }
+                            StyledText {
+                                text: Translation.tr("Suggest One")
+                                color: Appearance.colors.colOnLayer2
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
                         }
-                        StyledText {
-                            text: Translation.tr("Save Password")
-                            color: Appearance.colors.colOnPrimary
-                            font.pixelSize: Appearance.font.pixelSize.small
+                    }
+                    RippleButton {
+                        implicitWidth: savePasswordContent.implicitWidth + 28
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        enabled: FileSharing.validPassword(newPasswordField.text) && !FileSharing.busy
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        onClicked: FileSharing.changePassword(newPasswordField.text)
+                        contentItem: ButtonContentRow {
+                            id: savePasswordContent
+                            spacing: 4
+                            MaterialSymbol {
+                                text: FileSharing.busyAction === "password" ? "hourglass_top" : "lock_reset"
+                                iconSize: 14
+                                color: Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                text: Translation.tr("Save Password")
+                                color: Appearance.colors.colOnPrimary
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
                         }
                     }
                 }
@@ -668,7 +699,6 @@ ContentPage {
 
     // ── Shared Folders ────────────────────────────────────────────────────────
     ContentSection {
-        visible: root.canManage && FileSharing.ready
         icon: "folder_open"
         title: Translation.tr("Shared Folders")
 
@@ -808,7 +838,6 @@ ContentPage {
 
     // ── Networks ──────────────────────────────────────────────────────────────
     ContentSection {
-        visible: root.canManage && FileSharing.ready
         icon: "router"
         title: Translation.tr("Networks")
 
@@ -855,7 +884,6 @@ ContentPage {
 
     // ── Computer Name ─────────────────────────────────────────────────────────
     ContentSection {
-        visible: root.canManage && FileSharing.ready
         icon: "computer"
         title: Translation.tr("Computer Name")
 
@@ -904,83 +932,96 @@ ContentPage {
                     mainText: Translation.tr("Rename")
                     enabled: !FileSharing.busy
                     onClicked: {
-                        renameField.text = FileSharing.hostname;
+                        root.renameText = FileSharing.hostname;
                         root.renaming = !root.renaming;
                     }
                 }
             }
         }
 
-        ColumnLayout {
-            visible: root.renaming
+        Loader {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            spacing: 8
-
-            MaterialTextField {
-                id: renameField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Computer name")
-                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-            }
-            StyledText {
-                Layout.fillWidth: true
-                visible: renameField.text.trim().length > 0
-                    && !FileSharing.validHostname(renameField.text.trim().toLowerCase())
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                text: Translation.tr("Use lowercase letters, numbers and dashes, up to 63 characters. The name cannot start or end with a dash.")
-            }
-            // Every address on this page carries the name, and nothing keeps
-            // the old one answering.
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                text: Translation.tr("Other computers that saved the old name will need the new address.")
-            }
-            RowLayout {
-                Layout.fillWidth: true
+            active: root.renaming
+            visible: active
+            sourceComponent: ColumnLayout {
                 spacing: 8
 
-                Item {
+                MaterialTextField {
+                    id: renameField
                     Layout.fillWidth: true
-                }
-                RippleButton {
-                    implicitWidth: 80
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colLayer3
-                    colBackgroundHover: Appearance.colors.colLayer3Hover
-                    onClicked: root.renaming = false
-                    contentItem: StyledText {
-                        horizontalAlignment: Text.AlignHCenter
-                        text: Translation.tr("Cancel")
-                        color: Appearance.colors.colOnLayer2
-                        font.pixelSize: Appearance.font.pixelSize.small
+                    placeholderText: Translation.tr("Computer name")
+                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    Component.onCompleted: text = root.renameText
+                    onTextChanged: root.renameText = text
+                    Connections {
+                        target: root
+                        function onRenameTextChanged() {
+                            if (renameField.text !== root.renameText)
+                                renameField.text = root.renameText;
+                        }
                     }
                 }
-                RippleButton {
-                    implicitWidth: 80
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    enabled: FileSharing.validHostname(renameField.text.trim().toLowerCase()) && !FileSharing.busy
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    onClicked: FileSharing.rename(renameField.text)
-                    contentItem: ButtonContentRow {
-                        spacing: 4
-                        MaterialSymbol {
-                            text: FileSharing.busyAction === "rename" ? "hourglass_top" : "check"
-                            iconSize: 14
-                            color: Appearance.colors.colOnPrimary
-                        }
-                        StyledText {
-                            text: Translation.tr("Save")
-                            color: Appearance.colors.colOnPrimary
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: renameField.text.trim().length > 0
+                        && !FileSharing.validHostname(renameField.text.trim().toLowerCase())
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("Use lowercase letters, numbers and dashes, up to 63 characters. The name cannot start or end with a dash.")
+                }
+                // Every address on this page carries the name, and nothing keeps
+                // the old one answering.
+                StyledText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("Other computers that saved the old name will need the new address.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    RippleButton {
+                        implicitWidth: 80
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colLayer3
+                        colBackgroundHover: Appearance.colors.colLayer3Hover
+                        onClicked: root.renaming = false
+                        contentItem: StyledText {
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Translation.tr("Cancel")
+                            color: Appearance.colors.colOnLayer2
                             font.pixelSize: Appearance.font.pixelSize.small
+                        }
+                    }
+                    RippleButton {
+                        implicitWidth: 80
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        enabled: FileSharing.validHostname(renameField.text.trim().toLowerCase()) && !FileSharing.busy
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        onClicked: FileSharing.rename(renameField.text)
+                        contentItem: ButtonContentRow {
+                            id: saveRenameContent
+                            spacing: 4
+                            MaterialSymbol {
+                                text: FileSharing.busyAction === "rename" ? "hourglass_top" : "check"
+                                iconSize: 14
+                                color: Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                text: Translation.tr("Save")
+                                color: Appearance.colors.colOnPrimary
+                                font.pixelSize: Appearance.font.pixelSize.small
+                            }
                         }
                     }
                 }
@@ -991,4 +1032,7 @@ ContentPage {
             forScope: "name"
         }
     }
+
+        } // ColumnLayout
+    } // Loader
 }

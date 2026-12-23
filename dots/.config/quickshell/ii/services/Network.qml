@@ -553,6 +553,7 @@ Singleton {
         // per scan, so the list is not rebuilt once per network in range.
         onExited: {
             wifiScanning = false;
+            getNetworks.rescan = "no";
             getNetworks.running = true;
         }
     }
@@ -630,8 +631,13 @@ Singleton {
             root.applyScan();
         }
         // The first list waits for this, since it must not scan when a Frame adapter is in.
-        if (firstStatus)
+        // Read NetworkManager's cached AP list immediately (--rescan no) so the UI populates
+        // right away, then optionally run a background auto-rescan once the cached list lands.
+        if (firstStatus) {
+            getNetworks.rescan = "no";
+            getNetworks.pendingInitialRescan = root.wifiEnabled && !root.frameAdapterPresent;
             getNetworks.running = true;
+        }
 
         // The best state of any card wins, so a second card that is idle or
         // retrying cannot cover a connected one.
@@ -834,14 +840,24 @@ Singleton {
         // --rescan auto scans every card once the list is 30 s old, the Frame
         // adapter included, so it is off while one is plugged in.
         property string rescan: "auto"
+        property bool pendingInitialRescan: false
         command: ["nmcli", "-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY,DEVICE", "d", "w", "list", "--rescan", root.frameAdapterPresent ? "no" : getNetworks.rescan]
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
         onRunningChanged: {
-            if (!running)
+            if (!running) {
                 getNetworks.rescan = "auto";
+                if (getNetworks.pendingInitialRescan) {
+                    getNetworks.pendingInitialRescan = false;
+                    if (root.wifiEnabled && !root.frameAdapterPresent && !rescanProcess.running)
+                        Qt.callLater(() => {
+                            if (!getNetworks.running && root.wifiEnabled && !root.frameAdapterPresent)
+                                getNetworks.running = true;
+                        });
+                }
+            }
         }
         stdout: StdioCollector {
             onStreamFinished: {

@@ -350,7 +350,7 @@ def usage():
     """What fills the disk: Home and the system's folders, measured side by side."""
     with ThreadPoolExecutor(max_workers=1) as pool:
         system = pool.submit(du, "/usr", "/opt", "/var/lib/flatpak")
-        yield from home_usage()
+        yield from home_usage(include_browse=True)
         system = system.result()
     yield {"kind": "usage", "id": "apps", "size": system.get("/usr", 0) + system.get("/opt", 0), "path": "",
            "device": device_of("/usr")}
@@ -359,7 +359,7 @@ def usage():
            "device": device_of("/var/lib/flatpak")}
 
 
-def home_usage():
+def home_usage(include_browse=False):
     """What fills Home. It is measured once, a few levels deep, and read from for its parts."""
     # Attribute AppImage inodes before walking Home so du also excludes any hard links
     # to them from the directory totals, regardless of which folder is visited first.
@@ -401,6 +401,43 @@ def home_usage():
         paths = parts.get(key, [HOME])
         path = next((path for path in paths if path.exists()), paths[0])
         yield {"kind": "usage", "id": key, "size": size, "path": str(path), "device": home_device}
+    if include_browse:
+        browse_home = _home_browse_from_du(home)
+        if browse_home is not None:
+            yield browse_home
+
+
+def _home_browse_from_du(home_du):
+    """Derive top-level ~ browse entries from home_usage()'s du walk without a second Home traversal."""
+    entries = []
+    home_str = str(HOME)
+    try:
+        with os.scandir(HOME) as it:
+            for entry in it:
+                path_str = entry.path
+                if not is_text(path_str):
+                    continue
+                is_dir = entry.is_dir(follow_symlinks=False)
+                if path_str in home_du:
+                    size = home_du[path_str]
+                elif is_dir:
+                    continue
+                else:
+                    try:
+                        size = entry.stat(follow_symlinks=False).st_blocks * 512
+                    except OSError:
+                        continue
+                entries.append({
+                    "name": entry.name,
+                    "path": path_str,
+                    "size": size,
+                    "folder": is_dir,
+                    "protected": is_protected(Path(path_str)),
+                })
+    except OSError:
+        return None
+    entries.sort(key=lambda entry: entry["size"], reverse=True)
+    return {"kind": "browseHome", "path": home_str, "size": home_du.get(home_str, 0), "entries": entries}
 
 
 def orphans():
@@ -446,31 +483,77 @@ def crash_reports():
     return [*SHELL_CRASHES.glob("*"), *(CACHE / "hyprland").glob("hyprlandCrashReport*.txt")]
 
 
-def cleanups():
-    yield {"kind": "clean", "id": "trash", "size": size_of([TRASH]), "items": []}
+def _clean_trash():
+    return {"kind": "clean", "id": "trash", "size": size_of([TRASH]), "items": []}
+
+
+def _clean_packages():
     match = re.search(r"disk space saved: ([\d.]+ \w+)", run("paccache", "-dk1"))
-    yield {"kind": "clean", "id": "packages", "size": parse_size(match[1]) if match else 0, "items": []}
-    yield {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
+    return {"kind": "clean", "id": "packages", "size": parse_size(match[1]) if match else 0, "items": []}
+
+
+def _clean_tool_caches():
+    return {"kind": "clean", "id": "toolCaches", "size": size_of(TOOL_CACHES), "items": []}
+
+
+def _clean_resolve():
     files = resolve_files()
     kept = [path for path in files if path.parent == RESOLVE_CACHE / "packages"]
     sizes = du(*files)
-    yield {"kind": "clean", "id": "resolve", "size": sum(sizes.get(str(path), 0) for path in files),
-           "kept": sum(sizes.get(str(path), 0) for path in kept), "items": []}
+    return {"kind": "clean", "id": "resolve", "size": sum(sizes.get(str(path), 0) for path in files),
+            "kept": sum(sizes.get(str(path), 0) for path in kept), "items": []}
+
+
+def _clean_shaders():
     shaders = size_of(SHADER_CACHES)
-    yield {"kind": "clean", "id": "shaderCaches", "size": shaders, "kept": shaders, "items": []}
-    yield {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
+    return {"kind": "clean", "id": "shaderCaches", "size": shaders, "kept": shaders, "items": []}
+
+
+def _clean_thumbnails():
+    return {"kind": "clean", "id": "thumbnails", "size": size_of(THUMBNAILS), "items": []}
+
+
+def _clean_logs():
     match = re.search(r"take up ([\d.]+\s*\w+)", run("journalctl", "--disk-usage"))
     journal = parse_size(match[1]) if match else 0
-    yield {"kind": "clean", "id": "logs", "size": max(0, journal - KEPT_JOURNAL), "items": []}
-    yield {"kind": "clean", "id": "coredumps", "size": size_of([COREDUMPS, *crash_reports()]), "items": []}
+    return {"kind": "clean", "id": "logs", "size": max(0, journal - KEPT_JOURNAL), "items": []}
+
+
+def _clean_coredumps():
+    return {"kind": "clean", "id": "coredumps", "size": size_of([COREDUMPS, *crash_reports()]), "items": []}
+
+
+def _clean_orphans():
     names = orphans()
     size = 0
     if names:
         for line in run("pacman", "-Qi", *names).splitlines():
             if line.startswith("Installed Size"):
                 size += parse_size(line.split(":", 1)[1])
-    yield {"kind": "clean", "id": "orphans", "size": size, "items": names}
-    yield {"kind": "clean", "id": "flatpaks", "size": 0, "items": unused_flatpaks()}
+    return {"kind": "clean", "id": "orphans", "size": size, "items": names}
+
+
+def _clean_flatpaks():
+    return {"kind": "clean", "id": "flatpaks", "size": 0, "items": unused_flatpaks()}
+
+
+def cleanups():
+    probes = (
+        _clean_trash,
+        _clean_packages,
+        _clean_tool_caches,
+        _clean_resolve,
+        _clean_shaders,
+        _clean_thumbnails,
+        _clean_logs,
+        _clean_coredumps,
+        _clean_orphans,
+        _clean_flatpaks,
+    )
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(probe) for probe in probes]
+        for future in futures:
+            yield future.result()
 
 
 def scan():

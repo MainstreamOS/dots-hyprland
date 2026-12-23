@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.cards
 import qs.modules.common.functions as CF
+import "hardware_cache.js" as HardwareCache
 
 ContentPage {
     id: root
@@ -99,8 +100,8 @@ ContentPage {
     property bool naturalScroll:   false
     property bool naturalScrollTP: true
     property bool touchpadEnabled: true
-    property string touchpadDeviceName: ""
-    property bool touchpadInternal: false
+    property string touchpadDeviceName: HardwareCache.hasTouchpad() ? HardwareCache.getTouchpad().deviceName : ""
+    property bool touchpadInternal: HardwareCache.hasTouchpad() ? HardwareCache.getTouchpad().internal : false
     property bool disableWhileTyping: true
     property bool disableWithMouse: false
     // Temporary UI test override. Remove this property and restore the three
@@ -120,10 +121,12 @@ ContentPage {
     readonly property string inputScript: Quickshell.shellPath("scripts/hypr/touchpad_option.py")
 
     Component.onCompleted: {
-        inputReader.running = true
-        tpNameProc.running = true
-        tpEnabledProc.running = true
-        root.applyGestures(false)
+        if (!HardwareCache.hasTouchpad())
+            tpNameProc.running = true
+        if (!HardwareCache.gesturesSelfHealed()) {
+            HardwareCache.markGesturesSelfHealed()
+            root.applyGestures(false)
+        }
     }
 
     // A speed change still waiting on its timers goes out now, so leaving the
@@ -150,7 +153,7 @@ ContentPage {
     // reached config.json yet.
     function applyGestures(fromUser) {
         const g = Config.options.gestures
-        const cmd = ["python3", root.gesturesScript, "apply", "--general", root.hyprGeneralConf]
+        const cmd = ["python3", "-I", root.gesturesScript, "apply", "--general", root.hyprGeneralConf]
         for (const slot of ["swipe3", "pinch3", "horizontal4", "up4", "down4"])
             cmd.push("--slot", slot + "=" + g[slot])
         if (fromUser) gestureWriter.reportFailure = true
@@ -183,51 +186,104 @@ ContentPage {
         command: ["hyprctl", "reload"]
     }
 
-    // Read through the script that writes them, so the page and Hyprland agree
-    // on which line counts. Writes wait for this; a key without a line keeps its default.
-    Process {
-        id: inputReader
-        command: ["python3", root.inputScript, "get", root.envConf,
-            "input.sensitivity", "input.left_handed", "input.accel_profile", "input.natural_scroll",
-            "touchpad.natural_scroll", "touchpad.disable_while_typing"]
-        stdout: StdioCollector { id: inputValues }
-        onExited: {
-            const on = value => value === "true" || value === "1"
-            const take = {
-                "input.sensitivity": value => root.sensitivity = parseFloat(value) || 0.0,
-                "input.left_handed": value => root.leftHanded = on(value),
-                "input.accel_profile": value => root.accelEnabled = value.replace(/^["']|["']$/g, "") !== "flat",
-                "input.natural_scroll": value => root.naturalScroll = on(value),
-                "touchpad.natural_scroll": value => root.naturalScrollTP = on(value),
-                "touchpad.disable_while_typing": value => root.disableWhileTyping = value !== "false" && value !== "0",
+    // Mirrors scripts/hypr/touchpad_option.py scan(): finds the first
+    // "<table> = {" block and returns the last assignment to key at depth 1.
+    function _scanLuaKey(lines, table, key) {
+        const opener = new RegExp("^\\s*" + table + "\\s*=\\s*\\{\\s*(--.*)?$")
+        let start = -1
+        for (let i = 0; i < lines.length; i++) {
+            if (opener.test(lines[i])) {
+                start = i
+                break
             }
-            for (const line of inputValues.text.split("\n")) {
-                const tab = line.indexOf("\t")
-                const apply = tab > 0 ? take[line.slice(0, tab)] : undefined
-                if (apply) apply(line.slice(tab + 1))
+        }
+        if (start < 0) return null
+        const assignment = new RegExp("(^|[^\\w.])" + key + "\\s*=\\s*([^\\s,;{}]+)", "g")
+        let depth = 1
+        let found = null
+        for (let i = start + 1; i < lines.length; i++) {
+            const raw = lines[i]
+            const commentIdx = raw.indexOf("--")
+            const code = commentIdx >= 0 ? raw.slice(0, commentIdx) : raw
+            assignment.lastIndex = 0
+            let m
+            while ((m = assignment.exec(code)) !== null) {
+                const matchPos = m.index + m[1].length
+                const before = code.slice(0, matchPos)
+                let opens = 0, closes = 0
+                for (let k = 0; k < before.length; k++) {
+                    if (before[k] === "{") opens++
+                    else if (before[k] === "}") closes++
+                }
+                if (depth + opens - closes === 1)
+                    found = m[2]
+            }
+            for (let k = 0; k < code.length; k++) {
+                if (code[k] === "{") depth++
+                else if (code[k] === "}") depth--
+            }
+            if (depth <= 0) break
+        }
+        return found
+    }
+
+    // Reads env.lua once via FileView for both input/touchpad options and
+    // the managed touchpad-enable block. Writes wait for root.ready.
+    FileView {
+        id: envConfFile
+        path: root.envConf
+        printErrors: false
+        onLoaded: {
+            const lines = envConfFile.text().split("\n")
+            const on = value => value === "true" || value === "1"
+            const vSens = root._scanLuaKey(lines, "input", "sensitivity")
+            if (vSens !== null) root.sensitivity = parseFloat(vSens) || 0.0
+            const vLeft = root._scanLuaKey(lines, "input", "left_handed")
+            if (vLeft !== null) root.leftHanded = on(vLeft)
+            const vAccel = root._scanLuaKey(lines, "input", "accel_profile")
+            if (vAccel !== null) root.accelEnabled = vAccel.replace(/^["']|["']$/g, "") !== "flat"
+            const vNat = root._scanLuaKey(lines, "input", "natural_scroll")
+            if (vNat !== null) root.naturalScroll = on(vNat)
+            const vNatTp = root._scanLuaKey(lines, "touchpad", "natural_scroll")
+            if (vNatTp !== null) root.naturalScrollTP = on(vNatTp)
+            const vDwt = root._scanLuaKey(lines, "touchpad", "disable_while_typing")
+            if (vDwt !== null) root.disableWhileTyping = vDwt !== "false" && vDwt !== "0"
+
+            // If no saved device setting exists, touchpadEnabled remains true.
+            let inTpBlock = false
+            for (const line of lines) {
+                if (line.includes("-- BEGIN touchpad-enable")) inTpBlock = true
+                if (inTpBlock) {
+                    const m = line.match(/enabled\s*=\s*(true|false)/)
+                    if (m) root.touchpadEnabled = m[1] === "true"
+                    if (line.includes("-- END touchpad-enable")) inTpBlock = false
+                }
             }
             root.ready = true
         }
+        onLoadFailed: root.ready = true
     }
 
     // The touchpad under the name Hyprland gives it, so the per-device enabled
-    // setting can be updated. A built-in one comes first: udev's integration
-    // flag picks it out, so a game controller's or a drawing tablet's touch
-    // surface is not taken for it, and only it gets the typing and external
-    // mouse switches, which are about a laptop's own touchpad. Without one, a
-    // device named like a touchpad still gets the on/off row.
+    // setting can be updated. Cached once per session since hardware is static.
     Process {
         id: tpNameProc
-        command: ["python3", Quickshell.shellPath("scripts/hypr/touchpad_auto_disable.py"), "touchpads"]
-        stdout: SplitParser {
-            onRead: data => {
+        command: ["python3", "-I", Quickshell.shellPath("scripts/hypr/touchpad_auto_disable.py"), "touchpads"]
+        stdout: StdioCollector { id: tpNameOut }
+        onExited: {
+            let deviceName = ""
+            let internal = false
+            for (const data of tpNameOut.text.split("\n")) {
                 const tab = data.indexOf("\t")
-                if (tab < 0) return
+                if (tab < 0) continue
                 const name = data.slice(tab + 1).trim()
-                if (!name) return
-                if (!root.touchpadDeviceName) root.touchpadDeviceName = name
-                if (data.slice(0, tab) === "internal") root.touchpadInternal = true
+                if (!name) continue
+                if (!deviceName) deviceName = name
+                if (data.slice(0, tab) === "internal") internal = true
             }
+            HardwareCache.setTouchpad(deviceName, internal)
+            root.touchpadDeviceName = deviceName
+            root.touchpadInternal = internal
         }
     }
 
@@ -241,21 +297,6 @@ ContentPage {
             root.disableWithMouseLoaded = true
         }
         onLoadFailed: root.disableWithMouseLoaded = true
-    }
-
-    // If no saved device setting exists, touchpadEnabled remains true.
-    Process {
-        id: tpEnabledProc
-        command: ["bash", "-c",
-            "awk '/-- BEGIN touchpad-enable/,/-- END touchpad-enable/' \"$1\" 2>/dev/null",
-            "--", root.envConf
-        ]
-        stdout: SplitParser {
-            onRead: data => {
-                const m = data.match(/enabled\s*=\s*(true|false)/)
-                if (m) root.touchpadEnabled = m[1] === "true"
-            }
-        }
     }
 
     // The Lua form of a value: accel_profile is a word, the rest are switches
@@ -324,7 +365,7 @@ ContentPage {
         // what the block replays next session, so the two cannot drift.
         Quickshell.execDetached(["hyprctl", "eval", stmt])
         Quickshell.execDetached([
-            "python3", Quickshell.shellPath("scripts/hypr/managed_block.py"),
+            "python3", "-I", Quickshell.shellPath("scripts/hypr/managed_block.py"),
             root.envConf, "touchpad-enable", stmt
         ])
     }

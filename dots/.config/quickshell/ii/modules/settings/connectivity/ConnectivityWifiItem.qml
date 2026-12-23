@@ -67,11 +67,11 @@ Rectangle {
     }
 
     Behavior on color {
-        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        FastColorAnimation {}
     }
     
     Behavior on implicitHeight {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        FastNumberAnimation {}
     }
 
     MouseArea {
@@ -273,157 +273,173 @@ Rectangle {
                 rotation: root.expanded ? 180 : 0
                 
                 Behavior on rotation {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    FastNumberAnimation {}
                 }
             }
 
             // Disconnect icon for active network
-            CircleIconButton {
-                visible: root.isActive && !root.expanded
-                icon: "link_off"
-                colBackground: Appearance.colors.colError
-                colBackgroundHover: Appearance.colors.colErrorHover
-                colIcon: Appearance.colors.colOnError
-                onClicked: Network.disconnectWifiNetwork()
-            }
-
-            // Cancel button (when connecting)
-            CircleIconButton {
-                visible: root.isConnecting
-                icon: "close"
-                onClicked: Network.cancelConnection()
-            }
-
-            CircleIconButton {
-                visible: root.isEnterprise && (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword
-                icon: "manage_accounts"
-                tip: Translation.tr("Edit sign-in details")
-                onClicked: Network.askSignIn(root.wifiNetwork)
-            }
-
-            // Delete button (for saved networks, not active/connecting)
-            CircleIconButton {
-                id: deleteButton
-                visible: (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword
-                icon: "delete"
-                tip: Translation.tr("Forget network")
-                colBackgroundHover: Appearance.colors.colErrorHover
-                colIcon: deleteButton.hovered ? Appearance.colors.colOnError : Appearance.colors.colOnLayer3
-                onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
-            }
-
-            // Share button (for saved networks that have connected before, not active/connecting)
-            CircleIconButton {
-                visible: (root.wifiNetwork?.isSaved ?? false) && (root.wifiNetwork?.hasConnected ?? false) && !(root.wifiNetwork?.connectionError?.length > 0) && !root.isActive && !root.isConnecting && !root.isAskingPassword && !root.isFrameProfile
-                icon: "qr_code_2"
-                tip: Translation.tr("Share with a QR code")
-                onClicked: shareLoader.active = true
-            }
-        }
-
-        // Expanded details section (for connected network)
-        ColumnLayout {
-            visible: root.expanded && root.isActive
-            Layout.fillWidth: true
-            Layout.leftMargin: 40
-            spacing: 8
-            
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: Appearance.colors.colOutlineVariant
-                opacity: 0.5
-            }
-            
-            RowLayout {
-                Layout.fillWidth: true
-                
-                StyledText {
-                    text: Translation.tr("Signal Strength")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                    opacity: 0.7
-                }
-                Item { Layout.fillWidth: true }
-                StyledText {
-                    text: `${root.wifiNetwork?.strength ?? 0}%`
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-            }
-            
-            RowLayout {
-                Layout.fillWidth: true
-                
-                StyledText {
-                    text: Translation.tr("Security")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                    opacity: 0.7
-                }
-                Item { Layout.fillWidth: true }
-                StyledText {
-                    text: root.wifiNetwork?.security || Translation.tr("None")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-            }
-            
-            RowLayout {
-                Layout.fillWidth: true
-                
-                StyledText {
-                    text: Translation.tr("Frequency")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                    opacity: 0.7
-                }
-                Item { Layout.fillWidth: true }
-                StyledText {
-                    text: `${root.wifiNetwork?.frequency ?? 0} MHz`
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-            }
-            
-            // Actions Row
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: 4
-                spacing: 12
-
-                CircleIconButton {
-                    visible: root.isEnterprise
-                    icon: "manage_accounts"
-                    tip: Translation.tr("Edit sign-in details")
-                    onClicked: {
-                        root.expanded = false;
-                        Network.askSignIn(root.wifiNetwork);
-                    }
-                }
-
-                CircleIconButton {
+            Loader {
+                active: root.isActive && !root.expanded
+                visible: active
+                sourceComponent: CircleIconButton {
                     icon: "link_off"
-                    tip: Translation.tr("Disconnect")
                     colBackground: Appearance.colors.colError
                     colBackgroundHover: Appearance.colors.colErrorHover
                     colIcon: Appearance.colors.colOnError
                     onClicked: Network.disconnectWifiNetwork()
                 }
+            }
 
-                CircleIconButton {
-                    icon: "delete"
-                    tip: Translation.tr("Forget Network")
-                    colBackground: Appearance.colors.colError
-                    colBackgroundHover: Appearance.colors.colErrorHover
-                    colIcon: Appearance.colors.colOnError
-                    onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
+            // Cancel button (when connecting)
+            Loader {
+                active: root.isConnecting
+                visible: active
+                sourceComponent: CircleIconButton {
+                    icon: "close"
+                    onClicked: Network.cancelConnection()
                 }
+            }
 
-                CircleIconButton {
-                    icon: "qr_code_2"
-                    tip: Translation.tr("Share with a QR code")
-                    onClicked: shareLoader.active = true
+            // Saved-network quick actions (not active/connecting/prompting)
+            Loader {
+                active: (root.wifiNetwork?.isSaved ?? false) && !root.isActive && !root.isConnecting && !root.isAskingPassword
+                visible: active
+                sourceComponent: RowLayout {
+                    spacing: 12
+
+                    CircleIconButton {
+                        visible: root.isEnterprise
+                        icon: "manage_accounts"
+                        tip: Translation.tr("Edit sign-in details")
+                        onClicked: Network.askSignIn(root.wifiNetwork)
+                    }
+
+                    CircleIconButton {
+                        id: deleteButton
+                        icon: "delete"
+                        tip: Translation.tr("Forget network")
+                        colBackgroundHover: Appearance.colors.colErrorHover
+                        colIcon: deleteButton.hovered ? Appearance.colors.colOnError : Appearance.colors.colOnLayer3
+                        onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
+                    }
+
+                    CircleIconButton {
+                        visible: (root.wifiNetwork?.hasConnected ?? false) && !(root.wifiNetwork?.connectionError?.length > 0) && !root.isFrameProfile
+                        icon: "qr_code_2"
+                        tip: Translation.tr("Share with a QR code")
+                        onClicked: shareLoader.active = true
+                    }
+                }
+            }
+        }
+
+        // Expanded details section (for connected network)
+        Loader {
+            id: expandedDetailsLoader
+            Layout.fillWidth: true
+            Layout.leftMargin: 40
+            active: root.expanded && root.isActive
+            visible: active
+            sourceComponent: ColumnLayout {
+                spacing: 8
+                
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: Appearance.colors.colOutlineVariant
+                    opacity: 0.5
+                }
+                
+                RowLayout {
+                    Layout.fillWidth: true
+                    
+                    StyledText {
+                        text: Translation.tr("Signal Strength")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                        opacity: 0.7
+                    }
+                    Item { Layout.fillWidth: true }
+                    StyledText {
+                        text: `${root.wifiNetwork?.strength ?? 0}%`
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                    }
+                }
+                
+                RowLayout {
+                    Layout.fillWidth: true
+                    
+                    StyledText {
+                        text: Translation.tr("Security")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                        opacity: 0.7
+                    }
+                    Item { Layout.fillWidth: true }
+                    StyledText {
+                        text: root.wifiNetwork?.security || Translation.tr("None")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                    }
+                }
+                
+                RowLayout {
+                    Layout.fillWidth: true
+                    
+                    StyledText {
+                        text: Translation.tr("Frequency")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                        opacity: 0.7
+                    }
+                    Item { Layout.fillWidth: true }
+                    StyledText {
+                        text: `${root.wifiNetwork?.frequency ?? 0} MHz`
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnPrimaryContainer
+                    }
+                }
+                
+                // Actions Row
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    Layout.topMargin: 4
+                    spacing: 12
+
+                    CircleIconButton {
+                        visible: root.isEnterprise
+                        icon: "manage_accounts"
+                        tip: Translation.tr("Edit sign-in details")
+                        onClicked: {
+                            root.expanded = false;
+                            Network.askSignIn(root.wifiNetwork);
+                        }
+                    }
+
+                    CircleIconButton {
+                        icon: "link_off"
+                        tip: Translation.tr("Disconnect")
+                        colBackground: Appearance.colors.colError
+                        colBackgroundHover: Appearance.colors.colErrorHover
+                        colIcon: Appearance.colors.colOnError
+                        onClicked: Network.disconnectWifiNetwork()
+                    }
+
+                    CircleIconButton {
+                        icon: "delete"
+                        tip: Translation.tr("Forget Network")
+                        colBackground: Appearance.colors.colError
+                        colBackgroundHover: Appearance.colors.colErrorHover
+                        colIcon: Appearance.colors.colOnError
+                        onClicked: Network.forgetWifiNetwork(root.wifiNetwork)
+                    }
+
+                    CircleIconButton {
+                        icon: "qr_code_2"
+                        tip: Translation.tr("Share with a QR code")
+                        onClicked: shareLoader.active = true
+                    }
                 }
             }
         }
@@ -440,75 +456,80 @@ Rectangle {
         }
 
         // Password entry section
-        ColumnLayout {
-            visible: root.isAskingPassword && !root.isEnterprise
+        Loader {
+            id: passwordLoader
             Layout.fillWidth: true
             Layout.topMargin: 4
-            spacing: 10
+            active: root.isAskingPassword && !root.isEnterprise
+            visible: active
+            sourceComponent: ColumnLayout {
+                spacing: 10
 
-            MaterialTextField {
-                id: passwordField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Enter password")
-                echoMode: TextInput.Password
-                inputMethodHints: Qt.ImhSensitiveData
-                
-                // An empty password would reset a saved profile's key.
-                onAccepted: {
-                    if (passwordField.text.length === 0)
-                        return;
-                    Network.changePassword(root.wifiNetwork, passwordField.text);
-                    passwordField.text = "";
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                
-                Item { Layout.fillWidth: true }
-                
-                RippleButton {
-                    implicitWidth: 80
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colLayer3
-                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                MaterialTextField {
+                    id: passwordField
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("Enter password")
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhSensitiveData
+                    Component.onCompleted: passwordField.forceActiveFocus()
                     
-                    onClicked: {
-                        root.wifiNetwork.askingPassword = false;
-                        passwordField.text = "";
-                    }
-                    
-                    contentItem: StyledText {
-                        horizontalAlignment: Text.AlignHCenter
-                        text: Translation.tr("Cancel")
-                        color: Appearance.colors.colOnLayer3
-                    }
-                }
-                
-                RippleButton {
-                    implicitWidth: 100
-                    implicitHeight: 32
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    enabled: passwordField.text.length > 0
-                    
-                    onClicked: {
+                    // An empty password would reset a saved profile's key.
+                    onAccepted: {
+                        if (passwordField.text.length === 0)
+                            return;
                         Network.changePassword(root.wifiNetwork, passwordField.text);
                         passwordField.text = "";
                     }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
                     
-                    contentItem: ButtonContentRow {
-                        spacing: 4
-                        MaterialSymbol {
-                            text: "wifi"
-                            iconSize: 16
-                            color: Appearance.colors.colOnPrimary
+                    Item { Layout.fillWidth: true }
+                    
+                    RippleButton {
+                        implicitWidth: 80
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colLayer3
+                        colBackgroundHover: Appearance.colors.colLayer3Hover
+                        
+                        onClicked: {
+                            root.wifiNetwork.askingPassword = false;
+                            passwordField.text = "";
                         }
-                        StyledText {
-                            text: Translation.tr("Connect")
-                            color: Appearance.colors.colOnPrimary
+                        
+                        contentItem: StyledText {
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Translation.tr("Cancel")
+                            color: Appearance.colors.colOnLayer3
+                        }
+                    }
+                    
+                    RippleButton {
+                        implicitWidth: 100
+                        implicitHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        enabled: passwordField.text.length > 0
+                        
+                        onClicked: {
+                            Network.changePassword(root.wifiNetwork, passwordField.text);
+                            passwordField.text = "";
+                        }
+                        
+                        contentItem: ButtonContentRow {
+                            spacing: 4
+                            MaterialSymbol {
+                                text: "wifi"
+                                iconSize: 16
+                                color: Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                text: Translation.tr("Connect")
+                                color: Appearance.colors.colOnPrimary
+                            }
                         }
                     }
                 }

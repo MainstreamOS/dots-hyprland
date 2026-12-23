@@ -9,6 +9,7 @@ import qs.modules.common.functions
 import qs.modules.common.models
 import qs.modules.common.widgets
 import "connectivity"
+import "hardware_cache.js" as HardwareCache
 
 ContentPage {
     id: root
@@ -27,8 +28,8 @@ ContentPage {
     property bool countryGuessed: false
     // " 00 AD AE ... ", the codes regulatory.db has rules for (empty if unread).
     // The kernel drops any other code and stays on 00.
-    property string countryRegdb: ""
-    property var countryNames: ({})
+    property string countryRegdb: HardwareCache.hasCountryRegdb() ? HardwareCache.getCountryRegdb() : ""
+    property var countryNames: HardwareCache.hasCountryNames() ? HardwareCache.getCountryNames() : ({})
     property string hiddenError: ""
     property string hiddenSignInSsid: ""
     // The sidebar and the Island send "wifiSignIn:<network>" for the full sign-in form.
@@ -117,7 +118,7 @@ ContentPage {
 
     FileView {
         id: countryTable
-        path: "/usr/share/zoneinfo/iso3166.tab"
+        path: HardwareCache.hasCountryNames() ? "" : "/usr/share/zoneinfo/iso3166.tab"
         printErrors: false
         onLoaded: {
             // tzdata files these under names people do not scroll to.
@@ -128,6 +129,7 @@ ContentPage {
                 if (/^[A-Z]{2}\t/.test(line))
                     names[code] = renamed[code] ?? line.substring(3).trim();
             }
+            HardwareCache.setCountryNames(names);
             root.countryNames = names;
         }
     }
@@ -137,7 +139,7 @@ ContentPage {
         command: ["sh", "-c",
             "test -x \"$1\" && test -f \"$2\" && ! test -L \"$2\" && echo installed=1 || echo installed=0; "
             + "echo '--iw--'; iw reg get 2>/dev/null; "
-            + "echo '--regdb--'; od -An -v -tx1 -w4 -N4096 /usr/lib/firmware/regulatory.db 2>/dev/null; "
+            + "echo '--regdb--'; " + (HardwareCache.hasCountryRegdb() ? "true; " : "od -An -v -tx1 -w4 -N4096 /usr/lib/firmware/regulatory.db 2>/dev/null; ")
             + "echo '--regdom--'; cat \"$2\" 2>/dev/null; "
             + "echo '--stamp--'; cat /var/lib/mainstream/wifi-country 2>/dev/null",
             "sh", root.countryHelper, root.countryConf]
@@ -159,7 +161,11 @@ ContentPage {
                 }
                 root.countryInstalled = /^installed=1$/m.test(parts[0] ?? "");
                 root.countryRunning = running ? running[1] : "";
-                root.countryRegdb = root.parseRegdb(parts[2] ?? "");
+                if (!HardwareCache.hasCountryRegdb()) {
+                    const regdb = root.parseRegdb(parts[2] ?? "");
+                    HardwareCache.setCountryRegdb(regdb);
+                    root.countryRegdb = regdb;
+                }
                 root.countrySaved = /^[A-Z]{2}$/.test(saved) ? saved : "";
                 root.countryGuessed = /^seeded/.test((parts[4] ?? "").trim());
                 root.countryReady = true;

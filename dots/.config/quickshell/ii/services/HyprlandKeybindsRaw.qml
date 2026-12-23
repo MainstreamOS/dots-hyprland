@@ -21,6 +21,7 @@ import qs.modules.common.functions
 Singleton {
     id: root
 
+    readonly property string parserDir: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland`)
     readonly property string parserPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland/get_keybinds_raw.py`)
     // Targets the Lua-config tree introduced in Hyprland 0.55.
     readonly property string defaultPath: FileUtils.trimFileProtocol(`${Directories.config}/hypr/hyprland/keybinds.lua`)
@@ -29,12 +30,14 @@ Singleton {
     property var defaultData: ({ binds: [], unbinds: [], submapsDefined: [], exists: false })
     property var userData: ({ binds: [], unbinds: [], submapsDefined: [], exists: false })
     property int revision: 0
+    property bool loaded: false
+    property string _lastPayload: ""
 
     signal reloaded()
 
     function refresh() {
-        getDefault.running = false; getDefault.running = true
-        getUser.running = false;    getUser.running = true
+        getBoth.running = false
+        getBoth.running = true
     }
 
     Connections {
@@ -53,33 +56,32 @@ Singleton {
     }
 
     Process {
-        id: getDefault
-        command: [root.parserPath, "--path", root.defaultPath]
-        stdout: SplitParser {
-            onRead: data => {
+        id: getBoth
+        command: [
+            "python3", "-I", "-c",
+            "import json, sys; sys.path.insert(0, sys.argv[1]); import get_keybinds_raw as m; json.dump({'default': m.parse_file(sys.argv[2]), 'user': m.parse_file(sys.argv[3])}, sys.stdout)",
+            root.parserDir, root.defaultPath, root.userPath
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const raw = this.text.trim()
+                if (!raw) return
+                // Diff raw JSON payload before updating data/emitting reloaded() so
+                // page revisits do not rebuild 131+ rows when files are unchanged,
+                // while still picking up any external edits immediately.
+                if (root.loaded && raw === root._lastPayload)
+                    return
                 try {
-                    root.defaultData = JSON.parse(data)
+                    const parsed = JSON.parse(raw)
+                    root._lastPayload = raw
+                    root.defaultData = parsed["default"] || { binds: [], unbinds: [], submapsDefined: [], exists: false }
+                    root.userData = parsed["user"] || { binds: [], unbinds: [], submapsDefined: [], exists: false }
+                    root.loaded = true
+                    root.revision = root.revision + 1
+                    root.reloaded()
                 } catch (e) {
-                    console.error("[HyprlandKeybindsRaw] parse default failed:", e, String(data).slice(0, 200))
+                    console.error("[HyprlandKeybindsRaw] parse failed:", e, raw.slice(0, 200))
                 }
-                root.revision = root.revision + 1
-                root.reloaded()
-            }
-        }
-    }
-
-    Process {
-        id: getUser
-        command: [root.parserPath, "--path", root.userPath]
-        stdout: SplitParser {
-            onRead: data => {
-                try {
-                    root.userData = JSON.parse(data)
-                } catch (e) {
-                    console.error("[HyprlandKeybindsRaw] parse user failed:", e, String(data).slice(0, 200))
-                }
-                root.revision = root.revision + 1
-                root.reloaded()
             }
         }
     }

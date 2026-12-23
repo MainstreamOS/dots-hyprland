@@ -7,8 +7,10 @@ import Quickshell.Services.UPower
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import "hardware_cache.js" as HardwareCache
 
 ContentPage {
+    id: root
     forceWidth: true
 
     property string powerButtonAction: "suspend"
@@ -19,50 +21,94 @@ ContentPage {
     // Set once hypridle.conf has been read, so its values are not written back.
     property bool idleRead: false
     // hypridle.conf's $suspend_cmd skips RX 9000 cards, which often fail to wake.
-    property bool idleSuspendSkipped: false
+    property bool idleSuspendSkipped: HardwareCache.hasRx9000() ? HardwareCache.getRx9000() : false
 
     readonly property string idleTimeoutScript: Quickshell.shellPath("scripts/hyprland/idle_timeout.py")
+    readonly property string hypridleConfPath:
+        (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr/hypridle.conf"
 
     // ── Readers ──────────────────────────────────────────────────────────────
 
     // Read HandlePowerKey from logind drop-in
-    Process {
-        running: true
-        command: ["bash", "-c",
-            "awk -F= '/HandlePowerKey/{gsub(/[[:space:]]/,\"\",$2); print $2}' /etc/systemd/logind.conf.d/10-power-key.conf 2>/dev/null; true"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const v = this.text.trim()
-                if (v.length > 0) powerButtonAction = v
+    FileView {
+        id: powerKeyFile
+        path: "/etc/systemd/logind.conf.d/10-power-key.conf"
+        printErrors: false
+        onLoaded: {
+            for (const line of powerKeyFile.text().split("\n")) {
+                if (line.trim().startsWith("#") || !line.includes("HandlePowerKey")) continue
+                const eq = line.indexOf("=")
+                if (eq < 0) continue
+                const v = line.slice(eq + 1).replace(/\s+/g, "")
+                if (v.length > 0) root.powerButtonAction = v
             }
         }
     }
 
-    Process {
-        running: true
-        command: ["python3", "-I", idleTimeoutScript, "get"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                for (const line of this.text.trim().split("\n")) {
-                    const [kind, value] = line.split(" ")
-                    if (kind === "blank") {
-                        screenBlankEnabled = value !== "off"
-                        if (value !== "off") screenBlankSecs = parseInt(value)
-                    } else if (kind === "suspend") {
-                        autoSuspendEnabled = value !== "off"
-                        if (value !== "off") autoSuspendSecs = parseInt(value)
-                    }
+    FileView {
+        id: hypridleFile
+        path: root.hypridleConfPath
+        printErrors: false
+        onLoaded: {
+            const OFF = 599940
+            const lines = hypridleFile.text().split("\n")
+            const listenerRe = /^\s*listener\s*\{/
+            const blockEndRe = /^\s*\}\s*(#.*)?$/
+            const timeoutRe = /^\s*timeout\s*=\s*(\d+)/
+            const blankRe = /on-timeout.*dpms.*(off|disable)/
+            const suspendRe = /on-timeout.*suspend/
+            let start = -1
+            let seenBlank = false
+            let seenSuspend = false
+            for (let i = 0; i < lines.length; i++) {
+                if (start < 0) {
+                    if (listenerRe.test(lines[i])) start = i
+                    continue
                 }
-                idleRead = true
+                if (blockEndRe.test(lines[i])) {
+                    let hasBlank = false
+                    let hasSuspend = false
+                    let secs = -1
+                    for (let j = start + 1; j < i; j++) {
+                        const line = lines[j]
+                        if (secs < 0) {
+                            const tm = line.match(timeoutRe)
+                            if (tm) secs = parseInt(tm[1], 10)
+                        }
+                        if (!line.trim().startsWith("#")) {
+                            if (blankRe.test(line)) hasBlank = true
+                            if (suspendRe.test(line)) hasSuspend = true
+                        }
+                    }
+                    if (secs >= 0) {
+                        const off = secs === 0 || secs >= OFF
+                        if (hasBlank && !seenBlank) {
+                            seenBlank = true
+                            root.screenBlankEnabled = !off
+                            if (!off) root.screenBlankSecs = secs
+                        }
+                        if (hasSuspend && !seenSuspend) {
+                            seenSuspend = true
+                            root.autoSuspendEnabled = !off
+                            if (!off) root.autoSuspendSecs = secs
+                        }
+                    }
+                    start = -1
+                }
             }
+            root.idleRead = true
         }
+        onLoadFailed: root.idleRead = true
     }
 
     Process {
-        running: true
+        running: !HardwareCache.hasRx9000()
         command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -qiE 'Navi 4[0-9]|RX 9[0-9]{3}'"]
-        onExited: (code) => idleSuspendSkipped = (code === 0)
+        onExited: (code) => {
+            const detected = (code === 0)
+            HardwareCache.setRx9000(detected)
+            root.idleSuspendSkipped = detected
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -208,12 +254,10 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "view_week"
                 text: Translation.tr("Simple session menu")
+                tooltipText: Translation.tr("Lock, Logout, Reboot and Shutdown in one row of large buttons. Turn it off for the full menu, with Sleep, Hibernate, Task Manager and Reboot to firmware settings.")
                 checked: Config.options.session.simpleMenu
                 onCheckedChanged: {
                     Config.options.session.simpleMenu = checked
-                }
-                StyledToolTip {
-                    text: Translation.tr("Lock, Logout, Reboot and Shutdown in one row of large buttons. Turn it off for the full menu, with Sleep, Hibernate, Task Manager and Reboot to firmware settings.")
                 }
             }
         }
@@ -377,12 +421,10 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "pause"
                 text: Translation.tr("Automatic suspend")
+                tooltipText: Translation.tr("Automatically suspends the system when battery is low")
                 checked: Config.options.battery.automaticSuspend
                 onCheckedChanged: {
                     Config.options.battery.automaticSuspend = checked
-                }
-                StyledToolTip {
-                    text: Translation.tr("Automatically suspends the system when battery is low")
                 }
             }
             ConfigSpinBox {
@@ -468,12 +510,10 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "restore"
                 text: Translation.tr("Restore windows on login")
+                tooltipText: Translation.tr("Snapshots open windows at logout and relaunches them on next login, sent back to their original workspaces. Best-effort — apps that don't expose a relaunchable command line, or that join an existing process, may be skipped.")
                 checked: Config.options.session.restoreEnabled
                 onCheckedChanged: {
                     Config.options.session.restoreEnabled = checked
-                }
-                StyledToolTip {
-                    text: Translation.tr("Snapshots open windows at logout and relaunches them on next login, sent back to their original workspaces. Best-effort — apps that don't expose a relaunchable command line, or that join an existing process, may be skipped.")
                 }
             }
         }

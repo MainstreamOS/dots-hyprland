@@ -24,11 +24,11 @@ Rectangle {
     property bool hovered: mouseArea.containsMouse
 
     Behavior on color {
-        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        FastColorAnimation {}
     }
     
     Behavior on implicitHeight {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        FastNumberAnimation {}
     }
 
     Connections {
@@ -164,127 +164,131 @@ Rectangle {
                 rotation: root.expanded ? 180 : 0
                 
                 Behavior on rotation {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    FastNumberAnimation {}
                 }
             }
         }
 
         // Expanded actions
-        ColumnLayout {
-            visible: root.expanded
+        Loader {
+            id: expandedActionsLoader
             Layout.fillWidth: true
             Layout.leftMargin: 44
-            spacing: 10
-
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: Appearance.colors.colOutlineVariant
-                opacity: 0.5
-            }
-            
-            // Device details (when connected or paired)
-            ColumnLayout {
-                visible: root.isPaired || root.isConnected
-                Layout.fillWidth: true
-                spacing: 4
-                
-                RowLayout {
-                    Layout.fillWidth: true
-                    StyledText {
-                        text: Translation.tr("Status")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
-                        opacity: 0.7
-                    }
-                    Item { Layout.fillWidth: true }
-                    StyledText {
-                        text: root.isConnected ? Translation.tr("Connected") : Translation.tr("Paired")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
-                    }
-                }
-                
-                RowLayout {
-                    visible: root.hasBattery && root.batteryLevel > 0
-                    Layout.fillWidth: true
-                    StyledText {
-                        text: Translation.tr("Battery")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
-                        opacity: 0.7
-                    }
-                    Item { Layout.fillWidth: true }
-                    StyledText {
-                        text: `${Math.round(root.batteryLevel * 100)}%`
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
-                    }
-                }
-            }
-            
-            RowLayout {
-                Layout.fillWidth: true
+            active: root.expanded
+            visible: active
+            sourceComponent: ColumnLayout {
                 spacing: 10
 
-                // Pair button (for unpaired devices)
-                CircleIconButton {
-                    visible: !root.isPaired && !root.isConnected
-                    icon: "bluetooth_searching"
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    colIcon: Appearance.colors.colOnPrimary
-                    onClicked: root.device?.pair()
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: Appearance.colors.colOutlineVariant
+                    opacity: 0.5
                 }
                 
-                StyledText {
-                    visible: !root.isPaired && !root.isConnected
-                    text: Translation.tr("Tap to pair")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
-                }
-
-                // Connect button (for paired but not connected)
-                CircleIconButton {
-                    visible: root.isPaired && !root.isConnected
-                    icon: "bluetooth"
-                    colBackground: Appearance.colors.colPrimary
-                    colBackgroundHover: Appearance.colors.colPrimaryHover
-                    colIcon: Appearance.colors.colOnPrimary
-                    onClicked: BluetoothStatus.connectDevice(root.device)
-                }
-
-                StyledText {
-                    visible: root.isPaired && !root.isConnected
-                    text: Translation.tr("Tap to connect")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
-                }
-
-                // Disconnect button (for connected devices)
-                CircleIconButton {
-                    visible: root.isConnected
-                    icon: "bluetooth_disabled"
-                    onClicked: BluetoothStatus.disconnectDevice(root.device)
+                // Device details (when connected or paired)
+                ColumnLayout {
+                    visible: root.isPaired || root.isConnected
+                    Layout.fillWidth: true
+                    spacing: 4
+                    
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText {
+                            text: Translation.tr("Status")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                            opacity: 0.7
+                        }
+                        Item { Layout.fillWidth: true }
+                        StyledText {
+                            text: root.isConnected ? Translation.tr("Connected") : Translation.tr("Paired")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                        }
+                    }
+                    
+                    RowLayout {
+                        visible: root.hasBattery && root.batteryLevel > 0
+                        Layout.fillWidth: true
+                        StyledText {
+                            text: Translation.tr("Battery")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                            opacity: 0.7
+                        }
+                        Item { Layout.fillWidth: true }
+                        StyledText {
+                            text: `${Math.round(root.batteryLevel * 100)}%`
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: root.isConnected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+                        }
+                    }
                 }
                 
-                StyledText {
-                    visible: root.isConnected
-                    text: Translation.tr("Tap to disconnect")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
-                }
-                
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
 
-                // Forget button (only for paired devices)
-                CircleIconButton {
-                    visible: root.isPaired
-                    icon: "delete"
-                    colBackground: Appearance.colors.colError
-                    colBackgroundHover: Appearance.colors.colErrorHover
-                    colIcon: Appearance.colors.colOnError
-                    onClicked: root.device?.forget()
+                    // Pair button (for unpaired devices)
+                    CircleIconButton {
+                        visible: !root.isPaired && !root.isConnected
+                        icon: "bluetooth_searching"
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        colIcon: Appearance.colors.colOnPrimary
+                        onClicked: root.device?.pair()
+                    }
+                    
+                    StyledText {
+                        visible: !root.isPaired && !root.isConnected
+                        text: Translation.tr("Tap to pair")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+
+                    // Connect button (for paired but not connected)
+                    CircleIconButton {
+                        visible: root.isPaired && !root.isConnected
+                        icon: "bluetooth"
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        colIcon: Appearance.colors.colOnPrimary
+                        onClicked: BluetoothStatus.connectDevice(root.device)
+                    }
+
+                    StyledText {
+                        visible: root.isPaired && !root.isConnected
+                        text: Translation.tr("Tap to connect")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+
+                    // Disconnect button (for connected devices)
+                    CircleIconButton {
+                        visible: root.isConnected
+                        icon: "bluetooth_disabled"
+                        onClicked: BluetoothStatus.disconnectDevice(root.device)
+                    }
+                    
+                    StyledText {
+                        visible: root.isConnected
+                        text: Translation.tr("Tap to disconnect")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+                    
+                    Item { Layout.fillWidth: true }
+
+                    // Forget button (only for paired devices)
+                    CircleIconButton {
+                        visible: root.isPaired
+                        icon: "delete"
+                        colBackground: Appearance.colors.colError
+                        colBackgroundHover: Appearance.colors.colErrorHover
+                        colIcon: Appearance.colors.colOnError
+                        onClicked: root.device?.forget()
+                    }
                 }
             }
         }

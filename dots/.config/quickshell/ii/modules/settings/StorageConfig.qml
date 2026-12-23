@@ -10,6 +10,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.storage
+import "storage/storage_cache.js" as StorageCache
 
 ContentPage {
     id: root
@@ -24,23 +25,24 @@ ContentPage {
     readonly property int shownEntries: 15
     readonly property var lowPriority: ["nice", "-n", "10", "ionice", "-c", "3"]
 
-    property var disks: []
-    property var efi: null
+    property var disks: StorageCache.hasData() ? StorageCache.snapshot().disks : []
+    property var efi: StorageCache.hasData() ? StorageCache.snapshot().efi : null
     readonly property bool efiLow: root.efi !== null && root.efi.free < 150 * 1024 * 1024
-    property var usage: ({})
-    property var cleanups: ({})
+    property var usage: StorageCache.hasData() ? StorageCache.snapshot().usage : ({})
+    property var cleanups: StorageCache.hasData() ? StorageCache.snapshot().cleanups : ({})
     property string cleaningId: ""
     property string cleanError: ""
     // Cleanups done since the saved scan was last written, so its copy of them is out of date.
-    property var cleanedIds: []
+    property var cleanedIds: StorageCache.hasData() ? StorageCache.snapshot().cleanedIds : []
     // Kept here rather than in the rows, which are rebuilt whenever an update reorders a list.
     property string confirmingCleanup: ""
     property string confirmingEntry: ""
     property string browsePath: root.homePath
-    property var browseResult: null
-    readonly property var largeFiles: largeFinder.entries
-    readonly property var games: gamesFinder.entries
+    property var browseResult: StorageCache.getBrowse(root.homePath)
+    property var largeFiles: StorageCache.hasData() ? StorageCache.snapshot().largeFiles : []
+    property var games: StorageCache.hasData() ? StorageCache.snapshot().games : []
     property string entryError: ""
+    property bool _pendingFollowUpFiles: false
 
     // What each part of the disk is called, in the order a tie falls. Flatpak's two places read as one.
     readonly property var usageParts: [
@@ -163,22 +165,32 @@ ContentPage {
         return parts;
     }
 
+    function _barePath(path) {
+        return String(path ?? "").replace(/\/+$/, "");
+    }
+
     function rescan() {
         scanner.running = false;
         scanner.running = true;
     }
 
-    function browse(path) {
+    function browse(path, forceFetch) {
         root.browsePath = path;
-        root.browseResult = null;
         root.entryError = "";
-        browser.command = [root.script, "list", path];
+        const cached = !forceFetch ? StorageCache.getBrowse(path) : null;
+        if (cached && StorageCache.isFresh()) {
+            root.browseResult = cached;
+            return;
+        }
+        root.browseResult = cached;
+        browser.command = ["python3", "-I", root.script, "list", path];
         browser.running = false;
         browser.running = true;
     }
 
-    function refreshFiles() {
-        root.browse(root.browsePath);
+    function refreshFiles(skipHomeBrowse) {
+        if (!skipHomeBrowse || root._barePath(root.browsePath) !== root._barePath(root.homePath))
+            root.browse(root.browsePath, true);
         largeFinder.running = false;
         largeFinder.running = true;
         gamesFinder.running = false;
@@ -186,42 +198,67 @@ ContentPage {
     }
 
     function refreshAll() {
+        StorageCache.invalidate();
+        // Run scanner first (which also derives ~ top-level browse from its du walk),
+        // then start largeFiles & games once scanner finishes to avoid 4 concurrent Home walks.
+        root._pendingFollowUpFiles = true;
+        if (root._barePath(root.browsePath) !== root._barePath(root.homePath))
+            root.browse(root.browsePath, true);
         root.rescan();
-        root.refreshFiles();
     }
 
     function clean(id) {
         root.cleaningId = id;
         root.cleanError = "";
-        cleaner.command = [root.script, "clean", id];
+        cleaner.command = ["python3", "-I", root.script, "clean", id];
         cleaner.running = true;
     }
 
     function moveToTrash(path) {
         root.entryError = "";
-        trasher.command = [root.script, "trash", path];
+        trasher.command = ["python3", "-I", root.script, "trash", path];
         trasher.running = true;
     }
 
-    Component.onCompleted: root.refreshAll()
+    Component.onCompleted: {
+        if (!StorageCache.isFresh()) {
+            root._pendingFollowUpFiles = true;
+            root.rescan();
+        } else {
+            const snap = StorageCache.snapshot();
+            if (!snap.hasLarge) {
+                largeFinder.running = false;
+                largeFinder.running = true;
+            }
+            if (!snap.hasGames) {
+                gamesFinder.running = false;
+                gamesFinder.running = true;
+            }
+            if (!root.browseResult)
+                root.browse(root.browsePath, true);
+        }
+    }
 
     Process {
         id: scanner
-        command: [...root.lowPriority, root.script, "scan"]
+        command: [...root.lowPriority, "python3", "-I", root.script, "scan"]
         property var freshDisks: []
         // Usage and cleanups land in batches, the saved scan and then the fresh one, so the bar doesn't
         // reshuffle with every folder measured and the cleanup rows aren't rebuilt with every line.
         property var freshUsage: ({})
         property var pendingCleanups: ({})
         property bool replayed: false
+        property bool receivedBrowseHome: false
         property var cleanedAtStart: []
         function publishUsage() {
             root.usage = Object.assign({}, root.usage, scanner.freshUsage);
+            StorageCache.setUsage(root.usage);
         }
         function publishCleanups() {
             if (Object.keys(scanner.pendingCleanups).length === 0)
                 return;
             root.cleanups = Object.assign({}, root.cleanups, scanner.pendingCleanups);
+            StorageCache.setCleanups(root.cleanups);
             scanner.pendingCleanups = {};
         }
         stdout: SplitParser {
@@ -231,13 +268,22 @@ ContentPage {
                 if (entry.kind === "disk") {
                     scanner.freshDisks = scanner.freshDisks.concat([entry]);
                     root.disks = scanner.freshDisks;
+                    StorageCache.setDisks(root.disks);
                 } else if (entry.kind === "efi") {
                     root.efi = entry;
+                    StorageCache.setEfi(entry);
                 } else if (entry.kind === "usage") {
                     // Every fresh cleanup comes before the first fresh usage line.
                     if (scanner.replayed)
                         scanner.publishCleanups();
                     scanner.freshUsage[entry.id] = entry;
+                } else if (entry.kind === "browseHome") {
+                    const browseObj = { path: entry.path, size: entry.size, entries: entry.entries || [] };
+                    StorageCache.setBrowse(entry.path, browseObj);
+                    if (scanner.replayed)
+                        scanner.receivedBrowseHome = true;
+                    if (root._barePath(root.browsePath) === root._barePath(entry.path))
+                        root.browseResult = browseObj;
                 } else if (entry.kind === "cached") {
                     scanner.replayed = true;
                     scanner.publishUsage();
@@ -255,6 +301,7 @@ ContentPage {
                 scanner.freshUsage = {};
                 scanner.pendingCleanups = {};
                 scanner.replayed = false;
+                scanner.receivedBrowseHome = false;
                 scanner.cleanedAtStart = root.cleanedIds;
             }
         }
@@ -262,8 +309,18 @@ ContentPage {
             scanner.publishUsage();
             scanner.publishCleanups();
             // A scan that finished saved fresh sizes for the cleanups done before it started.
-            if (exitCode === 0 && exitStatus === 0)
+            if (exitCode === 0 && exitStatus === 0) {
                 root.cleanedIds = root.cleanedIds.filter(id => !scanner.cleanedAtStart.includes(id));
+                StorageCache.setCleanedIds(root.cleanedIds);
+                StorageCache.markScanCompleted();
+            }
+            const needsHomeBrowse = !scanner.receivedBrowseHome && root._barePath(root.browsePath) === root._barePath(root.homePath);
+            if (root._pendingFollowUpFiles) {
+                root._pendingFollowUpFiles = false;
+                root.refreshFiles(!needsHomeBrowse);
+            } else if (needsHomeBrowse) {
+                root.browse(root.homePath, true);
+            }
         }
     }
 
@@ -282,9 +339,9 @@ ContentPage {
             } catch (e) {
                 result = { path: root.browsePath, size: 0, entries: [] };
             }
+            StorageCache.setBrowse(result.path, result);
             // A run that ended just as another folder was asked for lists the folder before it.
-            const bare = path => String(path ?? "").replace(/\/+$/, "");
-            if (bare(result.path) === bare(root.browsePath))
+            if (root._barePath(result.path) === root._barePath(root.browsePath))
                 root.browseResult = result;
         }
     }
@@ -292,8 +349,8 @@ ContentPage {
     component ListFinder: Process {
         id: finder
         required property string mode
-        property var entries: []
-        command: [...root.lowPriority, root.script, finder.mode]
+        signal entriesLoaded(var entries)
+        command: [...root.lowPriority, "python3", "-I", root.script, finder.mode]
         stdout: StdioCollector {
             id: finderOutput
         }
@@ -301,18 +358,26 @@ ContentPage {
             // A run stopped for a newer one keeps the list it had.
             if (exitStatus !== 0)
                 return;
-            try { finder.entries = JSON.parse(finderOutput.text).entries; } catch (e) { finder.entries = []; }
+            try { finder.entriesLoaded(JSON.parse(finderOutput.text).entries || []); } catch (e) { finder.entriesLoaded([]); }
         }
     }
 
     ListFinder {
         id: largeFinder
         mode: "large"
+        onEntriesLoaded: entries => {
+            root.largeFiles = entries;
+            StorageCache.setLargeFiles(entries);
+        }
     }
 
     ListFinder {
         id: gamesFinder
         mode: "games"
+        onEntriesLoaded: entries => {
+            root.games = entries;
+            StorageCache.setGames(entries);
+        }
     }
 
     Process {
@@ -329,10 +394,14 @@ ContentPage {
                 delete scanner.pendingCleanups[id];
                 root.cleanedIds = root.cleanedIds.concat([id]);
                 root.cleanups = Object.assign({}, root.cleanups, { [id]: Object.assign({}, root.cleanups[id], { size: 0, items: [] }) });
+                StorageCache.setCleanedIds(root.cleanedIds);
+                StorageCache.setCleanups(root.cleanups);
             }
             root.cleaningId = "";
+            StorageCache.invalidate();
             root.rescan();
-            root.browse(root.browsePath);
+            if (root._barePath(root.browsePath) !== root._barePath(root.homePath))
+                root.browse(root.browsePath, true);
         }
     }
 
@@ -578,14 +647,18 @@ ContentPage {
                 }
             }
 
-            ConfirmStrip {
-                visible: entryRow.confirming
-                warning: Translation.tr("Move %1 to the Trash? Its space comes back once the Trash is emptied.").arg(entryRow.entry.name)
-                action: Translation.tr("Move to Trash")
-                onCanceled: root.confirmingEntry = ""
-                onConfirmed: {
-                    root.confirmingEntry = "";
-                    root.moveToTrash(entryRow.entry.path);
+            Loader {
+                Layout.fillWidth: true
+                active: entryRow.confirming
+                visible: active
+                sourceComponent: ConfirmStrip {
+                    warning: Translation.tr("Move %1 to the Trash? Its space comes back once the Trash is emptied.").arg(entryRow.entry.name)
+                    action: Translation.tr("Move to Trash")
+                    onCanceled: root.confirmingEntry = ""
+                    onConfirmed: {
+                        root.confirmingEntry = "";
+                        root.moveToTrash(entryRow.entry.path);
+                    }
                 }
             }
         }
@@ -914,15 +987,19 @@ ContentPage {
                         }
                     }
 
-                    ConfirmStrip {
-                        visible: cleanRow.confirming
-                        warning: cleanRow.modelData.warning
-                        action: cleanRow.modelData.action
-                        list: cleanRow.found.items.join(", ")
-                        onCanceled: root.confirmingCleanup = ""
-                        onConfirmed: {
-                            root.confirmingCleanup = "";
-                            root.clean(cleanRow.modelData.id);
+                    Loader {
+                        Layout.fillWidth: true
+                        active: cleanRow.confirming
+                        visible: active
+                        sourceComponent: ConfirmStrip {
+                            warning: cleanRow.modelData.warning
+                            action: cleanRow.modelData.action
+                            list: cleanRow.found.items.join(", ")
+                            onCanceled: root.confirmingCleanup = ""
+                            onConfirmed: {
+                                root.confirmingCleanup = "";
+                                root.clean(cleanRow.modelData.id);
+                            }
                         }
                     }
                 }
@@ -999,129 +1076,157 @@ ContentPage {
         }
     }
 
-    ContentSection {
-        icon: "description"
-        title: Translation.tr("Largest files")
-        visible: root.largeFiles.length > 0
+    Loader {
+        Layout.fillWidth: true
+        active: root.largeFiles.length > 0
+        visible: active
+        sourceComponent: ContentSection {
+            icon: "description"
+            title: Translation.tr("Largest files")
 
-        Caption {
-            wrapMode: Text.Wrap
-            text: Translation.tr("The biggest files in Home, leaving out games and the hidden folders apps keep their data in.")
-        }
+            Caption {
+                wrapMode: Text.Wrap
+                text: Translation.tr("The biggest files in Home, leaving out games and the hidden folders apps keep their data in.")
+            }
 
-        Repeater {
-            model: root.largeFiles
-            EntryRow {
-                required property var modelData
-                entry: modelData
-                listName: "large"
-                largest: root.largeFiles[0]?.size ?? 1
+            Repeater {
+                model: root.largeFiles
+                EntryRow {
+                    required property var modelData
+                    entry: modelData
+                    listName: "large"
+                    largest: root.largeFiles[0]?.size ?? 1
+                }
             }
         }
     }
 
-    ContentSection {
-        icon: "sports_esports"
-        title: Translation.tr("Games")
-        visible: root.games.length > 0
+    Loader {
+        Layout.fillWidth: true
+        active: root.games.length > 0
+        visible: active
+        sourceComponent: ContentSection {
+            icon: "sports_esports"
+            title: Translation.tr("Games")
 
-        Caption {
-            wrapMode: Text.Wrap
-            text: Translation.tr("Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.")
-        }
+            Caption {
+                wrapMode: Text.Wrap
+                text: Translation.tr("Sizes include each game's Proton or Wine prefix, plus Steam's shader cache and Workshop items. Uninstall games from their launcher so it knows they're gone.")
+            }
 
-        Repeater {
-            model: root.games
-            GameRow {
-                required property var modelData
-                game: modelData
-                largest: root.games[0]?.size ?? 1
+            Repeater {
+                model: root.games
+                GameRow {
+                    required property var modelData
+                    game: modelData
+                    largest: root.games[0]?.size ?? 1
+                }
             }
         }
     }
 
-    ContentSection {
-        id: efiSection
+    Loader {
         objectName: "efiBootSection"
-        visible: root.efi !== null
-        icon: "developer_board"
-        title: Translation.tr("EFI Boot Partition")
+        Layout.fillWidth: true
+        active: root.efi !== null
+        visible: active
+        sourceComponent: ContentSection {
+            id: efiSection
+            icon: "developer_board"
+            title: Translation.tr("EFI Boot Partition")
 
-        StyledText {
-            Layout.fillWidth: true
-            text: Translation.tr("Holds bootloader binaries, Unified Kernel Images (UKIs), and system recovery files.")
-            font.pixelSize: Appearance.font.pixelSize.small
-            color: Appearance.colors.colSubtext
-            wrapMode: Text.WordWrap
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 8
-            spacing: 8
-
-            DiskHeadline {
-                free: root.efi?.free ?? 0
-                used: root.efi?.used ?? 0
-                total: root.efi?.part_bytes ?? 0
-                mount: root.efi?.mount ?? "/boot/efi"
+            StyledText {
+                Layout.fillWidth: true
+                text: Translation.tr("Holds bootloader binaries, Unified Kernel Images (UKIs), and system recovery files.")
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
+                wrapMode: Text.WordWrap
             }
 
-            Item {
-                id: efiBar
+            ColumnLayout {
                 Layout.fillWidth: true
-                implicitHeight: 22
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 8
-                    color: Appearance.surfaces.row
-                }
-
-                Rectangle {
-                    readonly property real usedRatio: root.efi?.total > 0 ? root.efi.used / root.efi.total : 0
-                    width: Math.max(14, efiBar.width * usedRatio)
-                    height: parent.height
-                    radius: 8
-                    color: root.efiLow ? Appearance.colors.colWarning : Appearance.colors.colPrimary
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
+                Layout.bottomMargin: 8
                 spacing: 8
 
-                StyledText {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: `${root.efi?.device ?? ""} • FAT32 (ESP)`
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
+                DiskHeadline {
+                    free: root.efi?.free ?? 0
+                    used: root.efi?.used ?? 0
+                    total: root.efi?.part_bytes ?? 0
+                    mount: root.efi?.mount ?? "/boot/efi"
                 }
 
-                Item { Layout.fillWidth: true }
+                Item {
+                    id: efiBar
+                    Layout.fillWidth: true
+                    implicitHeight: 22
 
-                RippleButtonWithIcon {
-                    visible: root.efi?.planner_available !== false
-                    Layout.alignment: Qt.AlignVCenter
-                    materialIcon: "aspect_ratio"
-                    mainText: Translation.tr("Expand size...")
-                    onClicked: efiResizeDialog.open()
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: Appearance.surfaces.row
+                    }
+
+                    Rectangle {
+                        readonly property real usedRatio: root.efi?.total > 0 ? root.efi.used / root.efi.total : 0
+                        width: Math.max(14, efiBar.width * usedRatio)
+                        height: parent.height
+                        radius: 8
+                        color: root.efiLow ? Appearance.colors.colWarning : Appearance.colors.colPrimary
+                    }
                 }
-            }
 
-            NoticeBox {
-                Layout.fillWidth: true
-                visible: root.efiLow
-                materialIcon: "warning"
-                text: Translation.tr("Low space on EFI partition. Kernel updates and Unified Kernel Images (UKIs) may fail if this runs out.")
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    StyledText {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: `${root.efi?.device ?? ""} • FAT32 (ESP)`
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    RippleButtonWithIcon {
+                        visible: root.efi?.planner_available !== false
+                        Layout.alignment: Qt.AlignVCenter
+                        materialIcon: "aspect_ratio"
+                        mainText: Translation.tr("Expand size...")
+                        onClicked: {
+                            if (efiResizeDialogLoader.item)
+                                efiResizeDialogLoader.item.open();
+                            else
+                                efiResizeDialogLoader.active = true;
+                        }
+                    }
+                }
+
+                NoticeBox {
+                    Layout.fillWidth: true
+                    visible: root.efiLow
+                    materialIcon: "warning"
+                    text: Translation.tr("Low space on EFI partition. Kernel updates and Unified Kernel Images (UKIs) may fail if this runs out.")
+                }
             }
         }
     }
 
-    EfiResizeDialog {
-        id: efiResizeDialog
-        targetArea: root
-        efiData: root.efi
-        onResizeCompleted: root.rescan()
+    Loader {
+        id: efiResizeDialogLoader
+        active: false
+        onLoaded: item.open()
+        sourceComponent: EfiResizeDialog {
+            targetArea: root
+            efiData: root.efi
+            onResizeCompleted: {
+                StorageCache.invalidate();
+                root.rescan();
+            }
+            onClosed: Qt.callLater(() => {
+                if (efiResizeDialogLoader.item && !efiResizeDialogLoader.item.opened)
+                    efiResizeDialogLoader.active = false;
+            })
+        }
     }
 }

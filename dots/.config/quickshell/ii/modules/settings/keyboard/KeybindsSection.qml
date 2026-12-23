@@ -19,7 +19,16 @@ ContentSection {
     readonly property string userPath: HyprlandKeybindsRaw.userPath
     readonly property string editorScript: Quickshell.shellPath("scripts/hyprland/edit_keybinds.py")
 
+    property string searchInput: ""
     property string searchTerm: ""
+    readonly property string lowerSearchTerm: searchTerm.toLowerCase()
+
+    Timer {
+        id: searchDebounce
+        interval: 140
+        repeat: false
+        onTriggered: root.searchTerm = root.searchInput
+    }
 
     Dispatchers {
         id: dispatchers
@@ -32,22 +41,15 @@ ContentSection {
         merged = HyprlandKeybindsRaw.buildMergedList()
     }
 
-    // The default and user files are parsed by separate processes, each
-    // reporting on its own, so one rebuild waits for both.
-    Timer {
-        id: mergeTimer
-        interval: 100
-        onTriggered: root._refreshMerged()
-    }
-
     Connections {
         target: HyprlandKeybindsRaw
-        function onReloaded() { mergeTimer.restart() }
+        function onReloaded() { root._refreshMerged() }
     }
 
     Component.onCompleted: {
+        if (HyprlandKeybindsRaw.loaded)
+            _refreshMerged()
         HyprlandKeybindsRaw.refresh()
-        _refreshMerged()
     }
 
     // ── Writing the user keybind file ─────────────────────────────────────
@@ -146,71 +148,120 @@ ContentSection {
         return dispatchers.formatBindAction(b.bindType || "", b.dispatcher || "", b.args || "")
     }
 
-    function _filterBind(b) {
-        if (b.submap && b.submap !== "global") return false
-        const term = root.searchTerm.toLowerCase()
-        if (!term) return true
+    function _bindSearchText(b, catLabel) {
         // Search what the rows show: the plain-words name, not the command
         // behind it, so "play" finds media keys without anyone knowing about
         // playerctl. The raw action still matches for unnamed binds through
         // the display-name fallback.
         const shortcut = dispatchers.formatShortcut(b.mods || [], b.key || "").toLowerCase()
         const name = root._bindDisplayName(b).toLowerCase()
-        const cat = dispatchers.categoryById(dispatchers.categorizeBind(b.bindType || "", b.dispatcher || "")).label.toLowerCase()
-        return shortcut.indexOf(term) >= 0 || name.indexOf(term) >= 0 || cat.indexOf(term) >= 0
+        return shortcut + "\n" + name + "\n" + catLabel
+    }
+
+    function _matchesSearch(b, lowerTerm) {
+        if (!lowerTerm) return true
+        return b && b._searchText ? b._searchText.indexOf(lowerTerm) >= 0 : false
     }
 
     // Hidden binds collect into one group at the bottom instead of their
-    // categories, which keeps the main view tidy.
-    function _binsByCategory() {
-        const result = {}
-        for (const cat of dispatchers.categories) result[cat.id] = []
-        for (const b of (merged.owned || []).concat(merged.locked || [])) {
-            if (b.isHidden || !_filterBind(b)) continue
-            const cid = dispatchers.categorizeBind(b.bindType || "", b.dispatcher || "")
-            if (!result[cid]) result[cid] = []
-            result[cid].push(b)
-        }
-        return result
-    }
-
-    function _collectHidden() {
-        const all = (merged.owned || []).concat(merged.locked || [])
-        return all.filter(b => b && b.isHidden && _filterBind(b))
-    }
-
+    // categories, which keeps the main view tidy. Category arrays stay stable
+    // across search keystrokes — filtering toggles delegate visibility instead
+    // of tearing down and recreating 131+ rows.
     property var _bindsByCat: ({})
     property var _hiddenBinds: []
+    property var _catVisibleCounts: ({})
+    property int _hiddenVisibleCount: 0
+    property int _totalVisibleCount: 0
+
     function _recomputeCategoryMap() {
-        _bindsByCat = _binsByCategory()
-        _hiddenBinds = _collectHidden()
+        const result = {}
+        const catLabels = {}
+        for (const cat of dispatchers.categories) {
+            result[cat.id] = []
+            catLabels[cat.id] = (cat.label || "").toLowerCase()
+        }
+        const hidden = []
+        for (const b of (merged.owned || []).concat(merged.locked || [])) {
+            if (!b || (b.submap && b.submap !== "global")) continue
+            const cid = dispatchers.categorizeBind(b.bindType || "", b.dispatcher || "")
+            const catLabel = catLabels[cid] !== undefined
+                ? catLabels[cid]
+                : (dispatchers.categoryById(cid).label || "").toLowerCase()
+            const entry = Object.assign({}, b, { _searchText: root._bindSearchText(b, catLabel) })
+            if (entry.isHidden) {
+                hidden.push(entry)
+            } else {
+                if (!result[cid]) result[cid] = []
+                result[cid].push(entry)
+            }
+        }
+        _bindsByCat = result
+        _hiddenBinds = hidden
+        _recomputeVisibleCounts()
     }
 
-    onMergedChanged:    _recomputeCategoryMap()
-    onSearchTermChanged: _recomputeCategoryMap()
-
-    function _totalVisible() {
-        let n = 0
-        for (const k in _bindsByCat) n += _bindsByCat[k].length
-        n += (_hiddenBinds || []).length
-        return n
+    function _recomputeVisibleCounts() {
+        const term = root.lowerSearchTerm
+        const counts = {}
+        let total = 0
+        for (const cid in _bindsByCat) {
+            const list = _bindsByCat[cid] || []
+            let n = 0
+            if (!term) {
+                n = list.length
+            } else {
+                for (let i = 0; i < list.length; i++) {
+                    if (root._matchesSearch(list[i], term)) n++
+                }
+            }
+            counts[cid] = n
+            total += n
+        }
+        let hCount = 0
+        const hList = _hiddenBinds || []
+        if (!term) {
+            hCount = hList.length
+        } else {
+            for (let i = 0; i < hList.length; i++) {
+                if (root._matchesSearch(hList[i], term)) hCount++
+            }
+        }
+        _catVisibleCounts = counts
+        _hiddenVisibleCount = hCount
+        _totalVisibleCount = total + hCount
     }
+
+    onMergedChanged:         _recomputeCategoryMap()
+    onLowerSearchTermChanged: _recomputeVisibleCounts()
 
     // ── Edit dialog state ─────────────────────────────────────────────────
     // The bind being edited or overridden; null while adding.
     property var _dialogBind: null
+    property string _dialogMode: "add"
+    property bool _dialogOpenRequested: false
+
+    function _configureAndShowDialog(dlg) {
+        const bind = root._dialogBind
+        dlg.mode = root._dialogMode
+        dlg.initialBindType = bind ? (bind.bindType || "bind") : "bind"
+        dlg.initialMods = bind ? (bind.mods || []) : []
+        dlg.initialKey = bind ? (bind.key || "") : ""
+        dlg.initialDispatcher = bind ? (bind.dispatcher || "") : "exec"
+        dlg.initialArgs = bind ? (bind.args || "") : ""
+        dlg.initialCategoryId = bind ? dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "") : "apps"
+        dlg.allBinds = (merged.owned || []).concat(merged.locked || [])
+        dlg.show = true
+    }
 
     function _openDialog(mode, bind) {
-        editDialog.mode = mode
-        editDialog.initialBindType = bind ? (bind.bindType || "bind") : "bind"
-        editDialog.initialMods = bind ? (bind.mods || []) : []
-        editDialog.initialKey = bind ? (bind.key || "") : ""
-        editDialog.initialDispatcher = bind ? (bind.dispatcher || "") : "exec"
-        editDialog.initialArgs = bind ? (bind.args || "") : ""
-        editDialog.initialCategoryId = bind ? dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "") : "apps"
-        editDialog.allBinds = (merged.owned || []).concat(merged.locked || [])
+        _dialogMode = mode
         _dialogBind = bind
-        editDialog.show = true
+        if (editDialogLoader.item) {
+            _configureAndShowDialog(editDialogLoader.item)
+        } else {
+            _dialogOpenRequested = true
+            editDialogLoader.active = true
+        }
     }
 
     // ── UI ────────────────────────────────────────────────────────────────
@@ -227,8 +278,11 @@ ContentSection {
                     MaterialTextField {
                         Layout.fillWidth: true
                         placeholderText: Translation.tr("Filter keybinds…")
-                        text: root.searchTerm
-                        onTextEdited: root.searchTerm = text
+                        text: root.searchInput
+                        onTextEdited: {
+                            root.searchInput = text
+                            searchDebounce.restart()
+                        }
                     }
 
                     RippleButton {
@@ -267,7 +321,7 @@ ContentSection {
             model: dispatchers.categories
             delegate: ContentSubsection {
                 required property var modelData
-                visible: (root._bindsByCat[modelData.id] || []).length > 0
+                visible: (root._catVisibleCounts[modelData.id] || 0) > 0
                 title: modelData.label
 
                 ColumnLayout {
@@ -280,6 +334,7 @@ ContentSection {
                             required property var modelData
                             required property int index
                             Layout.fillWidth: true
+                            visible: root._matchesSearch(modelData, root.lowerSearchTerm)
                             bind: modelData
                             onEditRequested: root._openDialog("edit", modelData)
                             onOverrideRequested: root._openDialog("override", modelData)
@@ -292,7 +347,7 @@ ContentSection {
 
         // ── Hidden binds (always at the bottom) ───────────────────────────
         ContentSubsection {
-            visible: (root._hiddenBinds || []).length > 0
+            visible: root._hiddenVisibleCount > 0
             title: Translation.tr("Hidden")
 
             ColumnLayout {
@@ -313,6 +368,7 @@ ContentSection {
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
+                        visible: root._matchesSearch(modelData, root.lowerSearchTerm)
                         bind: modelData
                         onEditRequested: root._openDialog("edit", modelData)
                         onOverrideRequested: root._openDialog("override", modelData)
@@ -326,7 +382,7 @@ ContentSection {
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 120
-            visible: root._totalVisible() === 0
+            visible: root._totalVisibleCount === 0
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 6
@@ -363,7 +419,7 @@ ContentSection {
             : ColorUtils.transparentize(Appearance.colors.colLayer2, 1)
 
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            FastColorAnimation {}
         }
 
         MouseArea {
@@ -441,9 +497,8 @@ ContentSection {
                 opacity: 0.6
             }
 
-            // Override button (locked rows)
+            // Unified Edit / Override button (1 RippleButton instead of 2 per row)
             RippleButton {
-                visible: !bindRow.isOwned
                 buttonRadius: Appearance.rounding.full
                 implicitWidth: 30
                 implicitHeight: 30
@@ -455,77 +510,83 @@ ContentSection {
                     iconSize: 16
                     color: Appearance.colors.colOnLayer1
                 }
-                onClicked: bindRow.overrideRequested()
-                StyledToolTip { text: Translation.tr("Override this keybind") }
+                onClicked: bindRow.isOwned ? bindRow.editRequested() : bindRow.overrideRequested()
+                StyledToolTip { text: bindRow.isOwned ? Translation.tr("Edit") : Translation.tr("Override this keybind") }
             }
 
-            // Edit button (owned rows)
-            RippleButton {
-                visible: bindRow.isOwned
-                buttonRadius: Appearance.rounding.full
-                implicitWidth: 30
-                implicitHeight: 30
-                colBackground: ColorUtils.transparentize(Appearance.colors.colLayer3, 1)
-                colBackgroundHover: Appearance.colors.colLayer3Hover
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "edit"
-                    iconSize: 16
-                    color: Appearance.colors.colOnLayer1
+            // Delete button (lazy-loaded for owned rows only)
+            Loader {
+                active: bindRow.isOwned
+                visible: active
+                sourceComponent: RippleButton {
+                    buttonRadius: Appearance.rounding.full
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    colBackground: ColorUtils.transparentize(Appearance.colors.colLayer3, 1)
+                    colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colError, 0.8)
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "delete"
+                        iconSize: 16
+                        color: Appearance.colors.colError
+                    }
+                    onClicked: bindRow.deleteRequested()
+                    StyledToolTip { text: Translation.tr("Delete") }
                 }
-                onClicked: bindRow.editRequested()
-                StyledToolTip { text: Translation.tr("Edit") }
-            }
-
-            // Delete button (owned rows)
-            RippleButton {
-                visible: bindRow.isOwned
-                buttonRadius: Appearance.rounding.full
-                implicitWidth: 30
-                implicitHeight: 30
-                colBackground: ColorUtils.transparentize(Appearance.colors.colLayer3, 1)
-                colBackgroundHover: ColorUtils.transparentize(Appearance.colors.colError, 0.8)
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "delete"
-                    iconSize: 16
-                    color: Appearance.colors.colError
-                }
-                onClicked: bindRow.deleteRequested()
-                StyledToolTip { text: Translation.tr("Delete") }
             }
         }
     }
 
-    // ── Edit dialog overlay ──────────────────────────────────────────────
+    // ── Edit dialog overlay (lazy-loaded on first Add/Edit/Override) ─────
     // Note: the dialog reparents itself to the Window's content item in
     // its own Component.onCompleted to escape the settings page's scroll
     // layout. We don't set anchors here.
-    KeybindEditDialog {
-        id: editDialog
-        z: 1000
-        dispatchers: dispatchers
-        onApplied: (bindType, mods, key, dispatcher, args) => {
-            const src = root._dialogBind
-            // A description names the action, so it stays only while the
-            // action does; the hidden tag is where the row lives, so it stays.
-            const sameAction = src && (src.dispatcher || "") === dispatcher && (src.args || "") === args
-            const newBind = {
-                bindType: bindType,
-                mods: mods,
-                key: key,
-                dispatcher: dispatcher,
-                args: args,
-                comment: sameAction ? (src.comment || "") : "",
-                isHidden: src ? !!src.isHidden : false
+    Loader {
+        id: editDialogLoader
+        active: false
+        onLoaded: {
+            if (root._dialogOpenRequested) {
+                root._dialogOpenRequested = false
+                root._configureAndShowDialog(item)
             }
-            if (editDialog.mode === "edit")
-                root.actionEdit(src, newBind)
-            else if (editDialog.mode === "override")
-                root.actionOverride(src, newBind)
-            else
-                root.actionAdd(newBind)
-            editDialog.show = false
+        }
+        sourceComponent: KeybindEditDialog {
+            id: editDialog
+            property bool _hasOpened: false
+            z: 1000
+            dispatchers: dispatchers
+            onShowChanged: {
+                if (show) _hasOpened = true
+            }
+            onVisibleChanged: {
+                if (_hasOpened && !show && !visible)
+                    Qt.callLater(() => {
+                        if (editDialogLoader.item && !editDialogLoader.item.show && !editDialogLoader.item.visible)
+                            editDialogLoader.active = false
+                    })
+            }
+            onApplied: (bindType, mods, key, dispatcher, args) => {
+                const src = root._dialogBind
+                // A description names the action, so it stays only while the
+                // action does; the hidden tag is where the row lives, so it stays.
+                const sameAction = src && (src.dispatcher || "") === dispatcher && (src.args || "") === args
+                const newBind = {
+                    bindType: bindType,
+                    mods: mods,
+                    key: key,
+                    dispatcher: dispatcher,
+                    args: args,
+                    comment: sameAction ? (src.comment || "") : "",
+                    isHidden: src ? !!src.isHidden : false
+                }
+                if (editDialog.mode === "edit")
+                    root.actionEdit(src, newBind)
+                else if (editDialog.mode === "override")
+                    root.actionOverride(src, newBind)
+                else
+                    root.actionAdd(newBind)
+                editDialog.show = false
+            }
         }
     }
 }

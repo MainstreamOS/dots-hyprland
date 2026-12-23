@@ -153,9 +153,9 @@ Singleton {
         const rebuilt = leaveTimer.running;
         root.watchers += 1;
         leaveTimer.stop();
-        if (!rebuilt)
+        if (!rebuilt && !(root.keyringChecked && root.keyringOk && root.storedPassword.length > 0))
             root.readPassword();
-        root.refresh(true);
+        root.refresh(!root.loaded);
     }
 
     function unwatch() {
@@ -179,7 +179,7 @@ Singleton {
     // share a folder behind its back, so it keeps reading while it is shown.
     // A setup running from another window is only seen ending this way.
     Timer {
-        interval: 5000
+        interval: root.helperBusy ? 5000 : 15000
         repeat: true
         running: root.watchers > 0 && root.busyAction === ""
         onTriggered: root.refresh(false)

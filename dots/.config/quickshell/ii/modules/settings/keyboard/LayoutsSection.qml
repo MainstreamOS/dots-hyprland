@@ -7,6 +7,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import "keyboard_cache.js" as KeyboardCache
 
 ContentSection {
     id: root
@@ -18,9 +19,10 @@ ContentSection {
 
     // Every layout XKB exposes on the current system. The picker intentionally
     // reads base.lst instead of carrying a stale, hand-maintained country list.
-    property var availableLayouts: []
+    // Cached once per session since base.lst is static system data.
+    property var availableLayouts: KeyboardCache.hasXkbLayouts() ? KeyboardCache.getXkbLayouts() : []
     property var selectedLayouts: []
-    property bool catalogLoaded: false
+    property bool catalogLoaded: KeyboardCache.hasXkbLayouts()
 
     function layoutId(layout) {
         return layout.code + ":" + (layout.variant || "")
@@ -103,29 +105,26 @@ ContentSection {
                 }
             }
         `, root.xkbLayoutList]
-        // Every line arrives as its own callback, and the catalog runs to some
-        // six hundred of them. Published one line at a time, each one copies
-        // the whole list again and wakes everything reading it, so the list is
-        // gathered here and handed over once below.
-        property var gathered: []
-        stdout: SplitParser {
-            onRead: data => {
-                const fields = data.trim().split("\t")
+        stdout: StdioCollector { id: layoutCatalogOut }
+        onExited: {
+            const gathered = []
+            for (const line of layoutCatalogOut.text.split("\n")) {
+                const trimmed = line.trim()
+                if (!trimmed) continue
+                const fields = trimmed.split("\t")
                 if (fields[0] === "layout" && fields.length >= 3) {
-                    layoutCatalogProc.gathered.push({
+                    gathered.push({
                         code: fields[1],
                         name: fields.slice(2).join("\t")
                     })
                 } else if (fields[0] === "variant" && fields.length >= 4) {
-                    layoutCatalogProc.gathered.push({
+                    gathered.push({
                         code: fields[1],
                         variant: fields[2],
                         name: fields.slice(3).join("\t")
                     })
                 }
             }
-        }
-        onExited: {
             // base.lst's own "! variant" section now supplies every variant
             // it knows about (Dvorak, Colemak, the various "mac" layouts,
             // etc). xkeyboard-config versions differ on which of these they
@@ -141,13 +140,12 @@ ContentSection {
                 { code: "fr", variant: "bepo", name: Translation.tr("French — Bépo") },
                 { code: "de", variant: "neo", name: Translation.tr("German — Neo 2") }
             ]
-            const gathered = layoutCatalogProc.gathered
             for (const candidate of fallbackVariants) {
                 if (!gathered.some(layout => root.layoutId(layout) === root.layoutId(candidate)))
                     gathered.push(candidate)
             }
+            KeyboardCache.setXkbLayouts(gathered)
             root.availableLayouts = gathered
-            layoutCatalogProc.gathered = []
             root.catalogLoaded = true
         }
     }
@@ -204,7 +202,10 @@ ContentSection {
     // write-layouts.py --apply already sets the list live, so no reload follows.
     Process { id: layoutWriter }
 
-    Component.onCompleted: layoutCatalogProc.running = true
+    Component.onCompleted: {
+        if (!KeyboardCache.hasXkbLayouts())
+            layoutCatalogProc.running = true
+    }
 
         ConfigRow {
             Layout.fillWidth: true

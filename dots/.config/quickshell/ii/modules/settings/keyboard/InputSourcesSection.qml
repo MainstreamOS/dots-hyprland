@@ -57,18 +57,20 @@ ContentSection {
         font.pixelSize: Appearance.font.pixelSize.smaller
     }
 
-    Process {
-        id: readStateProc
-        running: true
-        command: ["bash", "-c", "grep -oP '^DefaultIM=\\K.*' \"$HOME/.config/fcitx5/profile\" 2>/dev/null | head -1"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const current = text.trim();
-                const known = root.sources.find(source => source.engine === current);
-                sourcePicker.selectedId = known ? current : "none";
-                root.stateLoaded = true;
-            }
-        }
+    function _applyProfileText(content) {
+        const m = content.match(/^DefaultIM=(.*)$/m);
+        const current = m ? m[1].trim() : "";
+        const known = root.sources.find(source => source.engine === current);
+        sourcePicker.selectedId = known ? current : "none";
+        root.stateLoaded = true;
+    }
+
+    FileView {
+        id: profileFile
+        path: Quickshell.env("HOME") + "/.config/fcitx5/profile"
+        printErrors: false
+        onLoaded: root._applyProfileText(profileFile.text())
+        onLoadFailed: root._applyProfileText("")
     }
 
     Process {
@@ -81,7 +83,7 @@ ContentSection {
             // before stateLoaded, so the re-read starts no apply of its own.
             if (exitCode !== 0) {
                 root.stateLoaded = false;
-                readStateProc.running = true;
+                profileFile.reload();
             }
         }
     }
