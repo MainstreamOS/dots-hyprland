@@ -340,8 +340,6 @@ Singleton {
     // rather than passed along to be read as something they are not.
     readonly property string fallbackReshaper: `
 import json,sys
-import qs.services.core
-import qs.services.settings
 try: d=json.load(sys.stdin)
 except Exception: sys.exit(1)
 t=d["properties"]["timeseries"][0]
