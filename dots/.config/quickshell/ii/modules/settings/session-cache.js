@@ -19,6 +19,9 @@ let _lastDesktopCount = -1;
 let _allDesktopEntries = null;
 let _roleCandidates = ({});
 
+let _accountsState = null;
+let _avatarVersions = ({});
+
 function getUpdateStatic() { return _updateStatic; }
 function setUpdateStatic(val) { _updateStatic = val; }
 
@@ -61,4 +64,13 @@ function getRoleCandidates(roleKey, values) {
 function setRoleCandidates(roleKey, rows, values) {
     _syncDesktopCache(values);
     _roleCandidates[roleKey] = rows;
+}
+
+function getAccountsState() { return _accountsState; }
+function setAccountsState(val) { _accountsState = val; }
+
+function getAvatarVersion(name) { return _avatarVersions[name] ?? 0; }
+function bumpAvatarVersion(name) {
+    _avatarVersions[name] = (_avatarVersions[name] ?? 0) + 1;
+    return _avatarVersions[name];
 }

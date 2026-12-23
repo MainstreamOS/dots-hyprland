@@ -8,12 +8,15 @@ import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import "session-cache.js" as SessionCache
 
 ContentPage {
     id: root
     forceWidth: true
 
-    property var accounts: []
+    readonly property var _cachedState: SessionCache.getAccountsState()
+    property var accounts: _cachedState ? _cachedState.accounts : []
+    property string _accountsJson: _cachedState ? _cachedState.accountsJson : ""
     property string currentUser: Quickshell.env("USER") ?? ""
     property string statusMessage: ""
     // Provisioning a home runs a font cache rebuild and a pile of xdg-mime
@@ -27,24 +30,52 @@ ContentPage {
     // user-manager comes with the root half of an update, after the dotfiles
     // that bring this page, and a command that cannot start never reports
     // back, so without this check the page would sit empty and say nothing.
-    property bool helperMissing: false
+    property bool helperMissing: _cachedState ? _cachedState.helperMissing : false
     // Holds "No accounts found" back until the first list has answered.
-    property bool listed: false
+    property bool listed: _cachedState !== null
     // change-own-password arrives the same way. Until it has, your own
     // password goes through user-manager, behind an administrator.
-    property bool ownPasswordHelper: false
+    property bool ownPasswordHelper: _cachedState ? _cachedState.ownPasswordHelper : false
     // Off with an older user-manager, which has no autologin-status to answer.
-    property bool autologinAvailable: false
-    property bool autologinLoaded: false
-    property string autologinUser: ""
-    property string gamingBootUser: ""
+    property bool autologinAvailable: _cachedState ? _cachedState.autologinAvailable : false
+    property bool autologinLoaded: _cachedState !== null
+    property string autologinUser: _cachedState ? _cachedState.autologinUser : ""
+    property string gamingBootUser: _cachedState ? _cachedState.gamingBootUser : ""
     readonly property string autologinTip: root.autologinAvailable
         ? Translation.tr("Apps that keep saved passwords may ask for this account's password after it starts.")
         : Translation.tr("Automatic login isn't available on your PC. It needs Mainstream's login screen and Gaming Mode.")
 
+    function _saveCache() {
+        SessionCache.setAccountsState({
+            accounts: root.accounts,
+            accountsJson: root._accountsJson,
+            helperMissing: root.helperMissing,
+            ownPasswordHelper: root.ownPasswordHelper,
+            autologinAvailable: root.autologinAvailable,
+            autologinUser: root.autologinUser,
+            gamingBootUser: root.gamingBootUser
+        })
+    }
+
+    function _applyAccountList(rawText) {
+        let parsed = []
+        try { parsed = JSON.parse(rawText) } catch (e) {
+            root.showStatus(Translation.tr("Could not read the account list."), true)
+            return false
+        }
+        parsed = parsed.map(a => Object.assign({}, a, { isCurrent: a.name === root.currentUser }))
+        parsed.sort((a, b) => a.isCurrent ? -1 : (b.isCurrent ? 1 : a.name.localeCompare(b.name)))
+        const serialized = JSON.stringify(parsed)
+        if (serialized !== root._accountsJson) {
+            root._accountsJson = serialized
+            root.accounts = parsed
+        }
+        return true
+    }
+
     Component.onCompleted: {
         if (root.currentUser.length > 0)
-            helperCheck.running = true
+            accountsProbe.running = true
         else
             currentUserProc.running = true
     }
@@ -52,37 +83,73 @@ ContentPage {
     // Setting running on a check or list in flight lets it finish, then runs
     // it again. Stopping it first would report the SIGTERM as a failure.
     function refresh() {
-        helperCheck.running = true
+        accountsProbe.running = true
     }
 
+    // Single combined probe (helper presence + account list + autologin status)
+    // so initial load lands in one pass and revisits refresh silently without
+    // rebuilding unchanged cards.
     Process {
-        id: helperCheck
-        command: ["sh", "-c", "test -x /usr/local/bin/user-manager || exit 1; test -x /usr/local/bin/change-own-password || exit 2"]
-        onExited: (code) => {
-            root.helperMissing = (code !== 0 && code !== 2)
-            root.ownPasswordHelper = (code === 0)
-            if (root.helperMissing) {
+        id: accountsProbe
+        command: ["sh", "-c",
+            "if [ ! -x /usr/local/bin/user-manager ]; then echo '@@MISSING@@'; exit 0; fi; " +
+            "if [ -x /usr/local/bin/change-own-password ]; then echo '@@OWNPW=1@@'; else echo '@@OWNPW=0@@'; fi; " +
+            "echo '@@LIST@@'; " +
+            "err_file=$(mktemp); " +
+            "/usr/local/bin/user-manager list 2>\"$err_file\"; rc=$?; " +
+            "printf '\\n@@LIST_RC=%s@@\\n' \"$rc\"; " +
+            "if [ \"$rc\" -ne 0 ]; then echo '@@LIST_ERR@@'; cat \"$err_file\"; fi; " +
+            "rm -f \"$err_file\"; " +
+            "echo '@@AUTOLOGIN@@'; " +
+            "/usr/local/bin/user-manager autologin-status 2>/dev/null || true"
+        ]
+        stdout: StdioCollector { id: probeOut }
+        onExited: {
+            const raw = probeOut.text
+            if (raw.indexOf("@@MISSING@@") !== -1) {
+                root.helperMissing = true
+                root.ownPasswordHelper = false
                 root.accounts = []
+                root._accountsJson = "[]"
+                root.listed = true
+                root.autologinAvailable = false
+                root.autologinUser = ""
+                root.gamingBootUser = ""
+                root.autologinLoaded = true
+                root._saveCache()
                 return
             }
-            accountListProc.running = true
-            autologinStatusProc.running = true
-        }
-    }
+            root.helperMissing = false
+            root.ownPasswordHelper = raw.indexOf("@@OWNPW=1@@") !== -1
+            root.listed = true
 
-    Process {
-        id: autologinStatusProc
-        command: ["/usr/local/bin/user-manager", "autologin-status"]
-        stdout: StdioCollector { id: autologinStatusOut }
-        onExited: (code) => {
-            let status = { available: false, user: "", bootUser: "" }
-            if (code === 0) {
-                try { status = JSON.parse(autologinStatusOut.text) } catch (e) {}
+            const listIdx = raw.indexOf("@@LIST@@\n")
+            const rcMatch = raw.match(/\n@@LIST_RC=(\d+)@@\n/)
+            const autoIdx = raw.indexOf("@@AUTOLOGIN@@\n")
+            const listRc = rcMatch ? parseInt(rcMatch[1], 10) : 1
+
+            if (listRc !== 0) {
+                const errIdx = raw.indexOf("@@LIST_ERR@@\n")
+                const errEnd = autoIdx > errIdx ? autoIdx : raw.length
+                const errText = errIdx >= 0 ? raw.slice(errIdx + 13, errEnd).trim() : ""
+                root.showStatus(Translation.tr("Could not load accounts: ") + errText, true)
+            } else if (listIdx >= 0 && rcMatch) {
+                const listJson = raw.slice(listIdx + 9, rcMatch.index)
+                root._applyAccountList(listJson)
             }
-            root.autologinAvailable = status.available
-            root.autologinUser = status.user
-            root.gamingBootUser = status.bootUser
+
+            let status = { available: false, user: "", bootUser: "" }
+            if (autoIdx >= 0) {
+                const autoJson = raw.slice(autoIdx + 14).trim()
+                if (autoJson.length > 0) {
+                    try { status = JSON.parse(autoJson) } catch (e) {}
+                }
+            }
+            root.autologinAvailable = !!status.available
+            root.autologinUser = status.user ?? ""
+            root.gamingBootUser = status.bootUser ?? ""
             root.autologinLoaded = true
+            root._saveCache()
         }
     }
 
@@ -162,7 +229,7 @@ ContentPage {
         stdout: StdioCollector { id: currentUserOut }
         onExited: {
             root.currentUser = currentUserOut.text.trim()
-            helperCheck.running = true
+            accountsProbe.running = true
         }
     }
 
@@ -181,14 +248,8 @@ ContentPage {
                 root.showStatus(Translation.tr("Could not load accounts: ") + listErr.text.trim(), true)
                 return
             }
-            let parsed = []
-            try { parsed = JSON.parse(listOut.text) } catch (e) {
-                root.showStatus(Translation.tr("Could not read the account list."), true)
-                return
-            }
-            parsed = parsed.map(a => Object.assign({}, a, { isCurrent: a.name === root.currentUser }))
-            parsed.sort((a, b) => a.isCurrent ? -1 : (b.isCurrent ? 1 : a.name.localeCompare(b.name)))
-            root.accounts = parsed
+            if (root._applyAccountList(listOut.text))
+                root._saveCache()
         }
     }
 
@@ -230,6 +291,7 @@ ContentPage {
         required property var account
 
         property bool expanded: false
+        property int avatarVersion: SessionCache.getAvatarVersion(account.name)
         // "password", "name", "remove" or "": one form open at a time.
         property string openForm: ""
         // settings.qml reads these two to hold a restart over typed input.
@@ -344,8 +406,7 @@ ContentPage {
                         root.showStatus(Translation.tr("Login image updated. At %1 pixels it may look soft on the login screen.").arg(edge), false)
                     else
                         root.showStatus(Translation.tr("Login image updated!"), false)
-                    faceImage.source = ""
-                    faceImage.source = "file:///var/lib/AccountsService/icons/" + account.name
+                    accountCard.avatarVersion = SessionCache.bumpAvatarVersion(account.name)
                 } else {
                     root.showStatus(root.failure(code, imageApplyErr.text,
                         Translation.tr("Could not update the login image.")), true)
@@ -396,11 +457,11 @@ ContentPage {
                         id: faceImage
                         anchors.fill: parent
                         source: "file:///var/lib/AccountsService/icons/" + account.name
+                            + (accountCard.avatarVersion > 0 ? "?v=" + accountCard.avatarVersion : "")
                         asynchronous: true
                         sourceSize: Qt.size(76, 76)
                         fillMode: Image.PreserveAspectCrop
                         visible: status === Image.Ready
-                        cache: false
                     }
                 }
 
@@ -457,7 +518,7 @@ ContentPage {
                     iconSize: 20
                     color: Appearance.colors.colSubtext
                     rotation: accountCard.expanded ? 180 : 0
-                    Behavior on rotation { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
+                    Behavior on rotation { FastNumberAnimation {} }
                 }
             }
 
