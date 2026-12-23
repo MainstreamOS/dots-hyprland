@@ -95,10 +95,15 @@ function install_file(){
   # NOTE: Do not add prefix `v` or `x` when using this function
   local s=$1
   local t=$2
+  local merged=""
   if [ -f "$t" ];then
     warning_overwrite
+    if [[ "$t" == *-flags.conf ]] && merged=$(flags_with_camera "$s" "$t"); then
+      s="$merged"
+    fi
   fi
   v cp_file "$s" "$t"
+  [[ -z "$merged" ]] || rm -f "$merged"
 }
 function install_file__auto_backup(){
   # NOTE: Do not add prefix `v` or `x` when using this function

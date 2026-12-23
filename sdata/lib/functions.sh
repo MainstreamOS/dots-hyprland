@@ -494,3 +494,26 @@ function dedup_and_sort_listfile(){
     mv -f -- "$temp" "$2"
   fi
 }
+
+# Prints the path of a copy of a release's *-flags.conf with the home copy's camera flag in it, which
+# mainstream-hardware-quirks adds only once. Returns 1 when there is nothing to carry over.
+flags_with_camera() {
+  local repo_file="$1" home_file="$2" feature="WebRtcPipeWireCamera" list on tmp
+  local -a edit
+  list='^(([^#]*[[:space:]])?--enable-features='
+  on="${list}([^[:space:]#]*,)?${feature})([,:<[:space:]]|\$)"
+  grep -qE -- "$on" "$home_file" 2>/dev/null || return 1
+  ! grep -qE -- "$on" "$repo_file" || return 1
+  if grep -qE -- "${list})" "$repo_file"; then
+    edit=(-e "s/${list}[^[:space:]#]*)/\1,${feature}/" -e "s/=,${feature}/=${feature}/")
+  else
+    edit=(-e "\$a --enable-features=${feature}")
+  fi
+  tmp=$(mktemp) || return 1
+  if cp -p "$repo_file" "$tmp" && sed -i -E "${edit[@]}" "$tmp"; then
+    printf '%s' "$tmp"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}

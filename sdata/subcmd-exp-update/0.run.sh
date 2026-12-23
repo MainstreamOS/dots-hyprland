@@ -1379,10 +1379,16 @@ exp_discard_staged() {
 # One file of the release onto its home copy: created when it is missing, and
 # settled through handle_file_conflict when the two differ.
 apply_repo_file() {
-  local repo_file="$1" home_file="$2" label="${3:-$2}"
+  local repo_file="$1" home_file="$2" label="${3:-$2}" merged=""
   ensure_directory "$(dirname "$home_file")" || return 0
   if [[ -f "$home_file" ]]; then
-    cmp -s "$repo_file" "$home_file" && return 0
+    if [[ "$home_file" == *-flags.conf ]] && merged=$(flags_with_camera "$repo_file" "$home_file"); then
+      repo_file="$merged"
+    fi
+    if cmp -s "$repo_file" "$home_file"; then
+      [[ -z "$merged" ]] || rm -f "$merged"
+      return 0
+    fi
     # Clear progress line if showing
     if [[ "$VERBOSE" == false ]] && command -v tput &>/dev/null 2>&1 && [[ ${total_files:-0} -gt 0 ]]; then
       printf "\r%*s\r" "80" "" >&2
@@ -1394,6 +1400,7 @@ apply_repo_file() {
       handle_file_conflict "$repo_file" "$home_file"
       exp_relogin_check "$home_file"
     fi
+    [[ -z "$merged" ]] || rm -f "$merged"
     files_updated=$(( ${files_updated:-0} + 1 ))
   else
     if [[ "$DRY_RUN" == true ]]; then
