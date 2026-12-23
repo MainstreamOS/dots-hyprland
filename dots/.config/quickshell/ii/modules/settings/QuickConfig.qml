@@ -326,8 +326,8 @@ ContentPage {
                         onClicked: {
                             const configured = (Config.options?.background?.slideshow?.folder ?? "").trim();
                             const slideshowDir = configured.length > 0
-                                ? CF.FileUtils.trimFileProtocol(configured)
-                                : `${CF.FileUtils.trimFileProtocol(Directories.pictures)}/Wallpapers`;
+                                ? FileUtils.trimFileProtocol(configured)
+                                : `${FileUtils.trimFileProtocol(Directories.pictures)}/Wallpapers`;
                             slideshowFolderProc.command = ["bash", "-c",
                                 'zenity --file-selection --directory --filename="$1/" --title="$2"',
                                 "--", slideshowDir, Translation.tr("Choose slideshow folder")];
