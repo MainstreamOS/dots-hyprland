@@ -193,7 +193,7 @@ Singleton {
         && (!n.phoneOrigin || NotificationPolicy.panelFor(n) === "notifications")).map(n => ({
         id: "notification:" + n.notificationId, notificationId: n.notificationId,
         summary: n.summary, body: n.body, image: n.image, sourceApp: n.sourceApp, appName: n.appName,
-        appIcon: n.headerIcon, imageRole: n.imageRole, kdeInternalId: n.kdeInternalId,
+        appIcon: n.headerIcon, imageRole: n.imageRole, kdeInternalId: n.kdeInternalId, phoneKey: n.phoneKey,
         phoneOrigin: n.phoneOrigin, actions: n.actions, time: n.time
     }))).sort((a, b) => b.time - a.time)
     readonly property var call: calls[0] ?? null
@@ -218,6 +218,8 @@ Singleton {
         transferSession = false;
         if (selected === "localsend") selected = panels.includes(panelBeforeTransfer) ? panelBeforeTransfer : (panels[0] ?? "");
     }
+    // Lets a reply in progress tell that another alert came in meanwhile.
+    property int notificationAlerts: 0
     function alert(panel) {
         if (!enabled || !panels.includes(panel) || Notifications.silent) return;
         if (["call", "text"].includes(panel) && (!Config.options.bar.island.automaticAlerts || IslandPhonePrivacy.suppressed || !phoneWanted)) return;
@@ -225,6 +227,7 @@ Singleton {
         // Calls and texts retain priority for their alert's duration. A later
         // mirrored notification must not replace the phone event's panel.
         if (panel === "notifications" && (calls.length || (alertOpen && ["call", "text"].includes(selected)))) return;
+        if (panel === "notifications") notificationAlerts++;
         selected = panel;
         alertOpen = true;
         alertTimer.restart();

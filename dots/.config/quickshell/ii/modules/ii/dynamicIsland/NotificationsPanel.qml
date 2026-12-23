@@ -16,11 +16,15 @@ ColumnLayout {
     property int currentIndex: 0
     readonly property var entries: IslandState.notifications
     readonly property string newestId: entries[0]?.id ?? ""
-    onNewestIdChanged: currentIndex = 0
-    readonly property var entry: entries[Math.min(currentIndex, entries.length - 1)] ?? null
+    // While someone is being answered their notification stays the one shown, wherever the list moves it.
+    readonly property var entry: (replyTarget ? entries.find(isReplyTarget) : null)
+        ?? entries[Math.min(currentIndex, entries.length - 1)] ?? null
     readonly property bool privateContact: Boolean(entry?.phoneOrigin && !Config.options.bar.island.showContactName)
     readonly property bool privateBody: Boolean(entry?.phoneOrigin && !Config.options.bar.island.showMessage)
-    onEntriesChanged: currentIndex = Math.max(0, Math.min(currentIndex, entries.length - 1))
+    onEntriesChanged: {
+        if (replyTarget && !entries.some(isReplyTarget)) cancelReply();
+        currentIndex = Math.max(0, Math.min(currentIndex, entries.length - 1));
+    }
 
     readonly property string resolvedIcon: Notifications.resolveAppIcon(root.entry)
     readonly property bool isVectorIcon: resolvedIcon.startsWith("image://icon/")
@@ -175,13 +179,29 @@ ColumnLayout {
     }
 
     property bool replying: false
+    // Whose reply is in the box. The phone's key outlives the id when its service starts over.
+    property var replyTarget: null
+    property int alertsBefore: 0
+    onReplyingChanged: {
+        replyTarget = replying ? entry : null;
+        alertsBefore = IslandState.notificationAlerts;
+    }
+    // A text or call takes the panel's place, and the reply waits with its notification.
+    Component.onCompleted: restoreDraft()
+    Component.onDestruction: if (hasDraft && liveNotif) keepDraft(replyInput.text.trim())
+    function isReplyTarget(e) {
+        return e.notificationId === root.replyTarget.notificationId
+            || (!!e.phoneKey && e.phoneKey === root.replyTarget.phoneKey);
+    }
     signal dismissed()
     readonly property bool hasDraft: replying && replyInput.text.trim().length > 0
     readonly property bool busy: replying || replyInput.focus || replyInput.activeFocus
     readonly property bool needsKeyboardFocus: replying || replyInput.focus || replyInput.activeFocus
 
+    // A reply being typed stays for when the keyboard comes back.
     function releaseFocus(): void {
-        cancelReply();
+        if (root.hasDraft) replyInput.focus = false;
+        else cancelReply();
     }
 
     function focusInlineInput(): void {
@@ -209,14 +229,11 @@ ColumnLayout {
 
     Connections {
         target: root
-        function onNewestIdChanged() { root.cancelReply(); }
-        function onEntryChanged() {
-            if (!root.entry) root.cancelReply();
-            else if (root.liveNotif?.replyDraft && !root.liveNotif?.actionPending) {
-                replyInput.text = root.liveNotif.replyDraft;
-                root.replying = true;
-            }
+        function onNewestIdChanged() {
+            if (!root.replying) root.currentIndex = 0;
         }
+        // Later, as starting a reply decides which entry is shown.
+        function onEntryChanged() { Qt.callLater(root.restoreDraft); }
     }
     Connections {
         target: IslandState
@@ -248,10 +265,33 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    function restoreDraft() {
+        if (root.hasDraft || !root.liveNotif?.replyDraft || root.liveNotif.actionPending) return;
+        replyInput.text = root.liveNotif.replyDraft;
+        root.replying = true;
+    }
+
     function cancelReply() {
+        const at = replyTarget ? entries.findIndex(isReplyTarget) : -1;
+        // An alert that came in during the reply has its turn now.
+        const waiting = replying && IslandState.notificationAlerts !== alertsBefore;
+        if (waiting) currentIndex = 0;
+        else if (at !== -1) currentIndex = at;
         replying = false;
         replyInput.text = "";
         replyInput.focus = false;
+        if (waiting) IslandState.alert("notifications");
+    }
+
+    function keepDraft(text) {
+        liveNotif.replyDraft = text;
+        Notifications.saveSoon();
+    }
+
+    // Closing the box on purpose drops the reply for good, unless it's on its way.
+    function dropReply() {
+        if (liveNotif?.replyDraft && !liveNotif.actionPending) keepDraft("");
+        cancelReply();
     }
 
     function submitReply() {
@@ -428,7 +468,7 @@ ColumnLayout {
                 colBackground: "transparent"
                 colBackgroundHover: Appearance.surfaces.row
                 Accessible.name: Translation.tr("Cancel reply")
-                onClicked: root.cancelReply()
+                onClicked: root.dropReply()
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
                     text: "close"
@@ -452,7 +492,7 @@ ColumnLayout {
                 placeholderText: root.entryReplyPlaceholder || Translation.tr("Reply…")
                 onAccepted: root.submitReply()
                 Keys.onEscapePressed: {
-                    root.cancelReply();
+                    root.dropReply();
                     root.dismissed();
                 }
             }
