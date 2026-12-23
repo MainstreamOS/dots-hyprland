@@ -11,6 +11,7 @@ import sys
 SHELL = Path(__file__).resolve().parents[2]
 SETTINGS = SHELL / "modules/settings"
 OBJECT = re.compile(r"^(?:(?:delegate|sourceComponent):\s*|(component) \w+:\s*)?([A-Z]\w*)\s*\{")
+LOADED = re.compile(r'\bsetSource\("(?:[\w.]+/)*(\w+)\.qml"')
 LABEL = re.compile(r"^(?:(?:readonly )?property string )?(title|text|label|mainText|buttonText|displayName|tooltipText|tooltip|description)\s*:")
 STRING = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
 TRANSLATION_CALL = rf"Translation\.tr\(\s*({STRING})\s*\)"
@@ -30,8 +31,9 @@ NON_NAVIGABLE_TYPES = {"Window", "ApplicationWindow", "QtObject", "ContextMenuIt
 TEXT_TYPES = {"StyledText", "Text", "Label", "Caption", "NoticeBox", "SubtleNoticeBox"}
 ROW_TYPES = {"ConfigRow", "RippleButton"}
 CUSTOM_ROW_LABELS = {
-    "DisplayConfig": {"Mode", "Scale", "Orientation", "Duplicate screen", "Position", "Horizontal Offset", "Vertical Offset",
-                      "Color Management", "HDR Mode", "Calibrate Monitor for HDR", "Fine Tune", "Import ICC Profile", "Intensity"},
+    "DisplayConfig": {"Intensity"},
+    "MonitorSection": {"Mode", "Scale", "Orientation", "Duplicate screen", "Position", "Horizontal Offset", "Vertical Offset",
+                       "Color Management", "HDR Mode", "Calibrate Monitor for HDR", "Fine Tune", "Import ICC Profile"},
     "InterfaceConfig": {"Layout"},
     "PowerConfig": {"Live wallpaper"},
     "SecureBootSection": {"Boot verification"},
@@ -42,8 +44,8 @@ SEARCH_TERMS = {
     ("AccountsConfig", "User Accounts"): ["Change Password", "Change Full Name", "Change Login Image", "Remove Account"],
     ("BarConfig", "Size"): ["Dynamic Island", "closed island size"],
     ("BarConfig", "Panel size"): ["Dynamic Island", "expanded island size"],
-    ("DisplayConfig", "Mode"): ["resolution", "refresh rate"],
-    ("DisplayConfig", "Scale"): ["display scaling", "dpi"],
+    ("MonitorSection", "Mode"): ["resolution", "refresh rate"],
+    ("MonitorSection", "Scale"): ["display scaling", "dpi"],
     ("DisplayConfig", "Night Light"): ["blue light"],
     ("DisplayConfig", "App font size"): ["application text size"],
     ("DisplayConfig", "UI text size"): ["desktop font size"],
@@ -126,6 +128,9 @@ def labels_in(file):
             # One option per line: { displayName: Translation.tr("…"), value: … }
             for match in OPTION_LABEL.finditer(stripped):
                 add_labels(stack[-1][1], match[0], file)
+        elif stack and (loaded := LOADED.search(stripped)):
+            # A Loader stands for the file it is given.
+            stack[-1][1]["type"] = loaded[1]
         elif stack:
             add_labels(stack[-1][1], stripped, file)
     return objects
