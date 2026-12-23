@@ -5,6 +5,7 @@ import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services.core
 
 /*
  * Says so, at most once a week, when Settings > Storage could free a lot of

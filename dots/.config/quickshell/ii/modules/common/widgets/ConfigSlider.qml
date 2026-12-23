@@ -3,8 +3,6 @@ import qs.modules.common
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import qs.services
-
 RowLayout {
     id: root
     spacing: 10

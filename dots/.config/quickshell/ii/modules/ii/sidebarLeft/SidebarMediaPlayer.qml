@@ -14,6 +14,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import qs.modules.common.widgets.shell
 
 // The left sidebar's Media tab: the active player's art, controls and synced
 // lyrics, from pctrade's end4-pC.

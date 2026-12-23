@@ -4,10 +4,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.services.settings
 
 /**
  * Modal dialog to add, edit, or override a keybind.

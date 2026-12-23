@@ -13,6 +13,8 @@ import "IslandText.js" as IslandText
 import "NotificationIcons.js" as NotificationIcons
 import "NotificationLinks.js" as NotificationLinks
 import "NotificationWindowMatch.js" as NotificationWindowMatch
+import qs.services.core
+import qs.services.settings
 
 /**
  * Provides extra features not in Quickshell.Services.Notifications:
@@ -842,6 +844,16 @@ Singleton {
                 console.log("[Notifications] Error loading file: " + error)
             }
             root.historyLoaded()
+        }
+    }
+
+    Connections {
+        target: GlobalStates
+        function onSidebarRightOpenChanged() {
+            if (GlobalStates.sidebarRightOpen) {
+                root.timeoutAll();
+                root.markAllRead();
+            }
         }
     }
 }

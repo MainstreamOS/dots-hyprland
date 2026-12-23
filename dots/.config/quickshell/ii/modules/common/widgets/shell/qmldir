@@ -1,0 +1,19 @@
+module qs.modules.common.widgets.shell
+CliphistImage 1.0 CliphistImage.qml
+ClockTimePicker 1.0 ClockTimePicker.qml
+DurationPicker 1.0 DurationPicker.qml
+FullscreenPolkitWindow 1.0 FullscreenPolkitWindow.qml
+HdrScreencopyView 1.0 HdrScreencopyView.qml
+Lyrics 1.0 Lyrics.qml
+NotificationActionButton 1.0 NotificationActionButton.qml
+NotificationAppIcon 1.0 NotificationAppIcon.qml
+NotificationGroup 1.0 NotificationGroup.qml
+NotificationGroupExpandButton 1.0 NotificationGroupExpandButton.qml
+NotificationItem 1.0 NotificationItem.qml
+NotificationListView 1.0 NotificationListView.qml
+ScreenWallpaperSource 1.0 ScreenWallpaperSource.qml
+SecondaryTabBar 1.0 SecondaryTabBar.qml
+SidebarPreviewSource 1.0 SidebarPreviewSource.qml
+TodoCycleCard 1.0 TodoCycleCard.qml
+ToolbarTabBar 1.0 ToolbarTabBar.qml
+UpdateDot 1.0 UpdateDot.qml

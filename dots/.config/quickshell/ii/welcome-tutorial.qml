@@ -22,11 +22,12 @@ import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.services.settings
 
 ApplicationWindow {
     id: root

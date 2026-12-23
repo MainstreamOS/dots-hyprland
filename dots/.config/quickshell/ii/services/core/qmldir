@@ -1,0 +1,16 @@
+module qs.services.core
+singleton AppSearch 1.0 AppSearch.qml
+singleton AutostartApps 1.0 AutostartApps.qml
+singleton BackdropPresets 1.0 BackdropPresets.qml
+singleton DateTime 1.0 DateTime.qml
+singleton DefaultApps 1.0 DefaultApps.qml
+singleton FileSharing 1.0 FileSharing.qml
+singleton GamingTuning 1.0 GamingTuning.qml
+HelperStatus 1.0 HelperStatus.qml
+singleton HyprlandConfig 1.0 HyprlandConfig.qml
+singleton MaterialThemeLoader 1.0 MaterialThemeLoader.qml
+singleton RoundedCorners 1.0 RoundedCorners.qml
+singleton SystemKernels 1.0 SystemKernels.qml
+singleton SystemSecurity 1.0 SystemSecurity.qml
+singleton Translation 1.0 Translation.qml
+singleton Transparency 1.0 Transparency.qml

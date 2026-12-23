@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services.settings
 
 /**
  * Calendar events from evolution-data-server — the same calendars GNOME

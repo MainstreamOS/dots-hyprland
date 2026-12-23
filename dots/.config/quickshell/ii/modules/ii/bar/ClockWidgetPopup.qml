@@ -5,6 +5,7 @@ import qs.modules.ii.sidebarRight.calendar
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.modules.common.widgets.shell
 
 StyledPopup {
     id: root

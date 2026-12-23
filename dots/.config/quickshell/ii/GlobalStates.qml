@@ -1,5 +1,4 @@
 import qs.modules.common
-import qs.services
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -9,9 +8,9 @@ pragma ComponentBehavior: Bound
 
 Singleton {
     id: root
-    readonly property bool hdrActive: HyprlandData.monitors.some(m =>
-        m.colorManagementPreset === "hdr" || m.colorManagementPreset === "hdredid"
-    )
+    // Bound by shell.qml from HyprlandData.monitors so GlobalStates stays
+    // decoupled from shell-only services.
+    property bool hdrActive: false
     property bool barOpen: true
     // The dock's edge rule lives in Appearance, which cannot reach this file,
     // and the Hug dock is free of the bar's edge while the bar is put away.
@@ -227,13 +226,14 @@ Singleton {
 
     onSidebarRightOpenChanged: {
         if (GlobalStates.sidebarRightOpen) {
-            Notifications.timeoutAll();
-            Notifications.markAllRead();
             if (Appearance.sizes.sidebarsShareEdge) {
                 GlobalStates.sidebarLeftOpen = false;
             }
         }
     }
+
+    // Handled by shell.qml so GlobalStates does not import shell-only services.
+    signal receiveViewToggleRequested()
 
     // Right-click on the bar media widget (and the localsend IPC) lands
     // here. First use arms the receiver and opens its panel; once armed it
@@ -241,19 +241,7 @@ Singleton {
     // in-flight transfer) is stopped exclusively by the panel's Turn off
     // button, so hiding the panel can never end a receive.
     function toggleReceiveView() {
-        if (!LocalSend.receiveActive) {
-            LocalSend.startReceive();
-            GlobalStates.mediaReceiveActive = true;
-            GlobalStates.mediaControlsOpen = true;
-            return;
-        }
-        const showing = GlobalStates.mediaControlsOpen && GlobalStates.mediaReceiveActive;
-        if (showing) {
-            GlobalStates.mediaControlsOpen = false;
-        } else {
-            GlobalStates.mediaReceiveActive = true;
-            GlobalStates.mediaControlsOpen = true;
-        }
+        root.receiveViewToggleRequested();
     }
 
     // The bar's network widget. It puts an open sidebar away, the way the
@@ -265,28 +253,6 @@ Singleton {
         }
         GlobalStates.sidebarRightOpen = true;
         GlobalStates.sidebarRightWifiRequested = true;
-    }
-
-    onMediaControlsOpenChanged: {
-        if (!GlobalStates.mediaControlsOpen) {
-            // Keep transfer state while a send is in flight so the user can
-            // reopen the popup to check progress. Other states (idle / sent /
-            // error) clear so the next bar click goes back to the player and
-            // a stale Error doesn't bleed into the next session.
-            if (LocalSend.state !== LocalSend.stateSending) {
-                GlobalStates.mediaTransferActive = false;
-                GlobalStates.mediaTransferUrls = [];
-                LocalSend.reset();
-            }
-            // The receive VIEW resets on close, but the receiver itself stays
-            // armed — closing the popup must not stop accepting files. An
-            // in-flight incoming session keeps the view so reopening the
-            // popup (or the next auto-open) lands back on live progress.
-            if (!LocalSend.receiveSessionActive) {
-                GlobalStates.mediaReceiveActive = false;
-                LocalSend.receiveClearDone();
-            }
-        }
     }
 
     Connections {

@@ -141,7 +141,7 @@ check "PKGBUILD installs the policy among the polkit actions" \
 # Settings has its own text for every exit code past bad usage.
 for code in $(sed -nE 's/^#   ([0-9]+) .*/\1/p' "$HELPER_SCRIPT"); do
     (( code >= 3 )) || continue
-    check "Settings explains exit code $code" grep -qE "^ *case $code:" "$REPO_ROOT/dots/.config/quickshell/ii/services/SystemKernels.qml"
+    check "Settings explains exit code $code" grep -qE "^ *case $code:" "$REPO_ROOT/dots/.config/quickshell/ii/services/core/SystemKernels.qml"
 done
 check "bash -n helper-common.sh" bash -n "$SCRIPT_DIR/helper-common.sh"
 check "PKGBUILD lists the shared helper code" grep -qx '  helper-common.sh' "$PKGBUILD_FILE"

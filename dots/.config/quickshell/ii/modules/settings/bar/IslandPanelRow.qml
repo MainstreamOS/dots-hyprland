@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services.settings
 
 // One panel in the Island's list. A hidden one greys out, and has no place in the order to move.
 ConfigSwitch {

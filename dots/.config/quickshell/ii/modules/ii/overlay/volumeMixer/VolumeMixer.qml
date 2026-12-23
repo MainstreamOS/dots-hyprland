@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.overlay
 import qs.modules.ii.sidebarRight.volumeMixer
+import qs.modules.common.widgets.shell
 
 StyledOverlayWidget {
     id: root

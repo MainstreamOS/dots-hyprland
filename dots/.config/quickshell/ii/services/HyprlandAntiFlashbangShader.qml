@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 
 import qs.modules.common.models.hyprland
+import qs.services.core
 
 Singleton {
     id: root

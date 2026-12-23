@@ -11,6 +11,7 @@ import Quickshell
 import Quickshell.Widgets
 import Quickshell.Wayland
 import "scrolling.js" as Scrolling
+import qs.modules.common.widgets.shell
 
 Item {
     id: root

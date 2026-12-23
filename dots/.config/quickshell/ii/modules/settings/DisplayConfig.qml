@@ -4,12 +4,13 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.display
 import "display/display_cache.js" as DisplayCache
+import qs.services.settings
 
 ContentPage {
     id: displayConfigPage

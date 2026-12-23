@@ -1,0 +1,4 @@
+module qs.modules.ii.background.transitions
+singleton TransitionEffects 1.0 TransitionEffects.qml
+TransitionShader 1.0 TransitionShader.qml
+WallpaperTransitionPreview 1.0 WallpaperTransitionPreview.qml

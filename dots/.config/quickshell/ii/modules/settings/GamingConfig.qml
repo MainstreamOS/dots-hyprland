@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.kernel
 import qs.modules.settings.security
+import qs.services.settings
 
 ContentPage {
     id: root

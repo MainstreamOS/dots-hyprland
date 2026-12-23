@@ -12,6 +12,7 @@ import qs.services.ai
 import "ai/sink.js" as Sink
 import "ai/sessions.js" as Sessions
 import "ai/catalog.js" as Catalog
+import qs.services.core
 
 /**
  * Basic service to handle LLM chats. Supports Google's and OpenAI's API formats.

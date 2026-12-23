@@ -4,6 +4,7 @@ import qs.services
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets.shell
 
 Item {
     id: root

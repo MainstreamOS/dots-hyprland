@@ -12,6 +12,7 @@ import Quickshell.Services.Mpris
 import "mpris-selection.js" as Selection
 import "mpris-capabilities.js" as Capabilities
 import qs.modules.common
+import qs.services.core
 
 /**
  * A service that provides easy access to the active Mpris player.

@@ -6,6 +6,7 @@ import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.modules.common.widgets.shell
 
 FullscreenPolkitWindow {
     id: root

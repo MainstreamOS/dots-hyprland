@@ -2,8 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Window
-import qs.services
-
+import qs.services.core
 // HDR Calibration Wizard
 // Opened fullscreen by DisplayConfig when the user clicks "Calibrate Monitor for HDR".
 // Exposes seven writable properties (one per Hyprland HDR luminance setting) and emits

@@ -13,6 +13,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
 import "layout.js" as Layout
+import qs.modules.common.widgets.shell
 
 Item {
     id: root

@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import qs.services.core
 
 /**
  * Paints the window border from two roles of the current palette.

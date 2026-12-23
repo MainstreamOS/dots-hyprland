@@ -7,6 +7,7 @@ import qs.modules.common.functions
 import Quickshell;
 import Quickshell.Io;
 import QtQuick;
+import qs.services.settings
 
 /**
  * To-do list manager. Local items live in a JSON file; on systems with

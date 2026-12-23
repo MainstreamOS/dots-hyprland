@@ -7,6 +7,7 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import qs.modules.common.widgets.shell
 
 Scope {
     id: notificationPopup

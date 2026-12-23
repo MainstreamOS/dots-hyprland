@@ -1,6 +1,6 @@
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.services
+import qs.services.core
 import QtQuick
 import QtQuick.Layouts
 import Quickshell

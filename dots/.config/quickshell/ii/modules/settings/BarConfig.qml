@@ -2,12 +2,13 @@ import qs
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.bar
 import qs.modules.settings.services
+import qs.services.settings
 
 ContentPage {
     id: root

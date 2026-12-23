@@ -1,6 +1,5 @@
 import QtQuick
-import qs.services
-
+import qs.services.core
 // One confirmation open at a time, closed when a watched service starts a change.
 QtObject {
     id: root

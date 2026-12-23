@@ -4,6 +4,7 @@ import qs.modules.common.widgets
 import qs.services
 import QtQuick
 import QtQuick.Layouts
+import qs.modules.common.widgets.shell
 
 /*
  * Shows only while a Mainstream release is waiting, with a dot whose colour

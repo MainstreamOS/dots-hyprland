@@ -1,5 +1,5 @@
 import QtQuick
-import qs.services
+import qs.services.settings
 import qs.services.network
 
 // The Wi-Fi networks as one view shows them. While one of them asks for a

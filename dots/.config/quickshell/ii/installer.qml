@@ -11,12 +11,13 @@ import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.services.network
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.widgets
 import "modules/settings/connectivity"
+import qs.services.settings
 
 ApplicationWindow {
     id: root

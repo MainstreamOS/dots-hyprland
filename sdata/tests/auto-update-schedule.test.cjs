@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
 
-const source = path.resolve(__dirname, '../../dots/.config/quickshell/ii/services/AutoUpdateSchedule.js');
+const source = path.resolve(__dirname, '../../dots/.config/quickshell/ii/services/settings/AutoUpdateSchedule.js');
 const cases = path.resolve(__dirname, 'auto-update-service/schedule-cases.js');
 
 function load(file) {

@@ -1,5 +1,5 @@
 import QtQuick
-import qs.services
+import qs.services.core
 import qs.modules.common
 
 /**

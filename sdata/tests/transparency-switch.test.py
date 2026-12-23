@@ -108,7 +108,7 @@ end
     def test_shell_switches_live(self):
         # The shell's own command, run against a stub hyprctl, then the Lua it sends replayed
         # in the loaded config: the flag, the window rule and the title bar all follow.
-        service = (CONFIG / 'quickshell/ii/services/Transparency.qml').read_text()
+        service = (CONFIG / 'quickshell/ii/services/core/Transparency.qml').read_text()
         script = re.search(r'writer\.command = \["sh", "-c", \'([^\']+)\'', service).group(1)
         template, tail = re.search(r'`(hl\.window_rule\([^`]+)`\s*\+ "([^"]+)"', service).groups()
         stub = self.home / 'bin'

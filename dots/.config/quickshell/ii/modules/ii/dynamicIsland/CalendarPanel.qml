@@ -5,6 +5,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import "../sidebarRight/calendar/calendar_layout.js" as CalendarLayout
+import qs.modules.common.widgets.shell
 
 ColumnLayout {
     id: root

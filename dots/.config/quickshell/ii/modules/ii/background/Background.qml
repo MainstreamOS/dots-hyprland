@@ -28,6 +28,7 @@ import qs.modules.ii.background.widgets.worldclock
 import qs.modules.ii.background.widgets.notes
 import qs.modules.ii.background.widgets.todo
 import qs.modules.ii.background.widgets.timers
+import qs.modules.ii.background.transitions
 
 Variants {
     id: root

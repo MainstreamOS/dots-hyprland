@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common.functions
-import qs.services
+import qs.services.core
 pragma Singleton
 pragma ComponentBehavior: Bound
 

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Services.Polkit
+import qs.services.core
 
 Singleton {
     id: root

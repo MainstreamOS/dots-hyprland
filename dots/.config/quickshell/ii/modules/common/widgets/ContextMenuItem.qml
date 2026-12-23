@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common
 
 // One row of a context menu: an icon and a label, with the menu's own hover

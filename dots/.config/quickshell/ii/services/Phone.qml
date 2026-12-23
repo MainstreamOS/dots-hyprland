@@ -12,6 +12,7 @@ import "PhoneIdentity.js" as Identity
 import "IslandPhoneHistory.js" as History
 import "PhoneConversationVisibility.js" as ConversationVisibility
 import "PhoneSetup.js" as Setup
+import qs.services.core
 
 /**
  * Paired phones through KDE Connect or rust-connect, for the Phone tab, the

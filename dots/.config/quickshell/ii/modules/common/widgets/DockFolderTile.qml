@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Widgets
-import qs.services
+import qs.services.core
 import qs.modules.common
 
 // A dock folder's face: up to four of its apps on a small tile.

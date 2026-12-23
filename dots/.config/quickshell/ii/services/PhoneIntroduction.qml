@@ -7,6 +7,7 @@ import Quickshell.Bluetooth
 import Quickshell.Io
 import qs.modules.common
 import "PhoneSetup.js" as Setup
+import qs.services.core
 
 Singleton {
     id: root

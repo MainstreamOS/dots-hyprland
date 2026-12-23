@@ -1,8 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import qs.services
-
+import qs.services.core
 /**
  * Dispatcher category metadata for the keybinds editor.
  *

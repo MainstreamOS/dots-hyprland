@@ -2,13 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions as CF
 import qs.modules.common.widgets
 import qs.modules.settings.windowrules
 import qs.modules.settings.bar
 import "../common/widgets/appearance_probe_cache.js" as ProbeCache
+import qs.services.settings
 
 ContentPage {
     id: root

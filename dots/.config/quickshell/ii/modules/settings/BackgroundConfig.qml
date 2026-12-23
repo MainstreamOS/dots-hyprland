@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.background
+import qs.modules.ii.background.transitions
 import Quickshell
 import Quickshell.Io
+import qs.services.settings
 
 ContentPage {
     id: backgroundRoot

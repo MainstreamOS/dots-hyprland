@@ -15,6 +15,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import "scrolling.js" as Scrolling
 import "launcher-layout.js" as LauncherLayout
+import qs.modules.common.widgets.shell
 
 Scope {
     id: overviewScope

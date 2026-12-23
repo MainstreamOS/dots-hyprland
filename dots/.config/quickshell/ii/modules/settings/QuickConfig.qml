@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -324,9 +324,13 @@ ContentPage {
                             text: Translation.tr("Rotate the wallpaper through a folder's images")
                         }
                         onClicked: {
+                            const configured = (Config.options?.background?.slideshow?.folder ?? "").trim();
+                            const slideshowDir = configured.length > 0
+                                ? CF.FileUtils.trimFileProtocol(configured)
+                                : `${CF.FileUtils.trimFileProtocol(Directories.pictures)}/Wallpapers`;
                             slideshowFolderProc.command = ["bash", "-c",
                                 'zenity --file-selection --directory --filename="$1/" --title="$2"',
-                                "--", WallpaperSlideshow.folder, Translation.tr("Choose slideshow folder")];
+                                "--", slideshowDir, Translation.tr("Choose slideshow folder")];
                             slideshowFolderProc.running = false;
                             slideshowFolderProc.running = true;
                         }

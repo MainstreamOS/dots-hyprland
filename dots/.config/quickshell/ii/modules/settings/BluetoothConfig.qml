@@ -3,10 +3,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Bluetooth
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import "connectivity"
+import qs.services.settings
 
 ContentPage {
     id: root

@@ -3,11 +3,12 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.cards
 import qs.modules.common.functions as CF
+import qs.services.settings
 
 ContentPage {
     id: root

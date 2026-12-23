@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.display

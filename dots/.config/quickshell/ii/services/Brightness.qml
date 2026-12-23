@@ -11,6 +11,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import QtQuick
 import "backlight-device.js" as BacklightDevice
+import qs.services.settings
 
 /**
  * For managing brightness of monitors. Supports both brightnessctl and ddcutil.

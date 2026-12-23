@@ -1,0 +1,24 @@
+module qs.services.settings
+singleton Audio 1.0 Audio.qml
+singleton AutoUpdate 1.0 AutoUpdate.qml
+singleton Battery 1.0 Battery.qml
+BluetoothProfileReconnect 1.0 BluetoothProfileReconnect.qml
+singleton BluetoothStatus 1.0 BluetoothStatus.qml
+singleton GreeterAppearance 1.0 GreeterAppearance.qml
+singleton HyprlandData 1.0 HyprlandData.qml
+singleton HyprlandKeybindsRaw 1.0 HyprlandKeybindsRaw.qml
+singleton Hyprsunset 1.0 Hyprsunset.qml
+singleton IslandPanels 1.0 IslandPanels.qml
+singleton Location 1.0 Location.qml
+singleton MonitorWallpapers 1.0 MonitorWallpapers.qml
+singleton Network 1.0 Network.qml
+singleton ReleaseUpdates 1.0 ReleaseUpdates.qml
+singleton SolarSchedule 1.0 SolarSchedule.qml
+singleton Tearing 1.0 Tearing.qml
+singleton ThemeLibrary 1.0 ThemeLibrary.qml
+singleton ThemeManager 1.0 ThemeManager.qml
+singleton TitleBars 1.0 TitleBars.qml
+singleton Updates 1.0 Updates.qml
+singleton WallpaperSlideshow 1.0 WallpaperSlideshow.qml
+singleton Wallpapers 1.0 Wallpapers.qml
+singleton WorldClock 1.0 WorldClock.qml

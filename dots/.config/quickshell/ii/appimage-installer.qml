@@ -13,7 +13,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets

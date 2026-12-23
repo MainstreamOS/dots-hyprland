@@ -1,8 +1,7 @@
 import QtQuick
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.services
-
+import qs.services.core
 /**
  * A surface's wallpaper blur, cut to the surface it sits behind and
  * the curves it grows. The surface's own color goes on top of it, so that color

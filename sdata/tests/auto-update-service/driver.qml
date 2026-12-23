@@ -6,7 +6,7 @@ import qs.services
 import qs.modules.common
 import "autest-cases.js" as Cases
 import "autest-schedule.js" as ScheduleCases
-import "services/AutoUpdateSchedule.js" as Schedule
+import "services/settings/AutoUpdateSchedule.js" as Schedule
 
 // Runs one case of the automatic updates tests against the real service. The test sets the
 // clock and what the service would read from the desktop, calls its tick, waits until

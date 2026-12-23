@@ -12,15 +12,11 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions as CF
 import "modules/settings/settings-search.js" as SettingsSearch
-// The Background page previews the wallpaper transitions; pages load by path,
-// so the module has to be named here for the scanner to find it.
-import qs.modules.ii.background
-
 ApplicationWindow {
     id: root
     property real contentPadding: 8

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common.widgets
 
 // Why a helper service's settings can't be read or changed right now.

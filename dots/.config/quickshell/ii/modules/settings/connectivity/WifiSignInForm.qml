@@ -2,10 +2,11 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.services.network
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services.settings
 
 // The sign-in for a network that asks for a user name (WPA-Enterprise, 802.1X),
 // such as eduroam. The password goes to Network.signIn and is cleared here.

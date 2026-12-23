@@ -7,7 +7,7 @@
 ////@ pragma Env QT_SCALE_FACTOR=1
 
 import "modules/common"
-import "services"
+import qs.services
 import "panelFamilies"
 
 import qs.modules.common.functions as CF
@@ -119,6 +119,42 @@ ShellRoot {
             if (GlobalStates.screenLocked) unlockedReloadTimer.stop()
             else unlockedReloadTimer.restart()
         }
+        function onReceiveViewToggleRequested() {
+            if (!LocalSend.receiveActive) {
+                LocalSend.startReceive();
+                GlobalStates.mediaReceiveActive = true;
+                GlobalStates.mediaControlsOpen = true;
+                return;
+            }
+            const showing = GlobalStates.mediaControlsOpen && GlobalStates.mediaReceiveActive;
+            if (showing) {
+                GlobalStates.mediaControlsOpen = false;
+            } else {
+                GlobalStates.mediaReceiveActive = true;
+                GlobalStates.mediaControlsOpen = true;
+            }
+        }
+        function onMediaControlsOpenChanged() {
+            if (!GlobalStates.mediaControlsOpen) {
+                if (LocalSend.state !== LocalSend.stateSending) {
+                    GlobalStates.mediaTransferActive = false;
+                    GlobalStates.mediaTransferUrls = [];
+                    LocalSend.reset();
+                }
+                if (!LocalSend.receiveSessionActive) {
+                    GlobalStates.mediaReceiveActive = false;
+                    LocalSend.receiveClearDone();
+                }
+            }
+        }
+    }
+
+    Binding {
+        target: GlobalStates
+        property: "hdrActive"
+        value: HyprlandData.monitors.some(m =>
+            m.colorManagementPreset === "hdr" || m.colorManagementPreset === "hdredid"
+        )
     }
 
     // Started by every unlock, and a release meanwhile waits for it, so the unlock

@@ -4,8 +4,7 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
-import qs.services
-
+import qs.services.core
 Rectangle {
     id: root
 

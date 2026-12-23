@@ -2,8 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import qs.services
-
+import qs.services.core
 // The AI execution modes in one table. Kept free of Ai so the Settings
 // process can load it.
 Singleton {

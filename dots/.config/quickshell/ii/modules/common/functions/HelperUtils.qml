@@ -1,7 +1,6 @@
 pragma Singleton
 import Quickshell
-import qs.services
-
+import qs.services.core
 // What a page shows when a root helper it ran through pkexec fails.
 Singleton {
     id: root

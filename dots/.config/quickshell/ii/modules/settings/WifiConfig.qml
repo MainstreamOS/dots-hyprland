@@ -3,13 +3,14 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.models
 import qs.modules.common.widgets
 import "connectivity"
 import "hardware_cache.js" as HardwareCache
+import qs.services.settings
 
 ContentPage {
     id: root

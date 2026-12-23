@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services.settings
 
 ColumnLayout {
     id: root

@@ -4,10 +4,11 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import "hardware_cache.js" as HardwareCache
+import qs.services.settings
 
 ContentPage {
     id: root

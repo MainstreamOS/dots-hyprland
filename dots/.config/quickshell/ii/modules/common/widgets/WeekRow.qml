@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import qs.services
+import qs.services.core
 import qs.modules.common.functions
 
 RowLayout {

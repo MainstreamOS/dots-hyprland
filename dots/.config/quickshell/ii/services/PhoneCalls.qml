@@ -5,6 +5,7 @@ import Quickshell.Bluetooth
 import Quickshell.Io
 import qs.modules.common
 import "PhoneIdentity.js" as Identity
+import qs.services.core
 
 /**
  * Calls over Bluetooth hands-free (PipeWire or oFono) and iPhone alerts

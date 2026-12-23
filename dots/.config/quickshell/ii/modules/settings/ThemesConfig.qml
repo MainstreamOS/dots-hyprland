@@ -5,11 +5,12 @@ import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Io
-import qs.services
+import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import "../common/widgets/thumbnail_cache.js" as ThumbnailCache
+import qs.services.settings
 
 ContentPage {
     id: root

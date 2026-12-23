@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Hyprland
 import qs
 import qs.modules.common
+import qs.services.settings
 
 Singleton {
     id: root

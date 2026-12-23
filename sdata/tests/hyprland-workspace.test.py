@@ -91,7 +91,7 @@ assert(restored and active==previous, 'Distinct nonnumeric workspaces must not c
             self.assertEqual(selector(workspace), expected)
 
     def test_special_workspace_guards(self):
-        source = (CONFIG / 'quickshell/ii/services/HyprlandData.qml').read_text()
+        source = (CONFIG / 'quickshell/ii/services/settings/HyprlandData.qml').read_text()
         fn = source[source.index('    function isSpecialWorkspace('):source.index('    function toplevelsForWorkspace(')]
         run(['node','-'], fn + '''
 const assert=require('node:assert/strict');
@@ -141,7 +141,7 @@ for (const edge of [1, 3]) {
 """)
 
     def test_fullscreen_membership_uses_addresses(self):
-        source = (CONFIG / 'quickshell/ii/services/HyprlandData.qml').read_text()
+        source = (CONFIG / 'quickshell/ii/services/settings/HyprlandData.qml').read_text()
         functions = source[source.index('    function isSpecialWorkspace('):source.index('    function toplevelsForWorkspace(')]
         run(['node','-'], functions + '''
 const assert=require('node:assert/strict');
