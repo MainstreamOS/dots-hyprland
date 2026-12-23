@@ -67,12 +67,10 @@ ContentPage {
         ConfigSwitch {
             buttonIcon: "slideshow"
             text: Translation.tr("Change the wallpaper automatically")
+            tooltipText: Translation.tr("Rotate through the wallpapers in the slideshow folder automatically")
             checked: Config.options.background.slideshow.enable
             onCheckedChanged: {
                 Config.options.background.slideshow.enable = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Rotate through the wallpapers in the slideshow folder automatically")
             }
         }
 
@@ -81,23 +79,19 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "shuffle"
                 text: Translation.tr("Shuffle")
+                tooltipText: Translation.tr("Off, wallpapers follow the folder in name order.")
                 checked: Config.options.background.slideshow.shuffle
                 onCheckedChanged: {
                     Config.options.background.slideshow.shuffle = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Off, wallpapers follow the folder in name order.")
                 }
             }
             ConfigSwitch {
                 buttonIcon: "palette"
                 text: Translation.tr("Recolor the desktop each time")
+                tooltipText: Translation.tr("Change the UI color for each new wallpaper.")
                 checked: Config.options.background.slideshow.recolor
                 onCheckedChanged: {
                     Config.options.background.slideshow.recolor = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Change the UI color for each new wallpaper.")
                 }
             }
         }
@@ -342,486 +336,498 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            visible: settingsClock.digitalPresent
-            title: Translation.tr("Digital clock settings")
-            tooltip: Translation.tr("Font width and roundness settings are only available for some fonts like Google Sans Flex")
-
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "vertical_distribute"
-                    text: Translation.tr("Vertical")
-                    checked: Config.options.background.widgets.clock.digital.vertical
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.digital.vertical = checked;
-                    }
-                }
-                ConfigSwitch {
-                    buttonIcon: "animation"
-                    text: Translation.tr("Animate time change")
-                    checked: Config.options.background.widgets.clock.digital.animateChange
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.digital.animateChange = checked;
-                    }
-                }
-            }
-
-            ConfigRow {
-                uniform: true
-
-                ConfigSwitch {
-                    buttonIcon: "date_range"
-                    text: Translation.tr("Show date")
-                    checked: Config.options.background.widgets.clock.digital.showDate
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.digital.showDate = checked;
-                    }
-                }
-                ConfigSwitch {
-                    buttonIcon: "activity_zone"
-                    text: Translation.tr("Use adaptive alignment")
-                    checked: Config.options.background.widgets.clock.digital.adaptiveAlignment
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.digital.adaptiveAlignment = checked;
-                    }
-                    StyledToolTip {
-                        text: Translation.tr("Aligns the date and quote to left, center or right depending on its position on the screen.")
-                    }
-                }
-            }
-
-            ColorField {
-                text: Translation.tr("Color")
-                allowEmpty: true
-                buttonIcon: "palette"
-                value: Config.options.background.widgets.clock.digital.color
-                fallback: String(Appearance.colors.colOnLayer0)
-                onEdited: newValue => {
-                    Config.options.background.widgets.clock.digital.color = newValue;
-                }
-            }
-
-            ConfigResetButton {
-                visible: Config.options.background.widgets.clock.digital.color !== ""
-                Layout.leftMargin: 8
-                buttonText: Translation.tr("Use the default color")
-                onClicked: {
-                    Config.options.background.widgets.clock.digital.color = "";
-                }
-            }
-
-            FontPicker {
-                value: Config.options.background.widgets.clock.digital.font.family
-                onFontSelected: family => {
-                    Config.options.background.widgets.clock.digital.font.family = family;
-                }
-            }
-
-            ConfigSlider {
-                text: Translation.tr("Font weight")
-                value: Config.options.background.widgets.clock.digital.font.weight
-                usePercentTooltip: false
-                buttonIcon: "format_bold"
-                from: 1
-                to: 1000
-                stopIndicatorValues: [350]
-                onMoved: {
-                    Config.options.background.widgets.clock.digital.font.weight = value;
-                }
-            }
-
-            ConfigSlider {
-                text: Translation.tr("Font size")
-                value: Config.options.background.widgets.clock.digital.font.size
-                usePercentTooltip: false
-                buttonIcon: "format_size"
-                from: 50
-                to: 700
-                stopIndicatorValues: [90]
-                onMoved: {
-                    Config.options.background.widgets.clock.digital.font.size = value;
-                }
-            }
-
-            ConfigSlider {
-                text: Translation.tr("Font width")
-                value: Config.options.background.widgets.clock.digital.font.width
-                usePercentTooltip: false
-                buttonIcon: "fit_width"
-                from: 25
-                to: 125
-                stopIndicatorValues: [100]
-                onMoved: {
-                    Config.options.background.widgets.clock.digital.font.width = value;
-                }
-            }
-            ConfigSlider {
-                text: Translation.tr("Font roundness")
-                value: Config.options.background.widgets.clock.digital.font.roundness
-                usePercentTooltip: false
-                buttonIcon: "line_curve"
-                from: 0
-                to: 100
-                onMoved: {
-                    Config.options.background.widgets.clock.digital.font.roundness = value;
-                }
-            }
+        Loader {
+            Layout.fillWidth: true
+            active: settingsClock.digitalPresent || settingsClock.cookiePresent || settingsClock.stylePresent("pixel")
+            visible: active
+            sourceComponent: settingsClock.digitalPresent ? digitalClockSettingsComponent
+                : settingsClock.cookiePresent ? cookieClockSettingsComponent
+                : settingsClock.stylePresent("pixel") ? pixelClockSettingsComponent : null
         }
 
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Cookie clock settings")
+        Component {
+            id: digitalClockSettingsComponent
+            ColumnLayout {
+                spacing: 4
+                ContentSubsection {
+                    title: Translation.tr("Digital clock settings")
+                    tooltip: Translation.tr("Font width and roundness settings are only available for some fonts like Google Sans Flex")
 
-            ConfigSlider {
-                text: Translation.tr("Size")
-                buttonIcon: "format_size"
-                value: Config.options.background.widgets.clock.cookie.size
-                from: 0.5
-                to: 3
-                stopIndicatorValues: [1]
-                onMoved: {
-                    Config.options.background.widgets.clock.cookie.size = Math.round(value * 20) / 20;
-                }
-            }
-
-            ConfigSwitch {
-                buttonIcon: "wand_stars"
-                text: Translation.tr("Auto styling with Gemini")
-                checked: Config.options.background.widgets.clock.cookie.aiStyling
-                onCheckedChanged: {
-                    Config.options.background.widgets.clock.cookie.aiStyling = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Uses Gemini to categorize the wallpaper then picks a preset based on it.\nYou'll need to set Gemini API key on the left sidebar first.\nImages are downscaled for performance, but just to be safe,\ndo not select wallpapers with sensitive information.")
-                }
-            }
-
-            ConfigSwitch {
-                buttonIcon: "airwave"
-                text: Translation.tr("Use old sine wave cookie implementation")
-                checked: Config.options.background.widgets.clock.cookie.useSineCookie
-                onCheckedChanged: {
-                    Config.options.background.widgets.clock.cookie.useSineCookie = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Looks a bit softer and more consistent with different number of sides,\nbut has less impressive morphing")
-                }
-            }
-
-            ConfigSpinBox {
-                icon: "add_triangle"
-                text: Translation.tr("Sides")
-                value: Config.options.background.widgets.clock.cookie.sides
-                from: 0
-                to: 40
-                stepSize: 1
-                onValueChanged: {
-                    Config.options.background.widgets.clock.cookie.sides = value;
-                }
-            }
-
-            ConfigSwitch {
-                buttonIcon: "autoplay"
-                text: Translation.tr("Constantly rotate")
-                checked: Config.options.background.widgets.clock.cookie.constantlyRotate
-                onCheckedChanged: {
-                    Config.options.background.widgets.clock.cookie.constantlyRotate = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Makes the clock always rotate. This is extremely expensive\n(expect 50% usage on Intel UHD Graphics) and thus impractical.")
-                }
-            }
-
-            ConfigRow {
-
-                ConfigSwitch {
-                    enabled: Config.options.background.widgets.clock.cookie.dialNumberStyle === "dots" || Config.options.background.widgets.clock.cookie.dialNumberStyle === "full"
-                    buttonIcon: "brightness_7"
-                    text: Translation.tr("Hour marks")
-                    checked: Config.options.background.widgets.clock.cookie.hourMarks
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.cookie.hourMarks = checked;
+                    ConfigRow {
+                        uniform: true
+                        ConfigSwitch {
+                            buttonIcon: "vertical_distribute"
+                            text: Translation.tr("Vertical")
+                            checked: Config.options.background.widgets.clock.digital.vertical
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.digital.vertical = checked;
+                            }
+                        }
+                        ConfigSwitch {
+                            buttonIcon: "animation"
+                            text: Translation.tr("Animate time change")
+                            checked: Config.options.background.widgets.clock.digital.animateChange
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.digital.animateChange = checked;
+                            }
+                        }
                     }
-                    StyledToolTip {
-                        text: Translation.tr("Can only be turned on using the 'Dots' or 'Full' dial style for aesthetic reasons")
-                    }
-                }
 
-                ConfigSwitch {
-                    enabled: Config.options.background.widgets.clock.cookie.dialNumberStyle !== "numbers"
-                    buttonIcon: "timer_10"
-                    text: Translation.tr("Digits in the middle")
-                    checked: Config.options.background.widgets.clock.cookie.timeIndicators
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.cookie.timeIndicators = checked;
+                    ConfigRow {
+                        uniform: true
+
+                        ConfigSwitch {
+                            buttonIcon: "date_range"
+                            text: Translation.tr("Show date")
+                            checked: Config.options.background.widgets.clock.digital.showDate
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.digital.showDate = checked;
+                            }
+                        }
+                        ConfigSwitch {
+                            buttonIcon: "activity_zone"
+                            text: Translation.tr("Use adaptive alignment")
+                            tooltipText: Translation.tr("Aligns the date and quote to left, center or right depending on its position on the screen.")
+                            checked: Config.options.background.widgets.clock.digital.adaptiveAlignment
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.digital.adaptiveAlignment = checked;
+                            }
+                        }
                     }
-                    StyledToolTip {
-                        text: Translation.tr("Can't be turned on when using 'Numbers' dial style for aesthetic reasons")
+
+                    ColorField {
+                        text: Translation.tr("Color")
+                        allowEmpty: true
+                        buttonIcon: "palette"
+                        value: Config.options.background.widgets.clock.digital.color
+                        fallback: String(Appearance.colors.colOnLayer0)
+                        onEdited: newValue => {
+                            Config.options.background.widgets.clock.digital.color = newValue;
+                        }
+                    }
+
+                    ConfigResetButton {
+                        visible: Config.options.background.widgets.clock.digital.color !== ""
+                        Layout.leftMargin: 8
+                        buttonText: Translation.tr("Use the default color")
+                        onClicked: {
+                            Config.options.background.widgets.clock.digital.color = "";
+                        }
+                    }
+
+                    FontPicker {
+                        value: Config.options.background.widgets.clock.digital.font.family
+                        onFontSelected: family => {
+                            Config.options.background.widgets.clock.digital.font.family = family;
+                        }
+                    }
+
+                    ConfigSlider {
+                        text: Translation.tr("Font weight")
+                        value: Config.options.background.widgets.clock.digital.font.weight
+                        usePercentTooltip: false
+                        buttonIcon: "format_bold"
+                        from: 1
+                        to: 1000
+                        stopIndicatorValues: [350]
+                        onMoved: {
+                            Config.options.background.widgets.clock.digital.font.weight = value;
+                        }
+                    }
+
+                    ConfigSlider {
+                        text: Translation.tr("Font size")
+                        value: Config.options.background.widgets.clock.digital.font.size
+                        usePercentTooltip: false
+                        buttonIcon: "format_size"
+                        from: 50
+                        to: 700
+                        stopIndicatorValues: [90]
+                        onMoved: {
+                            Config.options.background.widgets.clock.digital.font.size = value;
+                        }
+                    }
+
+                    ConfigSlider {
+                        text: Translation.tr("Font width")
+                        value: Config.options.background.widgets.clock.digital.font.width
+                        usePercentTooltip: false
+                        buttonIcon: "fit_width"
+                        from: 25
+                        to: 125
+                        stopIndicatorValues: [100]
+                        onMoved: {
+                            Config.options.background.widgets.clock.digital.font.width = value;
+                        }
+                    }
+                    ConfigSlider {
+                        text: Translation.tr("Font roundness")
+                        value: Config.options.background.widgets.clock.digital.font.roundness
+                        usePercentTooltip: false
+                        buttonIcon: "line_curve"
+                        from: 0
+                        to: 100
+                        onMoved: {
+                            Config.options.background.widgets.clock.digital.font.roundness = value;
+                        }
                     }
                 }
             }
         }
 
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Dial style")
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.cookie.dialNumberStyle
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.cookie.dialNumberStyle = newValue;
-                    if (newValue !== "dots" && newValue !== "full") {
-                        Config.options.background.widgets.clock.cookie.hourMarks = false;
+        Component {
+            id: cookieClockSettingsComponent
+            ColumnLayout {
+                spacing: 4
+                ContentSubsection {
+                    title: Translation.tr("Cookie clock settings")
+
+                    ConfigSlider {
+                        text: Translation.tr("Size")
+                        buttonIcon: "format_size"
+                        value: Config.options.background.widgets.clock.cookie.size
+                        from: 0.5
+                        to: 3
+                        stopIndicatorValues: [1]
+                        onMoved: {
+                            Config.options.background.widgets.clock.cookie.size = Math.round(value * 20) / 20;
+                        }
                     }
-                    if (newValue === "numbers") {
-                        Config.options.background.widgets.clock.cookie.timeIndicators = false;
+
+                    ConfigSwitch {
+                        buttonIcon: "wand_stars"
+                        text: Translation.tr("Auto styling with Gemini")
+                        tooltipText: Translation.tr("Uses Gemini to categorize the wallpaper then picks a preset based on it.\nYou'll need to set Gemini API key on the left sidebar first.\nImages are downscaled for performance, but just to be safe,\ndo not select wallpapers with sensitive information.")
+                        checked: Config.options.background.widgets.clock.cookie.aiStyling
+                        onCheckedChanged: {
+                            Config.options.background.widgets.clock.cookie.aiStyling = checked;
+                        }
+                    }
+
+                    ConfigSwitch {
+                        buttonIcon: "airwave"
+                        text: Translation.tr("Use old sine wave cookie implementation")
+                        tooltipText: Translation.tr("Looks a bit softer and more consistent with different number of sides,\nbut has less impressive morphing")
+                        checked: Config.options.background.widgets.clock.cookie.useSineCookie
+                        onCheckedChanged: {
+                            Config.options.background.widgets.clock.cookie.useSineCookie = checked;
+                        }
+                    }
+
+                    ConfigSpinBox {
+                        icon: "add_triangle"
+                        text: Translation.tr("Sides")
+                        value: Config.options.background.widgets.clock.cookie.sides
+                        from: 0
+                        to: 40
+                        stepSize: 1
+                        onValueChanged: {
+                            Config.options.background.widgets.clock.cookie.sides = value;
+                        }
+                    }
+
+                    ConfigSwitch {
+                        buttonIcon: "autoplay"
+                        text: Translation.tr("Constantly rotate")
+                        tooltipText: Translation.tr("Makes the clock always rotate. This is extremely expensive\n(expect 50% usage on Intel UHD Graphics) and thus impractical.")
+                        checked: Config.options.background.widgets.clock.cookie.constantlyRotate
+                        onCheckedChanged: {
+                            Config.options.background.widgets.clock.cookie.constantlyRotate = checked;
+                        }
+                    }
+
+                    ConfigRow {
+
+                        ConfigSwitch {
+                            enabled: Config.options.background.widgets.clock.cookie.dialNumberStyle === "dots" || Config.options.background.widgets.clock.cookie.dialNumberStyle === "full"
+                            buttonIcon: "brightness_7"
+                            text: Translation.tr("Hour marks")
+                            tooltipText: Translation.tr("Can only be turned on using the 'Dots' or 'Full' dial style for aesthetic reasons")
+                            checked: Config.options.background.widgets.clock.cookie.hourMarks
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.cookie.hourMarks = checked;
+                            }
+                        }
+
+                        ConfigSwitch {
+                            enabled: Config.options.background.widgets.clock.cookie.dialNumberStyle !== "numbers"
+                            buttonIcon: "timer_10"
+                            text: Translation.tr("Digits in the middle")
+                            tooltipText: Translation.tr("Can't be turned on when using 'Numbers' dial style for aesthetic reasons")
+                            checked: Config.options.background.widgets.clock.cookie.timeIndicators
+                            onCheckedChanged: {
+                                Config.options.background.widgets.clock.cookie.timeIndicators = checked;
+                            }
+                        }
                     }
                 }
-                options: [
-                    {
-                        displayName: "",
-                        icon: "block",
-                        value: "none"
-                    },
-                    {
-                        displayName: Translation.tr("Dots"),
-                        icon: "graph_6",
-                        value: "dots"
-                    },
-                    {
-                        displayName: Translation.tr("Full"),
-                        icon: "history_toggle_off",
-                        value: "full"
-                    },
-                    {
-                        displayName: Translation.tr("Numbers"),
-                        icon: "counter_1",
-                        value: "numbers"
+
+                ContentSubsection {
+                    title: Translation.tr("Dial style")
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.cookie.dialNumberStyle
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.cookie.dialNumberStyle = newValue;
+                            if (newValue !== "dots" && newValue !== "full") {
+                                Config.options.background.widgets.clock.cookie.hourMarks = false;
+                            }
+                            if (newValue === "numbers") {
+                                Config.options.background.widgets.clock.cookie.timeIndicators = false;
+                            }
+                        }
+                        options: [
+                            {
+                                displayName: "",
+                                icon: "block",
+                                value: "none"
+                            },
+                            {
+                                displayName: Translation.tr("Dots"),
+                                icon: "graph_6",
+                                value: "dots"
+                            },
+                            {
+                                displayName: Translation.tr("Full"),
+                                icon: "history_toggle_off",
+                                value: "full"
+                            },
+                            {
+                                displayName: Translation.tr("Numbers"),
+                                icon: "counter_1",
+                                value: "numbers"
+                            }
+                        ]
                     }
-                ]
+                }
+
+                ContentSubsection {
+                    title: Translation.tr("Hour hand")
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.cookie.hourHandStyle
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.cookie.hourHandStyle = newValue;
+                        }
+                        options: [
+                            {
+                                displayName: "",
+                                icon: "block",
+                                value: "hide"
+                            },
+                            {
+                                displayName: Translation.tr("Classic"),
+                                icon: "radio",
+                                value: "classic"
+                            },
+                            {
+                                displayName: Translation.tr("Hollow"),
+                                icon: "circle",
+                                value: "hollow"
+                            },
+                            {
+                                displayName: Translation.tr("Fill"),
+                                icon: "eraser_size_5",
+                                value: "fill"
+                            },
+                        ]
+                    }
+                }
+
+                ContentSubsection {
+                    title: Translation.tr("Minute hand")
+
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.cookie.minuteHandStyle
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.cookie.minuteHandStyle = newValue;
+                        }
+                        options: [
+                            {
+                                displayName: "",
+                                icon: "block",
+                                value: "hide"
+                            },
+                            {
+                                displayName: Translation.tr("Classic"),
+                                icon: "radio",
+                                value: "classic"
+                            },
+                            {
+                                displayName: Translation.tr("Thin"),
+                                icon: "line_end",
+                                value: "thin"
+                            },
+                            {
+                                displayName: Translation.tr("Medium"),
+                                icon: "eraser_size_2",
+                                value: "medium"
+                            },
+                            {
+                                displayName: Translation.tr("Bold"),
+                                icon: "eraser_size_4",
+                                value: "bold"
+                            },
+                        ]
+                    }
+                }
+
+                ContentSubsection {
+                    title: Translation.tr("Second hand")
+
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.cookie.secondHandStyle
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.cookie.secondHandStyle = newValue;
+                        }
+                        options: [
+                            {
+                                displayName: "",
+                                icon: "block",
+                                value: "hide"
+                            },
+                            {
+                                displayName: Translation.tr("Classic"),
+                                icon: "radio",
+                                value: "classic"
+                            },
+                            {
+                                displayName: Translation.tr("Line"),
+                                icon: "line_end",
+                                value: "line"
+                            },
+                            {
+                                displayName: Translation.tr("Dot"),
+                                icon: "adjust",
+                                value: "dot"
+                            },
+                        ]
+                    }
+                }
+
+                ContentSubsection {
+                    title: Translation.tr("Date style")
+
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.cookie.dateStyle
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.cookie.dateStyle = newValue;
+                        }
+                        options: [
+                            {
+                                displayName: "",
+                                icon: "block",
+                                value: "hide"
+                            },
+                            {
+                                displayName: Translation.tr("Bubble"),
+                                icon: "bubble_chart",
+                                value: "bubble"
+                            },
+                            {
+                                displayName: Translation.tr("Border"),
+                                icon: "rotate_right",
+                                value: "border"
+                            },
+                            {
+                                displayName: Translation.tr("Rect"),
+                                icon: "rectangle",
+                                value: "rect"
+                            }
+                        ]
+                    }
+                }
             }
         }
 
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Hour hand")
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.cookie.hourHandStyle
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.cookie.hourHandStyle = newValue;
-                }
-                options: [
-                    {
-                        displayName: "",
-                        icon: "block",
-                        value: "hide"
-                    },
-                    {
-                        displayName: Translation.tr("Classic"),
-                        icon: "radio",
-                        value: "classic"
-                    },
-                    {
-                        displayName: Translation.tr("Hollow"),
-                        icon: "circle",
-                        value: "hollow"
-                    },
-                    {
-                        displayName: Translation.tr("Fill"),
-                        icon: "eraser_size_5",
-                        value: "fill"
-                    },
-                ]
-            }
-        }
+        Component {
+            id: pixelClockSettingsComponent
+            ColumnLayout {
+                spacing: 4
+                ContentSubsection {
+                    title: Translation.tr("Pixel clock settings")
 
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Minute hand")
-
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.cookie.minuteHandStyle
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.cookie.minuteHandStyle = newValue;
-                }
-                options: [
-                    {
-                        displayName: "",
-                        icon: "block",
-                        value: "hide"
-                    },
-                    {
-                        displayName: Translation.tr("Classic"),
-                        icon: "radio",
-                        value: "classic"
-                    },
-                    {
-                        displayName: Translation.tr("Thin"),
-                        icon: "line_end",
-                        value: "thin"
-                    },
-                    {
-                        displayName: Translation.tr("Medium"),
-                        icon: "eraser_size_2",
-                        value: "medium"
-                    },
-                    {
-                        displayName: Translation.tr("Bold"),
-                        icon: "eraser_size_4",
-                        value: "bold"
-                    },
-                ]
-            }
-        }
-
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Second hand")
-
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.cookie.secondHandStyle
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.cookie.secondHandStyle = newValue;
-                }
-                options: [
-                    {
-                        displayName: "",
-                        icon: "block",
-                        value: "hide"
-                    },
-                    {
-                        displayName: Translation.tr("Classic"),
-                        icon: "radio",
-                        value: "classic"
-                    },
-                    {
-                        displayName: Translation.tr("Line"),
-                        icon: "line_end",
-                        value: "line"
-                    },
-                    {
-                        displayName: Translation.tr("Dot"),
-                        icon: "adjust",
-                        value: "dot"
-                    },
-                ]
-            }
-        }
-
-        ContentSubsection {
-            visible: settingsClock.cookiePresent
-            title: Translation.tr("Date style")
-
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.cookie.dateStyle
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.cookie.dateStyle = newValue;
-                }
-                options: [
-                    {
-                        displayName: "",
-                        icon: "block",
-                        value: "hide"
-                    },
-                    {
-                        displayName: Translation.tr("Bubble"),
-                        icon: "bubble_chart",
-                        value: "bubble"
-                    },
-                    {
-                        displayName: Translation.tr("Border"),
-                        icon: "rotate_right",
-                        value: "border"
-                    },
-                    {
-                        displayName: Translation.tr("Rect"),
-                        icon: "rectangle",
-                        value: "rect"
+                    ConfigSlider {
+                        text: Translation.tr("Size")
+                        buttonIcon: "format_size"
+                        value: Config.options.background.widgets.clock.pixel.size
+                        from: 0.5
+                        to: 3
+                        stopIndicatorValues: [1]
+                        onMoved: {
+                            Config.options.background.widgets.clock.pixel.size = Math.round(value * 20) / 20;
+                        }
                     }
-                ]
-            }
-        }
 
-        ContentSubsection {
-            visible: settingsClock.stylePresent("pixel")
-            title: Translation.tr("Pixel clock settings")
-
-            ConfigSlider {
-                text: Translation.tr("Size")
-                buttonIcon: "format_size"
-                value: Config.options.background.widgets.clock.pixel.size
-                from: 0.5
-                to: 3
-                stopIndicatorValues: [1]
-                onMoved: {
-                    Config.options.background.widgets.clock.pixel.size = Math.round(value * 20) / 20;
-                }
-            }
-
-            ConfigSelectionArray {
-                currentValue: Config.options.background.widgets.clock.pixel.orientation
-                onSelected: newValue => {
-                    Config.options.background.widgets.clock.pixel.orientation = newValue;
-                }
-                options: [
-                    { displayName: Translation.tr("Vertical"),   icon: "swap_vert",  value: "vertical" },
-                    { displayName: Translation.tr("Horizontal"), icon: "swap_horiz", value: "horizontal" }
-                ]
-            }
-
-            ColorField {
-                text: Translation.tr("Accent color")
-                allowEmpty: true
-                buttonIcon: "palette"
-                value: Config.options.background.widgets.clock.pixel.accent
-                fallback: String(Appearance.colors.colPrimary)
-                onEdited: newValue => {
-                    Config.options.background.widgets.clock.pixel.accent = newValue;
-                }
-            }
-
-            ConfigResetButton {
-                visible: Config.options.background.widgets.clock.pixel.accent !== ""
-                Layout.leftMargin: 8
-                buttonText: Translation.tr("Use the default color")
-                onClicked: {
-                    Config.options.background.widgets.clock.pixel.accent = "";
-                }
-            }
-        }
-
-        ContentSubsection {
-            visible: Config.options.background.widgets.clock.enable
-            title: Translation.tr("Quote")
-
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "check"
-                    text: Translation.tr("Enable")
-                    checked: Config.options.background.widgets.clock.quote.enable
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.quote.enable = checked;
+                    ConfigSelectionArray {
+                        currentValue: Config.options.background.widgets.clock.pixel.orientation
+                        onSelected: newValue => {
+                            Config.options.background.widgets.clock.pixel.orientation = newValue;
+                        }
+                        options: [
+                            { displayName: Translation.tr("Vertical"),   icon: "swap_vert",  value: "vertical" },
+                            { displayName: Translation.tr("Horizontal"), icon: "swap_horiz", value: "horizontal" }
+                        ]
                     }
-                }
-                // Only the cookie clock's quote is drawn in a font of its own to swap out.
-                ConfigSwitch {
-                    visible: settingsClock.cookiePresent
-                    buttonIcon: "font_download"
-                    text: Translation.tr("Use the clock's font")
-                    checked: Config.options.background.widgets.clock.quote.followClock
-                    onCheckedChanged: {
-                        Config.options.background.widgets.clock.quote.followClock = checked;
+
+                    ColorField {
+                        text: Translation.tr("Accent color")
+                        allowEmpty: true
+                        buttonIcon: "palette"
+                        value: Config.options.background.widgets.clock.pixel.accent
+                        fallback: String(Appearance.colors.colPrimary)
+                        onEdited: newValue => {
+                            Config.options.background.widgets.clock.pixel.accent = newValue;
+                        }
+                    }
+
+                    ConfigResetButton {
+                        visible: Config.options.background.widgets.clock.pixel.accent !== ""
+                        Layout.leftMargin: 8
+                        buttonText: Translation.tr("Use the default color")
+                        onClicked: {
+                            Config.options.background.widgets.clock.pixel.accent = "";
+                        }
                     }
                 }
             }
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Quote")
-                text: Config.options.background.widgets.clock.quote.text
-                wrapMode: TextEdit.Wrap
-                onTextChanged: {
-                    Config.options.background.widgets.clock.quote.text = text;
+        }
+
+        Loader {
+            active: Config.options.background.widgets.clock.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Quote")
+
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "check"
+                        text: Translation.tr("Enable")
+                        checked: Config.options.background.widgets.clock.quote.enable
+                        onCheckedChanged: {
+                            Config.options.background.widgets.clock.quote.enable = checked;
+                        }
+                    }
+                    // Only the cookie clock's quote is drawn in a font of its own to swap out.
+                    ConfigSwitch {
+                        visible: settingsClock.cookiePresent
+                        buttonIcon: "font_download"
+                        text: Translation.tr("Use the clock's font")
+                        checked: Config.options.background.widgets.clock.quote.followClock
+                        onCheckedChanged: {
+                            Config.options.background.widgets.clock.quote.followClock = checked;
+                        }
+                    }
+                }
+                MaterialTextArea {
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("Quote")
+                    text: Config.options.background.widgets.clock.quote.text
+                    wrapMode: TextEdit.Wrap
+                    onTextChanged: {
+                        Config.options.background.widgets.clock.quote.text = text;
+                    }
                 }
             }
         }
@@ -872,37 +878,43 @@ ContentPage {
             }
         }
 
-        ConfigSlider {
-            visible: Config.options.background.widgets.weather.enable
-            text: Translation.tr("Size")
-            buttonIcon: "format_size"
-            value: Config.options.background.widgets.weather.size
-            from: 0.5
-            to: 3
-            stopIndicatorValues: [1]
-            onMoved: {
-                Config.options.background.widgets.weather.size = Math.round(value * 20) / 20;
-            }
-        }
+        Loader {
+            active: Config.options.background.widgets.weather.enable
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: ColumnLayout {
+                spacing: 4
+                ConfigSlider {
+                    text: Translation.tr("Size")
+                    buttonIcon: "format_size"
+                    value: Config.options.background.widgets.weather.size
+                    from: 0.5
+                    to: 3
+                    stopIndicatorValues: [1]
+                    onMoved: {
+                        Config.options.background.widgets.weather.size = Math.round(value * 20) / 20;
+                    }
+                }
 
-        ColorField {
-            visible: Config.options.background.widgets.weather.enable
-            text: Translation.tr("Accent color")
-            allowEmpty: true
-            buttonIcon: "palette"
-            value: Config.options.background.widgets.weather.accent
-            fallback: String(Appearance.colors.colPrimary)
-            onEdited: newValue => {
-                Config.options.background.widgets.weather.accent = newValue;
-            }
-        }
+                ColorField {
+                    text: Translation.tr("Accent color")
+                    allowEmpty: true
+                    buttonIcon: "palette"
+                    value: Config.options.background.widgets.weather.accent
+                    fallback: String(Appearance.colors.colPrimary)
+                    onEdited: newValue => {
+                        Config.options.background.widgets.weather.accent = newValue;
+                    }
+                }
 
-        ConfigResetButton {
-            visible: Config.options.background.widgets.weather.enable && Config.options.background.widgets.weather.accent !== ""
-            Layout.leftMargin: 8
-            buttonText: Translation.tr("Use the default color")
-            onClicked: {
-                Config.options.background.widgets.weather.accent = "";
+                ConfigResetButton {
+                    visible: Config.options.background.widgets.weather.accent !== ""
+                    Layout.leftMargin: 8
+                    buttonText: Translation.tr("Use the default color")
+                    onClicked: {
+                        Config.options.background.widgets.weather.accent = "";
+                    }
+                }
             }
         }
     }
@@ -914,12 +926,10 @@ ContentPage {
         ConfigSwitch {
             buttonIcon: "lock"
             text: Translation.tr("Lock widget positions")
+            tooltipText: Translation.tr("Draggable widgets stay where they are, and their resize handles hide.")
             checked: Config.options.background.widgetsLocked
             onCheckedChanged: {
                 Config.options.background.widgetsLocked = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Draggable widgets stay where they are, and their resize handles hide.")
             }
         }
 
@@ -991,102 +1001,122 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            visible: Config.options.background.widgets.media.enable
-            title: Translation.tr("Media player")
+        Loader {
+            active: Config.options.background.widgets.media.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Media player")
 
-            ConfigSwitch {
-                buttonIcon: "lyrics"
-                text: Translation.tr("Lyrics")
-                checked: Config.options.background.widgets.media.showLyrics
-                onCheckedChanged: Config.options.background.widgets.media.showLyrics = checked
-            }
-        }
-
-        ContentSubsection {
-            visible: Config.options.background.widgets.customImage.enable
-            title: Translation.tr("Picture")
-            ConfigSpinBox {
-                icon: "photo_size_select_large"
-                text: Translation.tr("Size")
-                value: Config.options.background.widgets.customImage.size
-                from: 80
-                to: 800
-                stepSize: 10
-                onValueChanged: {
-                    Config.options.background.widgets.customImage.size = value;
-                }
-            }
-            ConfigSelectionShapeArray {
-                currentValue: Config.options.background.widgets.customImage.shape
-                shapeColor: Appearance.colors.colPrimary
-                backgroundColor: Appearance.colors.colPrimaryContainer
-                options: [
-                    "Circle", "Square", "Slanted", "Arch", "Arrow", "SemiCircle", "Oval", "Pill",
-                    "Triangle", "Diamond", "ClamShell", "Pentagon", "Gem", "Sunny", "VerySunny",
-                    "Cookie4Sided", "Cookie6Sided", "Cookie7Sided", "Cookie9Sided", "Cookie12Sided",
-                    "Ghostish", "Clover4Leaf", "Clover8Leaf", "Burst", "SoftBurst", "Flower",
-                    "Puffy", "PuffyDiamond", "PixelCircle", "Bun", "Heart"
-                ]
-                onSelected: newValue => {
-                    Config.options.background.widgets.customImage.shape = newValue;
-                }
-            }
-            StyledText {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                text: Translation.tr("Drop an image onto the widget to set the picture.")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
-        }
-
-        ContentSubsection {
-            visible: Config.options.background.widgets.worldClock.enable
-            title: Translation.tr("World clock")
-            ConfigSpinBox {
-                icon: "schedule"
-                text: Translation.tr("Clocks")
-                value: Config.options.background.widgets.worldClock.clockCount
-                from: 1
-                to: WorldClock.maxClocks
-                stepSize: 1
-                onValueChanged: {
-                    Config.options.background.widgets.worldClock.clockCount = value;
-                }
-            }
-            StyledText {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                text: Translation.tr("Pick each city on the widget itself.")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
-        }
-
-        ContentSubsection {
-            visible: Config.options.background.widgets.resources.enable || Config.options.background.widgets.timers.enable
-            title: Translation.tr("Layout")
-            ConfigRow {
-                uniform: true
                 ConfigSwitch {
-                    visible: Config.options.background.widgets.resources.enable
-                    buttonIcon: "memory"
-                    text: Translation.tr("Resources stacked vertically")
-                    checked: Config.options.background.widgets.resources.vertical
-                    onCheckedChanged: {
-                        Config.options.background.widgets.resources.vertical = checked;
+                    buttonIcon: "lyrics"
+                    text: Translation.tr("Lyrics")
+                    checked: Config.options.background.widgets.media.showLyrics
+                    onCheckedChanged: Config.options.background.widgets.media.showLyrics = checked
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.background.widgets.customImage.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Picture")
+                ConfigSpinBox {
+                    icon: "photo_size_select_large"
+                    text: Translation.tr("Size")
+                    value: Config.options.background.widgets.customImage.size
+                    from: 80
+                    to: 800
+                    stepSize: 10
+                    onValueChanged: {
+                        Config.options.background.widgets.customImage.size = value;
                     }
                 }
-                ConfigSwitch {
-                    visible: Config.options.background.widgets.timers.enable
-                    buttonIcon: "timer"
-                    text: Translation.tr("Timers stacked vertically")
-                    checked: Config.options.background.widgets.timers.vertical
-                    onCheckedChanged: {
-                        Config.options.background.widgets.timers.vertical = checked;
+                ConfigSelectionShapeArray {
+                    currentValue: Config.options.background.widgets.customImage.shape
+                    shapeColor: Appearance.colors.colPrimary
+                    backgroundColor: Appearance.colors.colPrimaryContainer
+                    options: [
+                        "Circle", "Square", "Slanted", "Arch", "Arrow", "SemiCircle", "Oval", "Pill",
+                        "Triangle", "Diamond", "ClamShell", "Pentagon", "Gem", "Sunny", "VerySunny",
+                        "Cookie4Sided", "Cookie6Sided", "Cookie7Sided", "Cookie9Sided", "Cookie12Sided",
+                        "Ghostish", "Clover4Leaf", "Clover8Leaf", "Burst", "SoftBurst", "Flower",
+                        "Puffy", "PuffyDiamond", "PixelCircle", "Bun", "Heart"
+                    ]
+                    onSelected: newValue => {
+                        Config.options.background.widgets.customImage.shape = newValue;
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    text: Translation.tr("Drop an image onto the widget to set the picture.")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.background.widgets.worldClock.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("World clock")
+                ConfigSpinBox {
+                    icon: "schedule"
+                    text: Translation.tr("Clocks")
+                    value: Config.options.background.widgets.worldClock.clockCount
+                    from: 1
+                    to: WorldClock.maxClocks
+                    stepSize: 1
+                    onValueChanged: {
+                        Config.options.background.widgets.worldClock.clockCount = value;
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    text: Translation.tr("Pick each city on the widget itself.")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.background.widgets.resources.enable || Config.options.background.widgets.timers.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Layout")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        visible: Config.options.background.widgets.resources.enable
+                        buttonIcon: "memory"
+                        text: Translation.tr("Resources stacked vertically")
+                        checked: Config.options.background.widgets.resources.vertical
+                        onCheckedChanged: {
+                            Config.options.background.widgets.resources.vertical = checked;
+                        }
+                    }
+                    ConfigSwitch {
+                        visible: Config.options.background.widgets.timers.enable
+                        buttonIcon: "timer"
+                        text: Translation.tr("Timers stacked vertically")
+                        checked: Config.options.background.widgets.timers.vertical
+                        onCheckedChanged: {
+                            Config.options.background.widgets.timers.vertical = checked;
+                        }
                     }
                 }
             }
@@ -1139,18 +1169,24 @@ ContentPage {
             }
         }
 
-        ConfigSlider {
-            visible: Config.options.background.widgets.blur.style === "blur"
-            enabled: Appearance.transparencyOn
-            text: Translation.tr("Blur amount")
-            value: Config.options.background.widgets.blur.radius
-            usePercentTooltip: false
-            buttonIcon: "deblur"
-            from: 4
-            to: 48
-            stopIndicatorValues: [24]
-            onMoved: {
-                Config.options.background.widgets.blur.radius = value;
+        Loader {
+            active: Config.options.background.widgets.blur.style === "blur"
+            visible: active
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            sourceComponent: ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Blur amount")
+                value: Config.options.background.widgets.blur.radius
+                usePercentTooltip: false
+                buttonIcon: "deblur"
+                from: 4
+                to: 48
+                stopIndicatorValues: [24]
+                onMoved: {
+                    Config.options.background.widgets.blur.radius = value;
+                }
             }
         }
     }

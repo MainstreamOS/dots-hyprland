@@ -8,6 +8,7 @@ import qs.modules.common.functions as CF
 import qs.modules.common.widgets
 import qs.modules.settings.windowrules
 import qs.modules.settings.bar
+import "../common/widgets/appearance_probe_cache.js" as ProbeCache
 
 ContentPage {
     id: root
@@ -112,8 +113,6 @@ ContentPage {
                 .filter(n => !isNaN(n) && n > 0)
         }
     }
-    onSysCurrentCursorChanged: if (root.sysCurrentCursor.length > 0) root.refreshCursorSizes()
-
     Component.onCompleted: decoReader.running = true
 
     // An apply also sets the app, icon and cursor themes and the cursor size,
@@ -122,7 +121,7 @@ ContentPage {
         target: Config
         function onThemeApplyInProgressChanged() {
             if (Config.themeApplyInProgress) return
-            for (const proc of [decoReader, systemLookScanProc, cursorSizeReader]) {
+            for (const proc of [decoReader, systemLookScanProc]) {
                 proc.running = false
                 proc.running = true
             }
@@ -130,13 +129,14 @@ ContentPage {
     }
 
     readonly property string decorationsPy: `${CF.FileUtils.trimFileProtocol(Directories.config)}/quickshell/ii/scripts/themes/decorations.py`
+    readonly property string decorationsSchemaPath: `${CF.FileUtils.trimFileProtocol(Directories.config)}/quickshell/ii/scripts/themes/decorations-schema.json`
     readonly property string applyIconThemeSh: `${CF.FileUtils.trimFileProtocol(Directories.config)}/quickshell/ii/scripts/themes/apply-icon-theme.sh`
     readonly property string flagDir: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/custom`
 
     // What each setting is worth on a stock install, read from the same table
     // the settings themselves come from so the mark on a track cannot claim a
     // default the schema has since moved.
-    property var decoDefaults: ({})
+    property var decoDefaults: ProbeCache.getDecoDefaults() ?? ({})
 
     // The mark a track carries, as the single-value list the slider wants. An
     // empty list until the defaults land, which draws no mark rather than one
@@ -198,7 +198,7 @@ ContentPage {
     // hand-written config or an imported theme still round-trips.
     readonly property var blurLadder: [[2, 1], [3, 1], [4, 2], [6, 2], [8, 2], [8, 3], [10, 3], [12, 3], [12, 4], [16, 4]]
 
-    property var supportedBlurVariants: []
+    property var supportedBlurVariants: ProbeCache.getBlurVariants() ?? []
     readonly property var blurStyles: [
         { displayName: Translation.tr("Default") + " (Kawase)", value: 0 },
         { displayName: Translation.tr("Frost"), value: 1 },
@@ -253,14 +253,16 @@ ContentPage {
     // running compositor accepts rather than relying on its version number.
     Process {
         id: blurVariantsReader
-        running: true
+        running: ProbeCache.getBlurVariants() === null
         command: ["hyprctl", "descriptions", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const option = JSON.parse(text).find(o => o.name === "decoration:blur:variant");
-                    root.supportedBlurVariants = (option?.map ?? [])
+                    const parsed = (option?.map ?? [])
                         .reduce((values, entry) => values.concat(Object.values(entry)), []);
+                    ProbeCache.setBlurVariants(parsed);
+                    root.supportedBlurVariants = parsed;
                 } catch (e) { root.supportedBlurVariants = []; }
             }
         }
@@ -280,14 +282,22 @@ ContentPage {
         return best
     }
 
-    Process {
-        id: decoDefaultsReader
-        running: true
-        command: ["python3", root.decorationsPy, "defaults", root.generalConf]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try { root.decoDefaults = JSON.parse(text || "{}") }
-                catch (e) { root.decoDefaults = ({}) }
+    FileView {
+        id: decoDefaultsView
+        path: ProbeCache.getDecoDefaults() === null ? root.decorationsSchemaPath : ""
+        printErrors: false
+        onLoaded: {
+            try {
+                const schema = JSON.parse(text() || "{}");
+                const defaults = ({});
+                for (const row of (schema.keys || [])) {
+                    if (row.default !== undefined)
+                        defaults[row.key] = row.default;
+                }
+                ProbeCache.setDecoDefaults(defaults);
+                root.decoDefaults = defaults;
+            } catch (e) {
+                root.decoDefaults = ({});
             }
         }
     }
@@ -334,7 +344,10 @@ ContentPage {
         // and the screen corners come back with them, as from the switch.
         if (wasOff && d.rounding > 0) RoundedCorners.turnOn(d.rounding);
         if (d.titleBars !== undefined) TitleBars.setEnabled(d.titleBars);
-        titleBarSection.resetAppearance();
+        if (titleBarSectionLoader.item)
+            titleBarSectionLoader.item.resetAppearance();
+        else
+            TitleBars.resetAppearance(!Appearance.transparencyOn);
         TitleBars.setScrollActions(true);
         const gradientStock = [
             [Config.options.appearance.borderGradient, 50],
@@ -403,8 +416,8 @@ ContentPage {
     Process {
         id: systemLookScanProc
         running: true
-        command: ["python3", "-c", `
-import glob, os, json, subprocess
+        command: ["python3", "-I", "-c", `
+import glob, importlib.util, json, os, subprocess, sys
 def cur(key):
     try:
         return subprocess.run(["gsettings","get","org.gnome.desktop.interface",key],capture_output=True,text=True).stdout.strip().strip("'")
@@ -429,9 +442,38 @@ for base in ["/usr/share/icons", home+"/.icons", home+"/.local/share/icons"]:
             cursors.add(name)
         if [x for x in subs if x != "cursors"]:
             icons.add(name)
+cur_cursor = cur("cursor-theme")
+cur_size = 0
+try:
+    n = int(cur("cursor-size"))
+    if n > 0:
+        cur_size = n
+except Exception:
+    pass
+cursor_sizes = []
+if cur_cursor and len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
+    try:
+        spec = importlib.util.spec_from_file_location("_cursor_sizes", sys.argv[1])
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        theme = os.path.basename(cur_cursor.strip())
+        for r in mod.theme_dirs():
+            cdir = os.path.join(r, theme, "cursors")
+            if not os.path.isdir(cdir):
+                continue
+            for probe in mod.PROBES:
+                found = mod.sizes_in(os.path.join(cdir, probe))
+                if found:
+                    cursor_sizes = sorted(found)
+                    break
+            if cursor_sizes:
+                break
+    except Exception:
+        pass
 print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(cursors),
-    "curGtk":cur("gtk-theme"),"curIcon":cur("icon-theme"),"curCursor":cur("cursor-theme")}))
-`]
+    "curGtk":cur("gtk-theme"),"curIcon":cur("icon-theme"),"curCursor":cur_cursor,
+    "curSize":cur_size,"cursorSizes":cursor_sizes}))
+`, root.cursorSizeScript]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -442,6 +484,8 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     root.sysCurrentGtk = d.curGtk;
                     root.sysCurrentIcon = d.curIcon;
                     root.sysCurrentCursor = d.curCursor;
+                    if (d.curSize > 0) root.cursorSize = d.curSize;
+                    if (Array.isArray(d.cursorSizes)) root.cursorSizesAvailable = d.cursorSizes;
                 } catch (e) {
                     console.log("[DecorationsConfig] system look scan failed: " + e);
                 }
@@ -469,19 +513,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             // behind their back every time they tried a different cursor.
             Quickshell.execDetached(["hyprctl", "setcursor", value, String(root.cursorSize)]);
             root.sysCurrentCursor = value;
-        }
-    }
-
-    Process {
-        id: cursorSizeReader
-        running: true
-        command: ["gsettings", "get", "org.gnome.desktop.interface", "cursor-size"]
-        stdout: SplitParser {
-            onRead: data => {
-                const n = parseInt(String(data).trim())
-                if (!isNaN(n) && n > 0)
-                    root.cursorSize = n
-            }
+            if (value.length > 0) root.refreshCursorSizes();
         }
     }
 
@@ -511,6 +543,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 Layout.fillWidth: true
                 buttonIcon: "animation"
                 text: Translation.tr("Animations")
+                tooltipText: Translation.tr("Window open/close and workspace transition effects")
                 checked: root.animationsEnabled
                 animateChanges: root._decoReady
                 acceptsInput: root._decoReady
@@ -519,14 +552,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     root.animationsEnabled = checked;
                     root.setDecoration(["animations=" + checked]);
                 }
-                StyledToolTip {
-                    text: Translation.tr("Window open/close and workspace transition effects")
-                }
             }
             ConfigSwitch {
                 Layout.fillWidth: true
                 buttonIcon: "blur_on"
                 text: Translation.tr("Blur")
+                tooltipText: Translation.tr("Background blur behind transparent windows and layers")
                 checked: root.blurEnabled
                 animateChanges: root._decoReady
                 acceptsInput: root._decoReady
@@ -534,9 +565,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     if (!root._decoReady || checked === root.blurEnabled) return;
                     root.blurEnabled = checked;
                     root.setDecoration(["blur=" + checked]);
-                }
-                StyledToolTip {
-                    text: Translation.tr("Background blur behind transparent windows and layers")
                 }
             }
         }
@@ -546,6 +574,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 Layout.fillWidth: true
                 buttonIcon: "ev_shadow"
                 text: Translation.tr("Shadows")
+                tooltipText: Translation.tr("Drop shadows underneath windows")
                 checked: root.shadowsEnabled
                 animateChanges: root._decoReady
                 acceptsInput: root._decoReady
@@ -554,14 +583,12 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     root.shadowsEnabled = checked;
                     root.setDecoration(["shadow=" + checked]);
                 }
-                StyledToolTip {
-                    text: Translation.tr("Drop shadows underneath windows")
-                }
             }
             ConfigSwitch {
                 Layout.fillWidth: true
                 buttonIcon: "border_style"
                 text: Translation.tr("Borders")
+                tooltipText: Translation.tr("Colored borders around active and inactive windows")
                 checked: root.bordersEnabled
                 animateChanges: root._decoReady
                 acceptsInput: root._decoReady
@@ -571,9 +598,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     root.setDecoration([`borderSize=${checked ? root.borderSizeValue : 0}`,
                                         `resizeOnBorder=${checked}`]);
                 }
-                StyledToolTip {
-                    text: Translation.tr("Colored borders around active and inactive windows")
-                }
             }
         }
         ConfigRow {
@@ -581,6 +605,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             ConfigSwitch {
                 buttonIcon: "rounded_corner"
                 text: Translation.tr("Rounded Corners")
+                tooltipText: Translation.tr("Rounded corners on windows, the bar and the screen")
                 checked: root.roundCornersEnabled
                 animateChanges: root._decoReady
                 acceptsInput: root._decoReady
@@ -605,9 +630,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                         root.setDecoration(["rounding=0"]);
                     }
                 }
-                StyledToolTip {
-                    text: Translation.tr("Rounded corners on windows, the bar and the screen")
-                }
             }
             // All file-edit + plugin load/unload mechanics live in the
             // TitleBars service so this page and Settings → Layouts
@@ -621,6 +643,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
             ConfigSwitch {
                 buttonIcon: "title"
                 text: Translation.tr("Title Bars")
+                tooltipText: Translation.tr("Show title bars on windows")
                 checked: TitleBars.enabled
                 animateChanges: TitleBars.enabledLoaded
                 acceptsInput: root._decoReady && TitleBars.enabledLoaded
@@ -628,322 +651,318 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                     if (!root._decoReady || !TitleBars.enabledLoaded) return;
                     TitleBars.setEnabled(checked);
                 }
-                StyledToolTip {
-                    text: Translation.tr("Show title bars on windows")
-                }
             }
         }
     }
 
     // Shown only while title bars are drawn: with them off there's no bar for
     // these controls to change.
-    ContentSection {
-        id: titleBarSection
-        icon: "title"
-        title: Translation.tr("Title bars")
-        visible: TitleBars.enabled
+    Loader {
+        id: titleBarSectionLoader
+        active: TitleBars.enabled
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ContentSection {
+            id: titleBarSection
+            icon: "title"
+            title: Translation.tr("Title bars")
 
-        // Held apart from the service until the user lets go, so the whole
-        // desktop is not reloaded on every step of a drag: setAppearance()
-        // runs `hyprctl reload`, and a slider sends a value per pixel.
-        property string pendingColor: TitleBars.color
-        property real pendingOpacity: TitleBars.opacity
-        property real pendingButtonSize: TitleBars.buttonSize
-        property string pendingButtonBackground: TitleBars.buttonBackground
-        property string pendingButtonIconColor: TitleBars.buttonIconColor
-        property string pendingButtonHighlight: TitleBars.buttonHighlight
-        // The mode the values above belong to.
-        property bool pendingDark: TitleBars.dark
+            // Held apart from the service until the user lets go, so the whole
+            // desktop is not reloaded on every step of a drag: setAppearance()
+            // runs `hyprctl reload`, and a slider sends a value per pixel.
+            property string pendingColor: TitleBars.color
+            property real pendingOpacity: TitleBars.opacity
+            property real pendingButtonSize: TitleBars.buttonSize
+            property string pendingButtonBackground: TitleBars.buttonBackground
+            property string pendingButtonIconColor: TitleBars.buttonIconColor
+            property string pendingButtonHighlight: TitleBars.buttonHighlight
+            // The mode the values above belong to.
+            property bool pendingDark: TitleBars.dark
 
-        // The opacity the stock bar comes at in the mode being edited.
-        readonly property real defaultOpacity: pendingDark ? TitleBars.defaultOpacityDark : TitleBars.defaultOpacityLight
-        // What the plugin has always drawn its buttons at, so an untouched
-        // pair is stored as nothing rather than as the numbers it happens to
-        // use today.
-        readonly property real defaultButtonSize: TitleBars.defaultButtonSize
-        // Compared with a tolerance because the value makes a round trip
-        // through a file as text, and the slider quantises to whole percents.
-        // The mode that is not on screen counts too, since the reset clears
-        // both, and so do buttons switched off, since the reset brings them
-        // back.
-        // The opacity counts only while Transparency is on, since the reset leaves it alone while off.
-        readonly property bool appearanceChanged: pendingColor !== ""
-            || (Appearance.transparencyOn && Math.abs(Number(pendingOpacity) - defaultOpacity) > 0.0001)
-            || pendingButtonBackground !== "" || pendingButtonIconColor !== ""
-            || pendingButtonHighlight !== ""
-            || Math.round(pendingButtonSize) !== defaultButtonSize
-            || (Appearance.transparencyOn ? TitleBars.anyModeValueSet : TitleBars.anyModeColorSet)
-            || !TitleBars.buttonsEnabled
+            // The opacity the stock bar comes at in the mode being edited.
+            readonly property real defaultOpacity: pendingDark ? TitleBars.defaultOpacityDark : TitleBars.defaultOpacityLight
+            // What the plugin has always drawn its buttons at, so an untouched
+            // pair is stored as nothing rather than as the numbers it happens to
+            // use today.
+            readonly property real defaultButtonSize: TitleBars.defaultButtonSize
+            // Compared with a tolerance because the value makes a round trip
+            // through a file as text, and the slider quantises to whole percents.
+            // The mode that is not on screen counts too, since the reset clears
+            // both, and so do buttons switched off, since the reset brings them
+            // back.
+            // The opacity counts only while Transparency is on, since the reset leaves it alone while off.
+            readonly property bool appearanceChanged: pendingColor !== ""
+                || (Appearance.transparencyOn && Math.abs(Number(pendingOpacity) - defaultOpacity) > 0.0001)
+                || pendingButtonBackground !== "" || pendingButtonIconColor !== ""
+                || pendingButtonHighlight !== ""
+                || Math.round(pendingButtonSize) !== defaultButtonSize
+                || (Appearance.transparencyOn ? TitleBars.anyModeValueSet : TitleBars.anyModeColorSet)
+                || !TitleBars.buttonsEnabled
 
-        // An edit holds every value here as it is now, with the mode it belongs
-        // to. The debounce can still be running when the mode flips, and its
-        // write has to carry this mode's colors into this mode's files rather
-        // than a mix of both.
-        function holdForEdit() {
-            pendingColor = pendingColor;
-            pendingOpacity = pendingOpacity;
-            pendingButtonSize = pendingButtonSize;
-            pendingButtonBackground = pendingButtonBackground;
-            pendingButtonIconColor = pendingButtonIconColor;
-            pendingButtonHighlight = pendingButtonHighlight;
-            pendingDark = pendingDark;
-        }
+            // An edit holds every value here as it is now, with the mode it belongs
+            // to. The debounce can still be running when the mode flips, and its
+            // write has to carry this mode's colors into this mode's files rather
+            // than a mix of both.
+            function holdForEdit() {
+                pendingColor = pendingColor;
+                pendingOpacity = pendingOpacity;
+                pendingButtonSize = pendingButtonSize;
+                pendingButtonBackground = pendingButtonBackground;
+                pendingButtonIconColor = pendingButtonIconColor;
+                pendingButtonHighlight = pendingButtonHighlight;
+                pendingDark = pendingDark;
+            }
 
-        // Back on the service's values, and following them again, so a mode
-        // flip or a theme apply after an edit still reaches the pickers.
-        function followService() {
-            pendingColor = Qt.binding(() => TitleBars.color);
-            pendingOpacity = Qt.binding(() => TitleBars.opacity);
-            pendingButtonSize = Qt.binding(() => TitleBars.buttonSize);
-            pendingButtonBackground = Qt.binding(() => TitleBars.buttonBackground);
-            pendingButtonIconColor = Qt.binding(() => TitleBars.buttonIconColor);
-            pendingButtonHighlight = Qt.binding(() => TitleBars.buttonHighlight);
-            pendingDark = Qt.binding(() => TitleBars.dark);
-        }
+            // Back on the service's values, and following them again, so a mode
+            // flip or a theme apply after an edit still reaches the pickers.
+            function followService() {
+                pendingColor = Qt.binding(() => TitleBars.color);
+                pendingOpacity = Qt.binding(() => TitleBars.opacity);
+                pendingButtonSize = Qt.binding(() => TitleBars.buttonSize);
+                pendingButtonBackground = Qt.binding(() => TitleBars.buttonBackground);
+                pendingButtonIconColor = Qt.binding(() => TitleBars.buttonIconColor);
+                pendingButtonHighlight = Qt.binding(() => TitleBars.buttonHighlight);
+                pendingDark = Qt.binding(() => TitleBars.dark);
+            }
 
-        // Reset back to stock title bar settings in one press, both modes at
-        // once: every color and opacity file goes empty, so each mode's stock
-        // bar returns.
-        function resetAppearance() {
-            titleBarApplyDebounce.stop();
-            titleBarButtonDebounce.stop();
-            TitleBars.resetAppearance(!Appearance.transparencyOn);
-            followService();
-        }
-
-        // Once nothing is left waiting, since a value still held for the other
-        // write would otherwise be dropped in favor of the saved one.
-        function settle() {
-            if (!titleBarApplyDebounce.running && !titleBarButtonDebounce.running)
+            // Reset back to stock title bar settings in one press, both modes at
+            // once: every color and opacity file goes empty, so each mode's stock
+            // bar returns.
+            function resetAppearance() {
+                titleBarApplyDebounce.stop();
+                titleBarButtonDebounce.stop();
+                TitleBars.resetAppearance(!Appearance.transparencyOn);
                 followService();
-        }
+            }
 
-        Connections {
-            target: TitleBars
-            function onDarkChanged() {
-                // An edit still waiting is written to the mode it was made in
-                // before the pickers move over to the new one.
-                if (titleBarApplyDebounce.running) {
-                    titleBarApplyDebounce.stop();
-                    titleBarApplyDebounce.triggered();
+            // Once nothing is left waiting, since a value still held for the other
+            // write would otherwise be dropped in favor of the saved one.
+            function settle() {
+                if (!titleBarApplyDebounce.running && !titleBarButtonDebounce.running)
+                    followService();
+            }
+
+            Connections {
+                target: TitleBars
+                function onDarkChanged() {
+                    // An edit still waiting is written to the mode it was made in
+                    // before the pickers move over to the new one.
+                    if (titleBarApplyDebounce.running) {
+                        titleBarApplyDebounce.stop();
+                        titleBarApplyDebounce.triggered();
+                    }
+                    if (titleBarButtonDebounce.running) {
+                        titleBarButtonDebounce.stop();
+                        titleBarButtonDebounce.triggered();
+                    }
+                    titleBarSection.followService();
                 }
-                if (titleBarButtonDebounce.running) {
-                    titleBarButtonDebounce.stop();
-                    titleBarButtonDebounce.triggered();
+            }
+
+            // With the buttons off, every row below that only concerns them goes
+            // too: there is nothing on screen left for it to change.
+            ConfigSwitch {
+                buttonIcon: "disabled_by_default"
+                text: Translation.tr("Window buttons")
+                tooltipText: Translation.tr("The close, maximize and minimize buttons on each title bar")
+                checked: TitleBars.buttonsEnabled
+                animateChanges: TitleBars.appearanceLoaded
+                acceptsInput: TitleBars.appearanceLoaded
+                onCheckedChanged: {
+                    if (!TitleBars.appearanceLoaded) return;
+                    TitleBars.setButtonsEnabled(checked);
                 }
-                titleBarSection.followService();
             }
-        }
 
-        // With the buttons off, every row below that only concerns them goes
-        // too: there is nothing on screen left for it to change.
-        ConfigSwitch {
-            buttonIcon: "disabled_by_default"
-            text: Translation.tr("Window buttons")
-            checked: TitleBars.buttonsEnabled
-            animateChanges: TitleBars.appearanceLoaded
-            acceptsInput: TitleBars.appearanceLoaded
-            onCheckedChanged: {
-                if (!TitleBars.appearanceLoaded) return;
-                TitleBars.setButtonsEnabled(checked);
+            ConfigSwitch {
+                visible: TitleBars.buttonsEnabled
+                buttonIcon: "ads_click"
+                text: Translation.tr("Show buttons only on hover")
+                tooltipText: Translation.tr("The window buttons appear when the pointer is over the title bar")
+                checked: TitleBars.buttonsOnHover
+                animateChanges: TitleBars.appearanceLoaded
+                acceptsInput: TitleBars.appearanceLoaded
+                onCheckedChanged: {
+                    if (!TitleBars.appearanceLoaded) return;
+                    TitleBars.setButtonsOnHover(checked);
+                }
             }
-            StyledToolTip {
-                text: Translation.tr("The close, maximize and minimize buttons on each title bar")
-            }
-        }
 
-        ConfigSwitch {
-            visible: TitleBars.buttonsEnabled
-            buttonIcon: "ads_click"
-            text: Translation.tr("Show buttons only on hover")
-            checked: TitleBars.buttonsOnHover
-            animateChanges: TitleBars.appearanceLoaded
-            acceptsInput: TitleBars.appearanceLoaded
-            onCheckedChanged: {
-                if (!TitleBars.appearanceLoaded) return;
-                TitleBars.setButtonsOnHover(checked);
+            ConfigSwitch {
+                buttonIcon: "unfold_more"
+                text: Translation.tr("Scroll to maximize and minimize")
+                tooltipText: Translation.tr("Scroll up on a title bar to maximize. Scroll down to restore, then minimize.")
+                checked: TitleBars.scrollActions
+                animateChanges: TitleBars.appearanceLoaded
+                acceptsInput: TitleBars.appearanceLoaded
+                onCheckedChanged: {
+                    if (!TitleBars.appearanceLoaded) return;
+                    TitleBars.setScrollActions(checked);
+                }
             }
-            StyledToolTip {
-                text: Translation.tr("The window buttons appear when the pointer is over the title bar")
-            }
-        }
 
-        ConfigSwitch {
-            buttonIcon: "unfold_more"
-            text: Translation.tr("Scroll to maximize and minimize")
-            checked: TitleBars.scrollActions
-            animateChanges: TitleBars.appearanceLoaded
-            acceptsInput: TitleBars.appearanceLoaded
-            onCheckedChanged: {
-                if (!TitleBars.appearanceLoaded) return;
-                TitleBars.setScrollActions(checked);
-            }
-            StyledToolTip {
-                text: Translation.tr("Scroll up on a title bar to maximize. Scroll down to restore, then minimize.")
-            }
-        }
-
-        ColorField {
-            text: Translation.tr("Color")
-            buttonIcon: "format_color_fill"
-            value: titleBarSection.pendingColor
-            // An absent color is this field's stock state, so clearing it must
-            // be allowed; the stand-in is the stock bar color for the mode.
-            allowEmpty: true
-            fallback: TitleBars.defaultColor
-            onEdited: newValue => {
-                // The picker commits on every pointer move so the swatch is
-                // its own preview, and applying reloads the compositor, so
-                // the colour waits on the same debounce the slider uses.
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingColor = newValue;
-                titleBarApplyDebounce.restart();
-            }
-            StyledToolTip {
-                text: Translation.tr("Left empty, the title bar keeps the color it comes with.")
-            }
-        }
-
-        TransparencyOffNotice {}
-
-        ConfigSlider {
-            id: titleBarOpacitySlider
-            enabled: Appearance.transparencyOn
-            text: Translation.tr("Opacity")
-            buttonIcon: "opacity"
-            stopIndicatorValues: [Math.round(titleBarSection.defaultOpacity * 100)]
-            from: 0
-            to: 100
-            value: Math.round(titleBarSection.pendingOpacity * 100)
-            onMoved: {
-                const stepped = Math.round(value) / 100;
-                if (stepped === titleBarSection.pendingOpacity) return;
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingOpacity = stepped;
-                titleBarApplyDebounce.restart();
-            }
-        }
-
-        ConfigSlider {
-            visible: TitleBars.buttonsEnabled
-            text: Translation.tr("Button size")
-            buttonIcon: "radio_button_checked"
-            stopIndicatorValues: [titleBarSection.defaultButtonSize]
-            from: TitleBars.minButtonSize
-            to: TitleBars.maxButtonSize
-            value: Math.round(titleBarSection.pendingButtonSize)
-            onMoved: {
-                const stepped = Math.round(value);
-                if (stepped === Math.round(titleBarSection.pendingButtonSize)) return;
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingButtonSize = stepped;
-                titleBarButtonDebounce.restart();
-            }
-        }
-
-        ColorField {
-            visible: TitleBars.buttonsEnabled
-            text: Translation.tr("Button background")
-            buttonIcon: "circle"
-            value: titleBarSection.pendingButtonBackground
-            allowEmpty: true
-            fallback: TitleBars.defaultButtonBackground
-            onEdited: newValue => {
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingButtonBackground = newValue;
-                titleBarButtonDebounce.restart();
-            }
-            StyledToolTip {
-                text: Translation.tr("Left empty, the buttons keep the background they come with.")
-            }
-        }
-
-        ColorField {
-            visible: TitleBars.buttonsEnabled
-            text: Translation.tr("Button icon color")
-            buttonIcon: "border_color"
-            value: titleBarSection.pendingButtonIconColor
-            allowEmpty: true
-            fallback: TitleBars.defaultButtonIconColor
-            onEdited: newValue => {
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingButtonIconColor = newValue;
-                titleBarButtonDebounce.restart();
-            }
-            StyledToolTip {
-                text: Translation.tr("Left empty, the icons keep the color they come with.")
-            }
-        }
-
-        ColorField {
-            visible: TitleBars.buttonsEnabled
-            text: Translation.tr("Button highlight")
-            buttonIcon: "highlight_mouse_cursor"
-            value: titleBarSection.pendingButtonHighlight
-            allowEmpty: true
-            fallback: TitleBars.defaultButtonHighlight
-            onEdited: newValue => {
-                titleBarSection.holdForEdit();
-                titleBarSection.pendingButtonHighlight = newValue;
-                titleBarButtonDebounce.restart();
-            }
-            StyledToolTip {
-                text: Translation.tr("The circle behind a button while the pointer is over it")
-            }
-        }
-
-        SubtleNoticeBox {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            Layout.topMargin: 4
-            Layout.bottomMargin: 4
-            text: Translation.tr("Dark mode and light mode each keep their own colors.")
-        }
-
-        // The buttons are rebuilt from the Hyprland config rather than set as
-        // a key, so they answer to their own write and their own reload.
-        Timer {
-            id: titleBarButtonDebounce
-            interval: 400
-            onTriggered: {
-                TitleBars.setButtons(titleBarSection.pendingButtonSize,
-                    titleBarSection.pendingButtonBackground,
-                    titleBarSection.pendingButtonIconColor,
-                    titleBarSection.pendingButtonHighlight,
-                    titleBarSection.pendingDark);
-                titleBarSection.settle();
-            }
-        }
-
-        // Applying means reloading the compositor, and a drag sends a value
-        // per step, so the slider is allowed to settle first.
-        Timer {
-            id: titleBarApplyDebounce
-            interval: 400
-            onTriggered: {
-                TitleBars.setAppearance(titleBarSection.pendingColor,
-                    titleBarSection.pendingOpacity,
-                    titleBarSection.pendingDark);
-                titleBarSection.settle();
-            }
-        }
-
-        // Nothing to put back while the bars are already stock, and a control
-        // that cannot do anything reads as one that is not working. The whole
-        // row goes so no gap is left behind.
-        ConfigRow {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            visible: titleBarSection.appearanceChanged
-            RippleButtonWithIcon {
-                materialIcon: "settings_backup_restore"
-                mainText: Translation.tr("Reset title bar settings")
-                onClicked: titleBarSection.resetAppearance()
+            ColorField {
+                text: Translation.tr("Color")
+                buttonIcon: "format_color_fill"
+                value: titleBarSection.pendingColor
+                // An absent color is this field's stock state, so clearing it must
+                // be allowed; the stand-in is the stock bar color for the mode.
+                allowEmpty: true
+                fallback: TitleBars.defaultColor
+                onEdited: newValue => {
+                    // The picker commits on every pointer move so the swatch is
+                    // its own preview, and applying reloads the compositor, so
+                    // the colour waits on the same debounce the slider uses.
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingColor = newValue;
+                    titleBarApplyDebounce.restart();
+                }
                 StyledToolTip {
-                    text: Appearance.transparencyOn
-                        ? Translation.tr("The colors, opacity and window buttons go back to how the title bars come")
-                        : Translation.tr("The colors and window buttons go back to how the title bars come")
+                    text: Translation.tr("Left empty, the title bar keeps the color it comes with.")
+                }
+            }
+
+            TransparencyOffNotice {}
+
+            ConfigSlider {
+                id: titleBarOpacitySlider
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Opacity")
+                buttonIcon: "opacity"
+                stopIndicatorValues: [Math.round(titleBarSection.defaultOpacity * 100)]
+                from: 0
+                to: 100
+                value: Math.round(titleBarSection.pendingOpacity * 100)
+                onMoved: {
+                    const stepped = Math.round(value) / 100;
+                    if (stepped === titleBarSection.pendingOpacity) return;
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingOpacity = stepped;
+                    titleBarApplyDebounce.restart();
+                }
+            }
+
+            ConfigSlider {
+                visible: TitleBars.buttonsEnabled
+                text: Translation.tr("Button size")
+                buttonIcon: "radio_button_checked"
+                stopIndicatorValues: [titleBarSection.defaultButtonSize]
+                from: TitleBars.minButtonSize
+                to: TitleBars.maxButtonSize
+                value: Math.round(titleBarSection.pendingButtonSize)
+                onMoved: {
+                    const stepped = Math.round(value);
+                    if (stepped === Math.round(titleBarSection.pendingButtonSize)) return;
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingButtonSize = stepped;
+                    titleBarButtonDebounce.restart();
+                }
+            }
+
+            ColorField {
+                visible: TitleBars.buttonsEnabled
+                text: Translation.tr("Button background")
+                buttonIcon: "circle"
+                value: titleBarSection.pendingButtonBackground
+                allowEmpty: true
+                fallback: TitleBars.defaultButtonBackground
+                onEdited: newValue => {
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingButtonBackground = newValue;
+                    titleBarButtonDebounce.restart();
+                }
+                StyledToolTip {
+                    text: Translation.tr("Left empty, the buttons keep the background they come with.")
+                }
+            }
+
+            ColorField {
+                visible: TitleBars.buttonsEnabled
+                text: Translation.tr("Button icon color")
+                buttonIcon: "border_color"
+                value: titleBarSection.pendingButtonIconColor
+                allowEmpty: true
+                fallback: TitleBars.defaultButtonIconColor
+                onEdited: newValue => {
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingButtonIconColor = newValue;
+                    titleBarButtonDebounce.restart();
+                }
+                StyledToolTip {
+                    text: Translation.tr("Left empty, the icons keep the color they come with.")
+                }
+            }
+
+            ColorField {
+                visible: TitleBars.buttonsEnabled
+                text: Translation.tr("Button highlight")
+                buttonIcon: "highlight_mouse_cursor"
+                value: titleBarSection.pendingButtonHighlight
+                allowEmpty: true
+                fallback: TitleBars.defaultButtonHighlight
+                onEdited: newValue => {
+                    titleBarSection.holdForEdit();
+                    titleBarSection.pendingButtonHighlight = newValue;
+                    titleBarButtonDebounce.restart();
+                }
+                StyledToolTip {
+                    text: Translation.tr("The circle behind a button while the pointer is over it")
+                }
+            }
+
+            SubtleNoticeBox {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.topMargin: 4
+                Layout.bottomMargin: 4
+                text: Translation.tr("Dark mode and light mode each keep their own colors.")
+            }
+
+            // The buttons are rebuilt from the Hyprland config rather than set as
+            // a key, so they answer to their own write and their own reload.
+            Timer {
+                id: titleBarButtonDebounce
+                interval: 400
+                onTriggered: {
+                    TitleBars.setButtons(titleBarSection.pendingButtonSize,
+                        titleBarSection.pendingButtonBackground,
+                        titleBarSection.pendingButtonIconColor,
+                        titleBarSection.pendingButtonHighlight,
+                        titleBarSection.pendingDark);
+                    titleBarSection.settle();
+                }
+            }
+
+            // Applying means reloading the compositor, and a drag sends a value
+            // per step, so the slider is allowed to settle first.
+            Timer {
+                id: titleBarApplyDebounce
+                interval: 400
+                onTriggered: {
+                    TitleBars.setAppearance(titleBarSection.pendingColor,
+                        titleBarSection.pendingOpacity,
+                        titleBarSection.pendingDark);
+                    titleBarSection.settle();
+                }
+            }
+
+            // Nothing to put back while the bars are already stock, and a control
+            // that cannot do anything reads as one that is not working. The whole
+            // row goes so no gap is left behind.
+            ConfigRow {
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: titleBarSection.appearanceChanged
+                RippleButtonWithIcon {
+                    materialIcon: "settings_backup_restore"
+                    mainText: Translation.tr("Reset title bar settings")
+                    onClicked: titleBarSection.resetAppearance()
+                    StyledToolTip {
+                        text: Appearance.transparencyOn
+                            ? Translation.tr("The colors, opacity and window buttons go back to how the title bars come")
+                            : Translation.tr("The colors and window buttons go back to how the title bars come")
+                    }
                 }
             }
         }
@@ -1234,6 +1253,7 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         ConfigSwitch {
             buttonIcon: "layers_clear"
             text: Translation.tr("Blur through to the wallpaper") + " (xray)"
+            tooltipText: Translation.tr("Blur what is on the desktop rather than the windows stacked underneath")
             checked: root.blurXrayEnabled
             animateChanges: root._decoReady
             acceptsInput: root._decoReady
@@ -1242,9 +1262,6 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
                 if (!root._decoReady || checked === root.blurXrayEnabled) return;
                 root.blurXrayEnabled = checked;
                 root.setDecoration([`blurXray=${checked}`]);
-            }
-            StyledToolTip {
-                text: Translation.tr("Blur what is on the desktop rather than the windows stacked underneath")
             }
         }
 
@@ -1307,89 +1324,88 @@ print(json.dumps({"gtk":sorted(gtk),"icons":sorted(icons),"cursors":sorted(curso
         ConfigSwitch {
             buttonIcon: bgSection.switchIcon
             text: bgSection.switchLabel
+            tooltipText: Translation.tr("Off leaves the border the color the palette picked for it")
             checked: bgSection.gradientOpts.enable
             onCheckedChanged: bgSection.gradientOpts.enable = checked
-            StyledToolTip {
-                text: Translation.tr("Off leaves the border the color the palette picked for it")
-            }
         }
 
         // Everything below the toggle belongs to it: inset behind a rail,
         // so which border a slider moves is read from the shape of the
         // section rather than remembered.
-        RowLayout {
-            visible: bgSection.gradientOpts.enable
+        Loader {
+            active: bgSection.gradientOpts.enable
+            visible: active
             Layout.fillWidth: true
             Layout.leftMargin: 18
-            spacing: 6
+            sourceComponent: RowLayout {
+                spacing: 6
 
-            Rectangle {
-                Layout.fillHeight: true
-                Layout.topMargin: 4
-                Layout.bottomMargin: 4
-                implicitWidth: 2
-                radius: 1
-                color: CF.ColorUtils.transparentize(Appearance.m3colors.m3outline, 0.5)
-            }
+                Rectangle {
+                    Layout.fillHeight: true
+                    Layout.topMargin: 4
+                    Layout.bottomMargin: 4
+                    implicitWidth: 2
+                    radius: 1
+                    color: CF.ColorUtils.transparentize(Appearance.m3colors.m3outline, 0.5)
+                }
 
-            ColumnLayout {
-                spacing: 0
-                Layout.fillWidth: true
+                ColumnLayout {
+                    spacing: 0
+                    Layout.fillWidth: true
 
-                ConfigSwitch {
-                    buttonIcon: "palette"
-                    text: Translation.tr("Choose the colors myself")
-                    checked: bgSection.gradientOpts.custom
-                    onCheckedChanged: bgSection.gradientOpts.custom = checked
-                    StyledToolTip {
-                        text: Translation.tr("Fixed colors stay put when the wallpaper changes")
+                    ConfigSwitch {
+                        buttonIcon: "palette"
+                        text: Translation.tr("Choose the colors myself")
+                        tooltipText: Translation.tr("Fixed colors stay put when the wallpaper changes")
+                        checked: bgSection.gradientOpts.custom
+                        onCheckedChanged: bgSection.gradientOpts.custom = checked
                     }
-                }
 
-                ColorField {
-                    text: Translation.tr("From")
-                    buttonIcon: "trip_origin"
-                    visible: bgSection.gradientOpts.custom
-                    value: bgSection.gradientOpts.customFrom
-                    onEdited: newValue => bgSection.gradientOpts.customFrom = newValue
-                }
-
-                ColorField {
-                    text: Translation.tr("To")
-                    buttonIcon: "adjust"
-                    visible: bgSection.gradientOpts.custom
-                    value: bgSection.gradientOpts.customTo
-                    onEdited: newValue => bgSection.gradientOpts.customTo = newValue
-                }
-
-                ConfigSlider {
-                    text: Translation.tr("Angle")
-                    stopIndicatorValues: [90]
-                    buttonIcon: "rotate_right"
-                    usePercentTooltip: false
-                    from: 0
-                    to: 360
-                    value: bgSection.gradientOpts.angle
-                    onMoved: {
-                        const stepped = Math.round(value / 5) * 5;
-                        if (stepped === bgSection.gradientOpts.angle) return;
-                        bgSection.gradientOpts.angle = stepped;
+                    ColorField {
+                        text: Translation.tr("From")
+                        buttonIcon: "trip_origin"
+                        visible: bgSection.gradientOpts.custom
+                        value: bgSection.gradientOpts.customFrom
+                        onEdited: newValue => bgSection.gradientOpts.customFrom = newValue
                     }
-                }
 
-                ConfigSlider {
-                    text: Translation.tr("Strength")
-                    stopIndicatorValues: [bgSection.defaultStrength]
-                    buttonIcon: "opacity"
-                    from: 10
-                    to: 100
-                    value: bgSection.gradientOpts.opacity
-                    onMoved: {
-                        const stepped = Math.round(value);
-                        if (stepped === bgSection.gradientOpts.opacity) return;
-                        bgSection.gradientOpts.opacity = stepped;
+                    ColorField {
+                        text: Translation.tr("To")
+                        buttonIcon: "adjust"
+                        visible: bgSection.gradientOpts.custom
+                        value: bgSection.gradientOpts.customTo
+                        onEdited: newValue => bgSection.gradientOpts.customTo = newValue
                     }
-                    StyledToolTip { text: Translation.tr("How solid the border is against what is behind it") }
+
+                    ConfigSlider {
+                        text: Translation.tr("Angle")
+                        stopIndicatorValues: [90]
+                        buttonIcon: "rotate_right"
+                        usePercentTooltip: false
+                        from: 0
+                        to: 360
+                        value: bgSection.gradientOpts.angle
+                        onMoved: {
+                            const stepped = Math.round(value / 5) * 5;
+                            if (stepped === bgSection.gradientOpts.angle) return;
+                            bgSection.gradientOpts.angle = stepped;
+                        }
+                    }
+
+                    ConfigSlider {
+                        text: Translation.tr("Strength")
+                        stopIndicatorValues: [bgSection.defaultStrength]
+                        buttonIcon: "opacity"
+                        from: 10
+                        to: 100
+                        value: bgSection.gradientOpts.opacity
+                        onMoved: {
+                            const stepped = Math.round(value);
+                            if (stepped === bgSection.gradientOpts.opacity) return;
+                            bgSection.gradientOpts.opacity = stepped;
+                        }
+                        StyledToolTip { text: Translation.tr("How solid the border is against what is behind it") }
+                    }
                 }
             }
         }

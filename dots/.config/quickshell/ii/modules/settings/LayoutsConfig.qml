@@ -83,6 +83,7 @@ ContentPage {
         property string wsLayout: "dwindle"
         property bool wsFloat: false
         property bool selected: false
+        readonly property string mode: mw.wsFloat ? "float" : mw.wsLayout
 
         Rectangle {
             anchors.fill: parent; radius: 3
@@ -91,54 +92,67 @@ ContentPage {
 
             Rectangle { id: mwTb; width: parent.width; height: 6; radius: 2; color: Appearance.colors.colLayer2 }
 
-            // Dwindle: left half + split right
+            // Only the active layout's rectangles exist (3 total; monocle hides the 3rd).
             Item {
-                visible: mw.wsLayout === "dwindle" && !mw.wsFloat
+                id: previewArea
+                readonly property string m: mw.mode
+                readonly property real w: width
+                readonly property real h: height
+                visible: m === "dwindle" || m === "master" || m === "scrolling" || m === "monocle" || m === "float"
                 anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                Rectangle { x:0; y:0; width:parent.width*0.54; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.54+1; y:0; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.54+1; y:parent.height*0.5+1; width:parent.width*0.46-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-            }
 
-            // Master: big left + 2 stacked right
-            Item {
-                visible: mw.wsLayout === "master" && !mw.wsFloat
-                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                Rectangle { x:0; y:0; width:parent.width*0.57; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.57+1; y:0; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.57+1; y:parent.height*0.5+1; width:parent.width*0.43-1; height:parent.height*0.5-1; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-            }
-
-            // Scrolling: 3 equal columns
-            Item {
-                visible: mw.wsLayout === "scrolling" && !mw.wsFloat
-                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                Repeater {
-                    model: 3
-                    Rectangle {
-                        x: index * ((parent.width + 1) / 3); y: 0
-                        width: (parent.width - 2) / 3; height: parent.height
-                        radius: 2; color: Appearance.colors.colLayer2
-                        border.width: 1; border.color: Appearance.colors.colOutlineVariant
-                    }
+                Rectangle {
+                    x: previewArea.m === "monocle" ? 2 : 0
+                    y: previewArea.m === "monocle" ? 2 : (previewArea.m === "float" ? previewArea.h * 0.3 : 0)
+                    width: previewArea.m === "dwindle" ? previewArea.w * 0.54
+                        : previewArea.m === "master" ? previewArea.w * 0.57
+                        : previewArea.m === "scrolling" ? (previewArea.w - 2) / 3
+                        : previewArea.m === "monocle" ? previewArea.w - 4
+                        : previewArea.w * 0.4
+                    height: previewArea.m === "monocle" ? previewArea.h - 4
+                        : previewArea.m === "float" ? previewArea.h * 0.6
+                        : previewArea.h
+                    opacity: previewArea.m === "monocle" ? 0.45 : 1
+                    radius: 2; color: Appearance.colors.colLayer2
+                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
                 }
-            }
-
-            // Monocle: stacked cards hint
-            Item {
-                visible: mw.wsLayout === "monocle" && !mw.wsFloat
-                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                Rectangle { x:2; y:2; width:parent.width-4; height:parent.height-4; radius:2; color:Appearance.colors.colLayer2; opacity:0.45; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:0; y:0; width:parent.width; height:parent.height; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-            }
-
-            // Float: scattered small windows
-            Item {
-                visible: mw.wsFloat
-                anchors { fill: parent; topMargin: mwTb.height + 2; margins: 2 }
-                Rectangle { x:0; y:parent.height*0.3; width:parent.width*0.4; height:parent.height*0.6; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.25; y:0; width:parent.width*0.45; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
-                Rectangle { x:parent.width*0.55; y:parent.height*0.35; width:parent.width*0.4; height:parent.height*0.55; radius:2; color:Appearance.colors.colLayer2; border.width:1; border.color:Appearance.colors.colOutlineVariant }
+                Rectangle {
+                    x: previewArea.m === "dwindle" ? previewArea.w * 0.54 + 1
+                        : previewArea.m === "master" ? previewArea.w * 0.57 + 1
+                        : previewArea.m === "scrolling" ? (previewArea.w + 1) / 3
+                        : previewArea.m === "monocle" ? 0
+                        : previewArea.w * 0.25
+                    y: 0
+                    width: previewArea.m === "dwindle" ? previewArea.w * 0.46 - 1
+                        : previewArea.m === "master" ? previewArea.w * 0.43 - 1
+                        : previewArea.m === "scrolling" ? (previewArea.w - 2) / 3
+                        : previewArea.m === "monocle" ? previewArea.w
+                        : previewArea.w * 0.45
+                    height: (previewArea.m === "dwindle" || previewArea.m === "master") ? previewArea.h * 0.5 - 1
+                        : previewArea.m === "float" ? previewArea.h * 0.55
+                        : previewArea.h
+                    radius: 2; color: Appearance.colors.colLayer2
+                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                }
+                Rectangle {
+                    visible: previewArea.m !== "monocle"
+                    x: previewArea.m === "dwindle" ? previewArea.w * 0.54 + 1
+                        : previewArea.m === "master" ? previewArea.w * 0.57 + 1
+                        : previewArea.m === "scrolling" ? 2 * ((previewArea.w + 1) / 3)
+                        : previewArea.w * 0.55
+                    y: (previewArea.m === "dwindle" || previewArea.m === "master") ? previewArea.h * 0.5 + 1
+                        : previewArea.m === "float" ? previewArea.h * 0.35
+                        : 0
+                    width: previewArea.m === "dwindle" ? previewArea.w * 0.46 - 1
+                        : previewArea.m === "master" ? previewArea.w * 0.43 - 1
+                        : previewArea.m === "scrolling" ? (previewArea.w - 2) / 3
+                        : previewArea.w * 0.4
+                    height: (previewArea.m === "dwindle" || previewArea.m === "master") ? previewArea.h * 0.5 - 1
+                        : previewArea.m === "float" ? previewArea.h * 0.55
+                        : previewArea.h
+                    radius: 2; color: Appearance.colors.colLayer2
+                    border.width: 1; border.color: Appearance.colors.colOutlineVariant
+                }
             }
         }
 
@@ -214,97 +228,129 @@ ContentPage {
     // general = { layout = "..." } slot.
     readonly property string hyprGeneralConf: Quickshell.env("HOME") + "/.config/hypr/hyprland/general.lua"
 
-    Component.onCompleted: layoutProc.running = true
+    // Read general:layout, hyprland.lua, workspaces.lua, and custom/rules.lua
+    // in parallel and reconcile once all four settle so the UI never jumps
+    // through intermediate layouts (dwindle -> per_workspace -> float).
+    property string _baseLayout: "dwindle"
+    property bool _perWsActive: false
+    property var _wsParsedLayouts: []
+    property var _wsParsedFloatIdxs: []
+    property bool _layoutProcDone: false
+    property bool _hyprlandLuaDone: false
+    property bool _workspacesLuaDone: false
+    property bool _rulesLuaDone: false
+    property bool _initialLayoutApplied: false
+
+    function reconcileInitialLayout() {
+        if (root._initialLayoutApplied) return
+        if (!root._layoutProcDone || !root._hyprlandLuaDone
+                || !root._workspacesLuaDone || !root._rulesLuaDone)
+            return
+        root._initialLayoutApplied = true
+
+        const maxWsLen = root._wsParsedLayouts.length
+        const maxFloatIdx = root._wsParsedFloatIdxs.length > 0 ? Math.max(...root._wsParsedFloatIdxs) : -1
+        const needed = Math.max(10, Math.ceil(Math.max(maxWsLen, maxFloatIdx + 1) / 10) * 10)
+        const layouts = new Array(needed).fill("dwindle")
+        for (let i = 0; i < root._wsParsedLayouts.length; i++) {
+            if (root._wsParsedLayouts[i]) layouts[i] = root._wsParsedLayouts[i]
+        }
+        const floats = new Array(needed).fill(false)
+        for (const idx of root._wsParsedFloatIdxs) {
+            if (idx >= 0 && idx < needed) floats[idx] = true
+        }
+        root.workspaceLayouts = layouts
+        root.workspaceFloats = floats
+
+        // If every controlled workspace is float, set the global float indicator
+        if (floats.every(f => f))
+            root.currentLayout = "float"
+        else if (root._perWsActive)
+            root.currentLayout = "per_workspace"
+        else
+            root.currentLayout = root._baseLayout
+    }
 
     Process {
         id: layoutProc
+        running: true
         command: ["hyprctl", "getoption", "general:layout"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const m = text.match(/str:\s*(\S+)/)
-                if (m) root.currentLayout = m[1].toLowerCase()
-            }
+        stdout: StdioCollector { id: layoutProcOut }
+        onExited: {
+            const m = (layoutProcOut.text || "").match(/str:\s*(\S+)/)
+            if (m) root._baseLayout = m[1].toLowerCase()
+            root._layoutProcDone = true
+            root.reconcileInitialLayout()
         }
-        // With the base layout known, check whether per-workspace mode is on.
-        onExited: perWsCheckProc.running = true
     }
 
     // Check if tryRequire("workspaces") is uncommented in hyprland.lua
     // (per-workspace mode active).
-    Process {
-        id: perWsCheckProc
-        command: ["grep", "-cE", "^\\s*tryRequire\\(\"workspaces\"\\)", root.hyprlandConf]
-        stdout: SplitParser {
-            onRead: data => {
-                if (parseInt(data) > 0)
-                    root.currentLayout = "per_workspace"
-            }
+    FileView {
+        id: hyprlandLuaView
+        path: root.hyprlandConf
+        printErrors: false
+        onLoaded: {
+            root._perWsActive = /^\s*tryRequire\("workspaces"\)/m.test(text() || "")
+            root._hyprlandLuaDone = true
+            root.reconcileInitialLayout()
         }
-        // Always read workspaces.conf to restore saved per-workspace assignments
-        onExited: {
-            readWsConf.running = false
-            readWsConf.running = true
+        onLoadFailed: {
+            root._perWsActive = false
+            root._hyprlandLuaDone = true
+            root.reconcileInitialLayout()
         }
     }
 
-    // Parse workspace layouts from workspaces.lua. Each line is now:
+    // Parse workspace layouts from workspaces.lua. Each line is:
     //   hl.workspace_rule({ workspace = "N", layout = "NAME" })
-    Process {
-        id: readWsConf
-        command: ["cat", root.workspacesConf]
-        property var parsed: []
-        stdout: SplitParser {
-            onRead: data => {
-                const m = data.match(/workspace\s*=\s*"(\d+)"\s*,\s*layout\s*=\s*"([^"]+)"/)
+    FileView {
+        id: workspacesLuaView
+        path: root.workspacesConf
+        printErrors: false
+        onLoaded: {
+            const parsed = []
+            for (const line of (text() || "").split("\n")) {
+                const m = line.match(/workspace\s*=\s*"(\d+)"\s*,\s*layout\s*=\s*"([^"]+)"/)
                 if (m) {
                     const idx = parseInt(m[1]) - 1
-                    if (idx >= 0) {
-                        readWsConf.parsed[idx] = m[2]
-                    }
+                    if (idx >= 0) parsed[idx] = m[2]
                 }
             }
+            root._wsParsedLayouts = parsed
+            root._workspacesLuaDone = true
+            root.reconcileInitialLayout()
         }
-        onExited: {
-            if (parsed.length > 0) {
-                root.resizeWorkspaceArrays(Math.max(10, Math.ceil(parsed.length / 10) * 10))
-                const layouts = root.workspaceLayouts.slice()
-                for (let i = 0; i < layouts.length; i++) {
-                    if (parsed[i]) layouts[i] = parsed[i]
-                }
-                root.workspaceLayouts = layouts
-            }
-            parsed = []
-            readFloatRulesProc.running = false
-            readFloatRulesProc.running = true
+        onLoadFailed: {
+            root._wsParsedLayouts = []
+            root._workspacesLuaDone = true
+            root.reconcileInitialLayout()
         }
     }
 
-    // Parse float rules from custom/rules.lua. Each line is now:
+    // Parse float rules from custom/rules.lua. Each line is:
     //   hl.window_rule({ match = { workspace = "N" }, float = true })  -- ii-float-rule
-    Process {
-        id: readFloatRulesProc
-        command: ["cat", root.rulesConf]
-        property string buf: ""
-        onRunningChanged: if (running) buf = ""
-        stdout: SplitParser { onRead: data => readFloatRulesProc.buf += data + "\n" }
-        onExited: {
+    FileView {
+        id: rulesLuaView
+        path: root.rulesConf
+        printErrors: false
+        onLoaded: {
             const idxs = []
             const re = /hl\.window_rule\(\{\s*match\s*=\s*\{\s*workspace\s*=\s*"(\d+)"\s*\}\s*,\s*float\s*=\s*true\s*\}\)\s*--\s*ii-float-rule/g
+            const content = text() || ""
             let m
-            while ((m = re.exec(readFloatRulesProc.buf)) !== null) {
+            while ((m = re.exec(content)) !== null) {
                 const idx = parseInt(m[1]) - 1
                 if (idx >= 0) idxs.push(idx)
             }
-            const maxIdx = idxs.length > 0 ? Math.max(...idxs) : -1
-            if (maxIdx >= root.workspaceLayouts.length)
-                root.resizeWorkspaceArrays(Math.ceil((maxIdx + 1) / 10) * 10)
-            const floats = new Array(root.workspaceLayouts.length).fill(false)
-            for (const idx of idxs) floats[idx] = true
-            root.workspaceFloats = floats
-
-            // If every controlled workspace is float, set the global float indicator
-            if (floats.every(f => f))
-                root.currentLayout = "float"
+            root._wsParsedFloatIdxs = idxs
+            root._rulesLuaDone = true
+            root.reconcileInitialLayout()
+        }
+        onLoadFailed: {
+            root._wsParsedFloatIdxs = []
+            root._rulesLuaDone = true
+            root.reconcileInitialLayout()
         }
     }
 
@@ -344,6 +390,7 @@ if len(sys.argv) > 3:
     }
 
     function applyLayout(name) {
+        root._initialLayoutApplied = true
         if (name === root.currentLayout)
             return
         root.currentLayout = name
@@ -1008,7 +1055,7 @@ if len(sys.argv) > 3:
                                                 : Appearance.colors.colLayer2)
                                         border.width: parent.active ? 0 : 1
                                         border.color: Appearance.colors.colOutlineVariant
-                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                        Behavior on color { enabled: root.perWorkspace; ColorAnimation { duration: 100 } }
 
                                         StyledText {
                                             id: pillTxt

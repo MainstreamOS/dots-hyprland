@@ -14,6 +14,8 @@ ContentSection {
     title: Translation.tr("Backdrop")
 
     readonly property int backdropPresetIndex: BackdropPresets.indexFor(root.surface)
+    readonly property bool canSavePreset: root.backdropPresetIndex < 0
+    readonly property bool canDeletePreset: root.backdropPresetIndex >= BackdropPresets.shipped.length
 
     TransparencyOffNotice {}
 
@@ -36,67 +38,77 @@ ContentSection {
         }
     }
 
-    SavePresetRow {
-        enabled: Appearance.transparencyOn
-        opacity: enabled ? 1 : 0.5
-        canSave: root.backdropPresetIndex < 0
-        canDelete: root.backdropPresetIndex >= BackdropPresets.shipped.length
-        reservedNames: BackdropPresets.shipped.map(preset => preset.displayName).concat([Translation.tr("Custom")])
-        onSaveRequested: name => BackdropPresets.save(name, root.surface)
-        onDeleteRequested: BackdropPresets.remove(BackdropPresets.all[root.backdropPresetIndex].displayName)
+    Loader {
+        active: root.canSavePreset || root.canDeletePreset
+        visible: active
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        sourceComponent: SavePresetRow {
+            enabled: Appearance.transparencyOn
+            opacity: enabled ? 1 : 0.5
+            canSave: root.canSavePreset
+            canDelete: root.canDeletePreset
+            reservedNames: BackdropPresets.shipped.map(preset => preset.displayName).concat([Translation.tr("Custom")])
+            onSaveRequested: name => BackdropPresets.save(name, root.surface)
+            onDeleteRequested: BackdropPresets.remove(BackdropPresets.all[root.backdropPresetIndex].displayName)
+        }
     }
 
-    ConfigSlider {
-        visible: root.surface.backdrop.enable
-        enabled: Appearance.transparencyOn
-        text: Translation.tr("Blur amount")
-        value: root.surface.backdrop.blur
-        usePercentTooltip: false
-        buttonIcon: "deblur"
-        from: 4
-        to: 64
-        onMoved: root.surface.backdrop.blur = value
-    }
-    ConfigSlider {
-        visible: root.surface.backdrop.enable
-        enabled: Appearance.transparencyOn
-        text: Translation.tr("Haze")
-        value: root.surface.backdrop.haze
-        buttonIcon: "foggy"
-        from: 0
-        to: 0.5
-        onMoved: root.surface.backdrop.haze = value
-    }
-    ConfigSlider {
-        visible: root.surface.backdrop.enable
-        enabled: Appearance.transparencyOn
-        text: Translation.tr("Magnification")
-        value: root.surface.backdrop.magnification
-        buttonIcon: "zoom_in"
-        from: 1
-        to: 2
-        onMoved: root.surface.backdrop.magnification = value
-    }
-    ConfigSlider {
-        visible: root.surface.backdrop.enable
-        enabled: Appearance.transparencyOn
-        text: Translation.tr("Horizontal offset")
-        value: root.surface.backdrop.offsetX
-        usePercentTooltip: false
-        buttonIcon: "swap_horiz"
-        from: -200
-        to: 200
-        onMoved: root.surface.backdrop.offsetX = Math.round(value)
-    }
-    ConfigSlider {
-        visible: root.surface.backdrop.enable
-        enabled: Appearance.transparencyOn
-        text: Translation.tr("Vertical offset")
-        value: root.surface.backdrop.offsetY
-        usePercentTooltip: false
-        buttonIcon: "swap_vert"
-        from: -200
-        to: 200
-        onMoved: root.surface.backdrop.offsetY = Math.round(value)
+    Loader {
+        active: root.surface.backdrop.enable
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ColumnLayout {
+            spacing: 4
+            ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Blur amount")
+                value: root.surface.backdrop.blur
+                usePercentTooltip: false
+                buttonIcon: "deblur"
+                from: 4
+                to: 64
+                onMoved: root.surface.backdrop.blur = value
+            }
+            ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Haze")
+                value: root.surface.backdrop.haze
+                buttonIcon: "foggy"
+                from: 0
+                to: 0.5
+                onMoved: root.surface.backdrop.haze = value
+            }
+            ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Magnification")
+                value: root.surface.backdrop.magnification
+                buttonIcon: "zoom_in"
+                from: 1
+                to: 2
+                onMoved: root.surface.backdrop.magnification = value
+            }
+            ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Horizontal offset")
+                value: root.surface.backdrop.offsetX
+                usePercentTooltip: false
+                buttonIcon: "swap_horiz"
+                from: -200
+                to: 200
+                onMoved: root.surface.backdrop.offsetX = Math.round(value)
+            }
+            ConfigSlider {
+                enabled: Appearance.transparencyOn
+                text: Translation.tr("Vertical offset")
+                value: root.surface.backdrop.offsetY
+                usePercentTooltip: false
+                buttonIcon: "swap_vert"
+                from: -200
+                to: 200
+                onMoved: root.surface.backdrop.offsetY = Math.round(value)
+            }
+        }
     }
 }

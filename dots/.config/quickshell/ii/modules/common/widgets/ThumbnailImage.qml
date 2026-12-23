@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import "thumbnail_cache.js" as ThumbnailCache
 
 /**
  * Thumbnail image. It currently generates to the right place at the right size, but does not handle metadata/maintenance on modification.
@@ -74,30 +75,71 @@ StyledImage {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
 
+    function cacheKey() {
+        const raw = FileUtils.trimFileProtocol(root.sourcePath || "");
+        return raw.length > 0 ? `${raw}|${root.thumbnailSizeName}` : "";
+    }
+
+    function applyCached() {
+        if (!root.generateThumbnail) return;
+        const key = root.cacheKey();
+        if (key.length === 0) {
+            if (root.resolved.path.length > 0)
+                root.resolved = { path: "", stamp: "" };
+            return;
+        }
+        const hit = ThumbnailCache.get(key);
+        if (hit) {
+            if (root.resolved.path !== hit.path || root.resolved.stamp !== hit.stamp)
+                root.resolved = { path: hit.path, stamp: hit.stamp };
+        } else if (root.resolved.path.length > 0) {
+            root.resolved = { path: "", stamp: "" };
+        }
+    }
+
+    onStatusChanged: {
+        if (status === Image.Error && root.generateThumbnail && root.resolved.path.length > 0) {
+            ThumbnailCache.invalidateKey(root.cacheKey());
+            root.resolved = { path: "", stamp: "" };
+            root.refresh();
+        }
+    }
+
     // The start waits a turn of the event loop. sourcePath and the thumbnail
     // path derived from it are separate properties, and a handler on the first
     // one runs before the second has caught up, so starting straight away hands
     // the generator a path that does not belong to the source it was given.
     function refresh() {
         if (!root.generateThumbnail) return;
-        if (FileUtils.trimFileProtocol(root.sourcePath).length === 0) return;
+        if (FileUtils.trimFileProtocol(root.sourcePath).length === 0) {
+            thumbnailGeneration.running = false;
+            if (root.resolved.path.length > 0)
+                root.resolved = { path: "", stamp: "" };
+            return;
+        }
         Qt.callLater(root.generateNow);
     }
 
     function generateNow() {
         if (!root.generateThumbnail) return;
         if (FileUtils.trimFileProtocol(root.sourcePath).length === 0) return;
+        root.applyCached();
+        thumbnailGeneration.pendingKey = root.cacheKey();
         thumbnailGeneration.running = false;
         thumbnailGeneration.running = true;
     }
 
     onSourcePathChanged: root.refresh()
     onThumbnailSizeNameChanged: root.refresh()
-    Component.onCompleted: root.refresh()
+    Component.onCompleted: {
+        root.applyCached();
+        root.refresh();
+    }
 
     Process {
         id: thumbnailGeneration
         property string buf: ""
+        property string pendingKey: ""
         // Paths go in as arguments rather than interpolated, so spaces in them
         // survive. A source newer than its thumbnail means it was replaced under
         // a name the thumbnail is still keyed on, so the thumbnail is rebuilt;
@@ -155,7 +197,12 @@ StyledImage {
         onExited: {
             const parts = (thumbnailGeneration.buf || "").trim().split("\t");
             if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) return;
-            root.resolved = { path: parts[1], stamp: parts[0] };
+            const next = { path: parts[1], stamp: parts[0] };
+            const key = thumbnailGeneration.pendingKey;
+            if (key.length > 0) ThumbnailCache.set(key, next);
+            if (key !== root.cacheKey()) return;
+            if (root.resolved.path !== next.path || root.resolved.stamp !== next.stamp)
+                root.resolved = next;
         }
     }
 }

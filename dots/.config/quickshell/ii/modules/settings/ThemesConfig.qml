@@ -9,6 +9,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import "../common/widgets/thumbnail_cache.js" as ThumbnailCache
 
 ContentPage {
     id: root
@@ -163,48 +164,57 @@ ContentPage {
     // One instance for the whole grid, pointed at whichever card was right
     // clicked, drawn the way the shell draws its other context menus.
     property var menuTheme: null
-    ContextMenuPopup {
-        id: cardMenu
-        focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        parent: Overlay.overlay
-        readonly property bool onActiveTheme: root.menuTheme && root.menuTheme.slug === root.lastAppliedSlug
+    function openCardMenu(theme, px, py) {
+        root.menuTheme = theme
+        if (!cardMenuLoader.active) cardMenuLoader.active = true
+        if (cardMenuLoader.item) cardMenuLoader.item.openAt(px, py)
+    }
+    Loader {
+        id: cardMenuLoader
+        visible: false
+        active: false
+        sourceComponent: ContextMenuPopup {
+            id: cardMenu
+            focus: true
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            parent: Overlay.overlay
+            readonly property bool onActiveTheme: root.menuTheme && root.menuTheme.slug === root.lastAppliedSlug
 
-        function openFor(theme, px, py) {
-            root.menuTheme = theme
-            cardMenu.x = px
-            cardMenu.y = py
-            cardMenu.open()
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 0
-
-            ContextMenuItem {
-                iconName: "edit"
-                label: Translation.tr("Rename")
-                onClicked: {
-                    const theme = root.menuTheme
-                    cardMenu.close()
-                    root.beginRename(theme)
-                }
+            function openAt(px, py) {
+                cardMenu.x = px
+                cardMenu.y = py
+                cardMenu.open()
             }
 
-            // Only on the theme already in force. On every other card this is
-            // what Apply does, and on this one Apply is an update instead, so
-            // without it there is no way to put the current theme back after
-            // something has drifted from it. It stays available while the
-            // schedule is on, because setting again what is already set cannot
-            // fight the schedule.
-            ContextMenuItem {
-                visible: cardMenu.onActiveTheme
-                iconName: "refresh"
-                label: Translation.tr("Reapply")
-                enabled: !root.applyInFlight
-                onClicked: {
-                    const theme = root.menuTheme
-                    cardMenu.close()
-                    if (theme) root.applyTheme(theme)
+            contentItem: ColumnLayout {
+                spacing: 0
+
+                ContextMenuItem {
+                    iconName: "edit"
+                    label: Translation.tr("Rename")
+                    onClicked: {
+                        const theme = root.menuTheme
+                        cardMenu.close()
+                        root.beginRename(theme)
+                    }
+                }
+
+                // Only on the theme already in force. On every other card this is
+                // what Apply does, and on this one Apply is an update instead, so
+                // without it there is no way to put the current theme back after
+                // something has drifted from it. It stays available while the
+                // schedule is on, because setting again what is already set cannot
+                // fight the schedule.
+                ContextMenuItem {
+                    visible: cardMenu.onActiveTheme
+                    iconName: "refresh"
+                    label: Translation.tr("Reapply")
+                    enabled: !root.applyInFlight
+                    onClicked: {
+                        const theme = root.menuTheme
+                        cardMenu.close()
+                        if (theme) root.applyTheme(theme)
+                    }
                 }
             }
         }
@@ -589,6 +599,7 @@ ContentPage {
             }
             if (root.lastSavedSlug) ThemeLibrary.lastAppliedSlug = root.lastSavedSlug
             root.lastSavedSlug = ""
+            ThumbnailCache.invalidatePath(FileUtils.trimFileProtocol(Config.options.background.wallpaperPath || ""))
             ThemeLibrary.refresh()
             root.showStatus(Translation.tr("Theme saved"))
         }
@@ -1561,7 +1572,7 @@ finally:
                         acceptedButtons: Qt.RightButton
                         onClicked: mouse => {
                             const at = mapToItem(Overlay.overlay, mouse.x, mouse.y);
-                            cardMenu.openFor(themeCard.modelData, at.x, at.y);
+                            root.openCardMenu(themeCard.modelData, at.x, at.y);
                         }
                     }
 
@@ -1597,13 +1608,14 @@ finally:
                         // it. Swapped in place rather than opened elsewhere, so
                         // the card keeps its shape while it is being edited.
                         Item {
+                            id: cardNameBox
                             Layout.fillWidth: true
-                            implicitHeight: Math.max(cardNameLabel.implicitHeight, cardNameField.implicitHeight)
+                            implicitHeight: Math.max(cardNameLabel.implicitHeight, cardNameFieldLoader.item ? cardNameFieldLoader.item.implicitHeight : 0)
                             readonly property bool renaming: root.renamingSlug === themeCard.modelData.slug
 
                             StyledText {
                                 id: cardNameLabel
-                                visible: !parent.renaming
+                                visible: !cardNameBox.renaming
                                 anchors.fill: parent
                                 text: themeCard.modelData.name
                                 elide: Text.ElideRight
@@ -1614,51 +1626,54 @@ finally:
                                 color: themeCard.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
                             }
 
-                            StyledTextInput {
-                                id: cardNameField
-                                visible: parent.renaming
+                            Loader {
+                                id: cardNameFieldLoader
                                 anchors.fill: parent
-                                horizontalAlignment: TextInput.AlignHCenter
-                                verticalAlignment: TextInput.AlignVCenter
-                                selectByMouse: true
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                font.weight: Font.Medium
-                                color: themeCard.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
-                                // Enter and clicking away both mean the same
-                                // thing, so the first one to arrive commits and
-                                // the other finds nothing left to do. Without
-                                // that, accepting also drops focus and the name
-                                // would be written twice.
-                                property bool settled: false
-                                onVisibleChanged: {
-                                    if (!visible) return;
-                                    settled = false;
-                                    text = themeCard.modelData.name;
-                                    // After the swap rather than during it: the
-                                    // field is still being shown at this point,
-                                    // and focus given to an item mid-change does
-                                    // not always stick.
-                                    Qt.callLater(() => {
-                                        if (!cardNameField.visible) return;
-                                        cardNameField.forceActiveFocus();
-                                        cardNameField.selectAll();
-                                    });
-                                }
-                                // Fires for Enter and for losing focus alike,
-                                // which is what clicking away is, so both ways
-                                // of finishing take one path. Committing clears
-                                // the slug, which hides the field and drops
-                                // focus, so this arrives a second time; the
-                                // latch is what stops the name being written
-                                // twice.
-                                onEditingFinished: {
-                                    if (settled) return;
-                                    settled = true;
-                                    root.commitRename(themeCard.modelData, text);
-                                }
-                                Keys.onEscapePressed: {
-                                    settled = true;
-                                    root.cancelRename();
+                                active: cardNameBox.renaming
+                                visible: active
+                                sourceComponent: StyledTextInput {
+                                    id: cardNameField
+                                    horizontalAlignment: TextInput.AlignHCenter
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    selectByMouse: true
+                                    font.pixelSize: Appearance.font.pixelSize.normal
+                                    font.weight: Font.Medium
+                                    color: themeCard.isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
+                                    // Enter and clicking away both mean the same
+                                    // thing, so the first one to arrive commits and
+                                    // the other finds nothing left to do. Without
+                                    // that, accepting also drops focus and the name
+                                    // would be written twice.
+                                    property bool settled: false
+                                    Component.onCompleted: {
+                                        settled = false;
+                                        text = themeCard.modelData.name;
+                                        // After the swap rather than during it: the
+                                        // field is still being shown at this point,
+                                        // and focus given to an item mid-change does
+                                        // not always stick.
+                                        Qt.callLater(() => {
+                                            if (!cardNameBox.renaming || !cardNameField) return;
+                                            cardNameField.forceActiveFocus();
+                                            cardNameField.selectAll();
+                                        });
+                                    }
+                                    // Fires for Enter and for losing focus alike,
+                                    // which is what clicking away is, so both ways
+                                    // of finishing take one path. Committing clears
+                                    // the slug, which hides the field and drops
+                                    // focus, so this arrives a second time; the
+                                    // latch is what stops the name being written
+                                    // twice.
+                                    onEditingFinished: {
+                                        if (settled) return;
+                                        settled = true;
+                                        root.commitRename(themeCard.modelData, text);
+                                    }
+                                    Keys.onEscapePressed: {
+                                        settled = true;
+                                        root.cancelRename();
+                                    }
                                 }
                             }
                         }
@@ -1773,7 +1788,7 @@ finally:
                         visible: sideColumn.theme !== null
                         source: ThemeLibrary.previewUrl(sideColumn.theme)
                         sourceSize: ThemeLibrary.previewSourceSize
-                        layer.enabled: true
+                        layer.enabled: visible
                         layer.effect: OpacityMask {
                             maskSource: Rectangle {
                                 width: sidePreview.width
@@ -1825,12 +1840,15 @@ finally:
         }
 
         // The same TimeField the Night Light schedule uses, so both read on the bar's clock.
-        TimeField {
+        Loader {
             Layout.alignment: Qt.AlignHCenter
-            visible: Config.options.appearance.themeSchedule.mode === "manual"
-            meridiem: sideColumn.meridiem
-            value: Config.options.appearance.themeSchedule[sideColumn.side + "From"]
-            onEdited: next => Config.options.appearance.themeSchedule[sideColumn.side + "From"] = next
+            active: Config.options.appearance.themeSchedule.mode === "manual"
+            visible: active
+            sourceComponent: TimeField {
+                meridiem: sideColumn.meridiem
+                value: Config.options.appearance.themeSchedule[sideColumn.side + "From"]
+                onEdited: next => Config.options.appearance.themeSchedule[sideColumn.side + "From"] = next
+            }
         }
     }
 
@@ -1961,100 +1979,105 @@ finally:
     }
 
     // ── Export: include the slideshow pictures? ─────────────────────────────
-    Rectangle {
-        id: exportDialogScrim
-        visible: root.exportDialogOpen
+    Loader {
+        id: exportDialogLoader
         parent: Overlay.overlay
         anchors.fill: parent
-        color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
         z: 1000
-        MouseArea {
+        active: root.exportDialogOpen
+        visible: active
+        sourceComponent: Rectangle {
+            id: exportDialogScrim
             anchors.fill: parent
-            onClicked: root.exportDialogOpen = false
-        }
+            color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.exportDialogOpen = false
+            }
 
-        Rectangle {
-            anchors.centerIn: parent
-            implicitWidth: 420
-            implicitHeight: exportDialogCol.implicitHeight + 40
-            radius: Appearance.rounding.normal
-            color: Appearance.m3colors.m3surfaceContainerHigh
-            MouseArea { anchors.fill: parent } // absorb click-through
+            Rectangle {
+                anchors.centerIn: parent
+                implicitWidth: 420
+                implicitHeight: exportDialogCol.implicitHeight + 40
+                radius: Appearance.rounding.normal
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                MouseArea { anchors.fill: parent } // absorb click-through
 
-            ColumnLayout {
-                id: exportDialogCol
-                anchors {
-                    fill: parent
-                    margins: 20
-                }
-                spacing: 14
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    MaterialSymbol {
-                        text: "photo_library"
-                        iconSize: 28
-                        fill: 1
-                        color: Appearance.m3colors.m3primary
+                ColumnLayout {
+                    id: exportDialogCol
+                    anchors {
+                        fill: parent
+                        margins: 20
                     }
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        MaterialSymbol {
+                            text: "photo_library"
+                            iconSize: 28
+                            fill: 1
+                            color: Appearance.m3colors.m3primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Include the slideshow wallpapers?")
+                            font.pixelSize: Appearance.font.pixelSize.larger
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnLayer1
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Include the slideshow wallpapers?")
-                        font.pixelSize: Appearance.font.pixelSize.larger
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
+                        text: (root.exportImageCount === 1 ? Translation.tr("%1 picture · %2 MB") : Translation.tr("%1 pictures · %2 MB"))
+                            .arg(root.exportImageCount).arg(root.exportImageMib.toFixed(0))
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.m3colors.m3primary
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("Without them the theme still carries its colors, fonts and decorations — the slideshow simply arrives switched off.")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
                     }
-                }
 
-                StyledText {
-                    Layout.fillWidth: true
-                    text: (root.exportImageCount === 1 ? Translation.tr("%1 picture · %2 MB") : Translation.tr("%1 pictures · %2 MB"))
-                        .arg(root.exportImageCount).arg(root.exportImageMib.toFixed(0))
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.m3colors.m3primary
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Without them the theme still carries its colors, fonts and decorations — the slideshow simply arrives switched off.")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        onClicked: {
-                            root.exportDialogOpen = false
-                            root.runExport(false)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        RippleButton {
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            onClicked: {
+                                root.exportDialogOpen = false
+                                root.runExport(false)
+                            }
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Skip")
+                                color: Appearance.colors.colOnLayer1
+                            }
                         }
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Skip")
-                            color: Appearance.colors.colOnLayer1
-                        }
-                    }
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        colBackground: Appearance.m3colors.m3primary
-                        onClicked: {
-                            root.exportDialogOpen = false
-                            root.runExport(true)
-                        }
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Include")
-                            color: Appearance.m3colors.m3onPrimary
+                        RippleButton {
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            colBackground: Appearance.m3colors.m3primary
+                            onClicked: {
+                                root.exportDialogOpen = false
+                                root.runExport(true)
+                            }
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Include")
+                                color: Appearance.m3colors.m3onPrimary
+                            }
                         }
                     }
                 }
@@ -2065,90 +2088,95 @@ finally:
     // ── Delete: confirm first ───────────────────────────────────────────────
     // Nothing brings a deleted theme back, and without the question the second
     // click of a double-click lands on the card that slides into its place.
-    Rectangle {
-        id: deleteDialogScrim
-        visible: root.deleteCandidate !== null
+    Loader {
+        id: deleteDialogLoader
         parent: Overlay.overlay
         anchors.fill: parent
-        color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
         z: 1000
-        MouseArea {
+        active: root.deleteCandidate !== null
+        visible: active
+        sourceComponent: Rectangle {
+            id: deleteDialogScrim
             anchors.fill: parent
-            onClicked: root.deleteCandidate = null
-        }
+            color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.deleteCandidate = null
+            }
 
-        Rectangle {
-            anchors.centerIn: parent
-            implicitWidth: 420
-            implicitHeight: deleteDialogCol.implicitHeight + 40
-            radius: Appearance.rounding.normal
-            color: Appearance.m3colors.m3surfaceContainerHigh
-            MouseArea { anchors.fill: parent } // absorb click-through
+            Rectangle {
+                anchors.centerIn: parent
+                implicitWidth: 420
+                implicitHeight: deleteDialogCol.implicitHeight + 40
+                radius: Appearance.rounding.normal
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                MouseArea { anchors.fill: parent } // absorb click-through
 
-            ColumnLayout {
-                id: deleteDialogCol
-                anchors {
-                    fill: parent
-                    margins: 20
-                }
-                spacing: 14
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    MaterialSymbol {
-                        text: "delete"
-                        iconSize: 28
-                        fill: 1
-                        color: Appearance.m3colors.m3primary
+                ColumnLayout {
+                    id: deleteDialogCol
+                    anchors {
+                        fill: parent
+                        margins: 20
                     }
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        MaterialSymbol {
+                            text: "delete"
+                            iconSize: 28
+                            fill: 1
+                            color: Appearance.m3colors.m3primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Delete \"%1\"?").arg(root.deleteCandidate?.name ?? "")
+                            font.pixelSize: Appearance.font.pixelSize.larger
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnLayer1
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Delete \"%1\"?").arg(root.deleteCandidate?.name ?? "")
-                        font.pixelSize: Appearance.font.pixelSize.larger
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
+                        text: Translation.tr("Its wallpaper copy, preview and settings go with it. This can't be undone.")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
                     }
-                }
 
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Its wallpaper copy, preview and settings go with it. This can't be undone.")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        onClicked: root.deleteCandidate = null
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Cancel")
-                            color: Appearance.colors.colOnLayer1
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        RippleButton {
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            onClicked: root.deleteCandidate = null
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Cancel")
+                                color: Appearance.colors.colOnLayer1
+                            }
                         }
-                    }
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        colBackground: Appearance.m3colors.m3primary
-                        onClicked: {
-                            const theme = root.deleteCandidate
-                            root.deleteCandidate = null
-                            root.deleteTheme(theme)
-                        }
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Delete")
-                            color: Appearance.m3colors.m3onPrimary
+                        RippleButton {
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            colBackground: Appearance.m3colors.m3primary
+                            onClicked: {
+                                const theme = root.deleteCandidate
+                                root.deleteCandidate = null
+                                root.deleteTheme(theme)
+                            }
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Delete")
+                                color: Appearance.m3colors.m3onPrimary
+                            }
                         }
                     }
                 }
@@ -2157,142 +2185,147 @@ finally:
     }
 
     // ── Save dialog (modal-style popup inside page) ─────────────────────────
-    Rectangle {
-        id: saveDialogScrim
-        visible: root.saveDialogOpen
+    Loader {
+        id: saveDialogLoader
         parent: Overlay.overlay
         anchors.fill: parent
-        color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
         z: 1000
-        MouseArea {
+        active: root.saveDialogOpen
+        visible: active
+        sourceComponent: Rectangle {
+            id: saveDialogScrim
             anchors.fill: parent
-            onClicked: {
-                if (!root.countingDown) root.saveDialogOpen = false
+            color: Qt.rgba(Appearance.m3colors.m3scrim.r, Appearance.m3colors.m3scrim.g, Appearance.m3colors.m3scrim.b, 0.53)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    if (!root.countingDown) root.saveDialogOpen = false
+                }
             }
-        }
 
-        Rectangle {
-            id: saveDialog
-            anchors.centerIn: parent
-            implicitWidth: 420
-            implicitHeight: saveDialogCol.implicitHeight + 40
-            radius: Appearance.rounding.normal
-            color: Appearance.m3colors.m3surfaceContainerHigh
-            MouseArea { anchors.fill: parent } // absorb click-through
+            Rectangle {
+                id: saveDialog
+                anchors.centerIn: parent
+                implicitWidth: 420
+                implicitHeight: saveDialogCol.implicitHeight + 40
+                radius: Appearance.rounding.normal
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                MouseArea { anchors.fill: parent } // absorb click-through
 
-            ColumnLayout {
-                id: saveDialogCol
-                anchors {
-                    fill: parent
-                    margins: 20
-                }
-                spacing: 14
-
-                StyledText {
-                    text: root.pendingUpdateSlug
-                        ? Translation.tr("Update theme")
-                        : Translation.tr("Save current as theme")
-                    font.pixelSize: Appearance.font.pixelSize.larger
-                    font.weight: Font.Medium
-                    color: Appearance.colors.colOnLayer1
-                }
-
-                MaterialTextField {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Theme name")
-                    text: root.saveThemeName
-                    onTextChanged: root.saveThemeName = text
-                    enabled: !root.countingDown
-                }
-
-                // Said here and Save dimmed, rather than after the window has hidden for the delay.
-                StyledText {
-                    readonly property var taken: root.themeNamed(root.saveThemeName)
-                    Layout.fillWidth: true
-                    visible: taken !== null
-                    text: Translation.tr("You already have a theme called %1. Pick another name, or use Update on that theme.").arg(taken?.name ?? "")
-                    color: Appearance.m3colors.m3error
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    wrapMode: Text.WordWrap
-                }
-
-                // Countdown slider
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StyledText {
-                            text: Translation.tr("Screenshot delay")
-                            color: Appearance.colors.colOnLayer1
-                        }
-                        Item { Layout.fillWidth: true }
-                        StyledText {
-                            text: root.countingDown
-                                ? Translation.tr("%1s…").arg(root.countdownLeft)
-                                : Translation.tr("%1s").arg(root.countdownMax)
-                            color: Appearance.colors.colOnLayer1
-                        }
+                    id: saveDialogCol
+                    anchors {
+                        fill: parent
+                        margins: 20
                     }
-                    StyledSlider {
-                        Layout.fillWidth: true
-                        configuration: StyledSlider.Configuration.XS
-                        usePercentTooltip: false
-                        stopIndicatorValues: []
-                        from: 1
-                        to: 30
-                        stepSize: 1
-                        snapMode: Slider.SnapAlways
-                        value: root.countdownMax
-                        enabled: !root.countingDown
-                        onMoved: root.countdownMax = Math.round(value)
-                    }
+                    spacing: 14
+
                     StyledText {
-                        text: Translation.tr("Settings window hides during delay so the shot doesn't include it")
-                        color: Appearance.colors.colSubtext
+                        text: root.pendingUpdateSlug
+                            ? Translation.tr("Update theme")
+                            : Translation.tr("Save current as theme")
+                        font.pixelSize: Appearance.font.pixelSize.larger
+                        font.weight: Font.Medium
+                        color: Appearance.colors.colOnLayer1
+                    }
+
+                    MaterialTextField {
+                        Layout.fillWidth: true
+                        placeholderText: Translation.tr("Theme name")
+                        text: root.saveThemeName
+                        onTextChanged: root.saveThemeName = text
+                        enabled: !root.countingDown
+                    }
+
+                    // Said here and Save dimmed, rather than after the window has hidden for the delay.
+                    StyledText {
+                        readonly property var taken: root.themeNamed(root.saveThemeName)
+                        Layout.fillWidth: true
+                        visible: taken !== null
+                        text: Translation.tr("You already have a theme called %1. Pick another name, or use Update on that theme.").arg(taken?.name ?? "")
+                        color: Appearance.m3colors.m3error
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
                     }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Item { Layout.fillWidth: true }
-                    RippleButton {
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        enabled: !root.countingDown
-                        onClicked: root.saveDialogOpen = false
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Cancel")
-                            color: Appearance.colors.colOnLayer1
+                    // Countdown slider
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            StyledText {
+                                text: Translation.tr("Screenshot delay")
+                                color: Appearance.colors.colOnLayer1
+                            }
+                            Item { Layout.fillWidth: true }
+                            StyledText {
+                                text: root.countingDown
+                                    ? Translation.tr("%1s…").arg(root.countdownLeft)
+                                    : Translation.tr("%1s").arg(root.countdownMax)
+                                color: Appearance.colors.colOnLayer1
+                            }
+                        }
+                        StyledSlider {
+                            Layout.fillWidth: true
+                            configuration: StyledSlider.Configuration.XS
+                            usePercentTooltip: false
+                            stopIndicatorValues: []
+                            from: 1
+                            to: 30
+                            stepSize: 1
+                            snapMode: Slider.SnapAlways
+                            value: root.countdownMax
+                            enabled: !root.countingDown
+                            onMoved: root.countdownMax = Math.round(value)
+                        }
+                        StyledText {
+                            text: Translation.tr("Settings window hides during delay so the shot doesn't include it")
+                            color: Appearance.colors.colSubtext
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
-                    RippleButton {
-                        id: saveConfirmButton
-                        buttonRadius: Appearance.rounding.full
-                        implicitHeight: 36
-                        padding: 10
-                        colBackground: Appearance.m3colors.m3primary
-                        enabled: !root.countingDown && (root.pendingUpdateSlug !== ""
-                            || (root.saveThemeName.trim().length > 0 && !root.themeNamed(root.saveThemeName)))
-                        opacity: 1
-                        buttonColor: enabled
-                            ? (hovered ? colBackgroundHover : colBackground)
-                            : root.colUnavailable
-                        onClicked: root.startCountdownAndCapture()
-                        contentItem: StyledText {
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.countingDown
-                                ? Translation.tr("%1…").arg(root.countdownLeft)
-                                : Translation.tr("Save")
-                            color: saveConfirmButton.enabled
-                                ? Appearance.m3colors.m3onPrimary
-                                : root.colOnUnavailable
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        RippleButton {
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            enabled: !root.countingDown
+                            onClicked: root.saveDialogOpen = false
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Cancel")
+                                color: Appearance.colors.colOnLayer1
+                            }
+                        }
+                        RippleButton {
+                            id: saveConfirmButton
+                            buttonRadius: Appearance.rounding.full
+                            implicitHeight: 36
+                            padding: 10
+                            colBackground: Appearance.m3colors.m3primary
+                            enabled: !root.countingDown && (root.pendingUpdateSlug !== ""
+                                || (root.saveThemeName.trim().length > 0 && !root.themeNamed(root.saveThemeName)))
+                            opacity: 1
+                            buttonColor: enabled
+                                ? (hovered ? colBackgroundHover : colBackground)
+                                : root.colUnavailable
+                            onClicked: root.startCountdownAndCapture()
+                            contentItem: StyledText {
+                                horizontalAlignment: Text.AlignHCenter
+                                text: root.countingDown
+                                    ? Translation.tr("%1…").arg(root.countdownLeft)
+                                    : Translation.tr("Save")
+                                color: saveConfirmButton.enabled
+                                    ? Appearance.m3colors.m3onPrimary
+                                    : root.colOnUnavailable
+                            }
                         }
                     }
                 }

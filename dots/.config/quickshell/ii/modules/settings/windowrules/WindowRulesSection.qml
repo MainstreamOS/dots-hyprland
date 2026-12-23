@@ -12,8 +12,6 @@ ContentSection {
     id: root
     icon: "rule"
     title: Translation.tr("Window rules")
-    // An "immediate" rule does nothing while Hyprland itself keeps tearing off.
-    HyprlandConfigOption { id: tearingOption; key: "general:allow_tearing" }
 
     // The editor edits JSON and never reads Lua back: windowrules.py compiles
     // the whole list into its own generated file on every save, so rules kept
@@ -386,10 +384,85 @@ ContentSection {
     }
     property bool writePending: false
 
-    // The window list is only read while the editor is open, and openEditor
-    // fetches a fresh one each time — listing them at page load was work whose
-    // result was always thrown away.
-    Component.onCompleted: rulesReader.running = true
+    // Mirrors windowrules.py:validate() so reading userrules.json via FileView
+    // enforces the exact same corruption guard without spawning Python.
+    readonly property var _validMatches: ({
+        class: true, title: true, initialClass: true, initialTitle: true, xwayland: true
+    })
+    readonly property var _validEffects: ({
+        opacity: "number", noBlur: "bool", float: "bool", tile: "bool", center: "bool",
+        size: "vec2", pin: "bool", fullscreen: "bool", maximize: "bool", workspace: "string",
+        tearing: "bool", idleInhibit: "string", keepAspect: "bool", noAnim: "bool",
+        borderSize: "int", noShadow: "bool", noDim: "bool", rounding: "int",
+        suppressEvent: "string", titleBar: "titlebar"
+    })
+    readonly property var _fieldRe: /^[a-z][a-z0-9_]*$/
+    readonly property var _literalRe: /^(?:(?:true|false|-?\d+(?:\.\d+)?|"[^"\\]*")|\{\s*(?:true|false|-?\d+(?:\.\d+)?|"[^"\\]*")(?:\s*,\s*(?:true|false|-?\d+(?:\.\d+)?|"[^"\\]*"))*\s*\})$/
+
+    function _effectTypeOk(kind, value) {
+        if (kind === "bool") return typeof value === "boolean";
+        if (kind === "int" || kind === "number") return typeof value === "number" && isFinite(value);
+        if (kind === "vec2") {
+            return Array.isArray(value) && value.length === 2
+                && typeof value[0] === "number" && isFinite(value[0])
+                && typeof value[1] === "number" && isFinite(value[1]);
+        }
+        if (kind === "titlebar") return value === "on" || value === "off";
+        return typeof value === "string";
+    }
+
+    function validateRules(rulesList) {
+        if (!Array.isArray(rulesList)) return "rules must be a list";
+        for (let i = 0; i < rulesList.length; i++) {
+            const rule = rulesList[i];
+            if (!rule || typeof rule !== "object" || Array.isArray(rule))
+                return `rule ${i}: not an object`;
+            const match = rule.match ?? ({});
+            if (!match || typeof match !== "object" || Array.isArray(match))
+                return `rule ${i}: match must be an object`;
+            let hasMatch = false;
+            for (const k in root._validMatches) {
+                if (match[k] !== undefined && match[k] !== null && match[k] !== "") {
+                    hasMatch = true;
+                    break;
+                }
+            }
+            if (!hasMatch) return `rule ${i}: no match`;
+            for (const k in match) {
+                if (!root._validMatches[k])
+                    return `rule ${i}: unknown match '${k}'`;
+                const v = match[k];
+                if (k === "xwayland") {
+                    if (typeof v !== "boolean") return `rule ${i}: match '${k}' must be true or false`;
+                } else if (typeof v !== "string") {
+                    return `rule ${i}: match '${k}' must be text`;
+                }
+            }
+            const effects = rule.effects ?? ({});
+            if (!effects || typeof effects !== "object" || Array.isArray(effects))
+                return `rule ${i}: effects must be an object`;
+            const custom = rule.custom ?? [];
+            if (!Array.isArray(custom))
+                return `rule ${i}: custom must be a list`;
+            if (Object.keys(effects).length === 0 && custom.length === 0)
+                return `rule ${i}: no effects`;
+            for (const k in effects) {
+                const kind = root._validEffects[k];
+                if (!kind) return `rule ${i}: unknown effect '${k}'`;
+                if (!root._effectTypeOk(kind, effects[k]))
+                    return `rule ${i}: effect '${k}' has the wrong kind of value`;
+            }
+            for (const c of custom) {
+                if (!c || typeof c !== "object" || Array.isArray(c))
+                    return `rule ${i}: custom entry is not an object`;
+                const field = String(c.field ?? "");
+                const value = String(c.value ?? "");
+                if (!root._fieldRe.test(field)) return `rule ${i}: bad custom field '${field}'`;
+                if (!root._literalRe.test(value)) return `rule ${i}: bad custom value '${value}'`;
+            }
+        }
+        return "";
+    }
 
     // A theme apply may carry its own rule set; re-read once it lands.
     Connections {
@@ -403,29 +476,45 @@ ContentSection {
         }
     }
 
-    // A read still going is stopped for the fresh one. The stopped run ends
-    // with no output, so its exit is skipped rather than read as a broken file.
     function reloadRules() {
-        rulesReader.skipNextExit = rulesReader.running;
-        rulesReader.running = false;
-        rulesReader.running = true;
+        rulesFileView.reload();
     }
 
-    Process {
-        id: rulesReader
-        command: ["python3", root.rulesScript, "read", root.rulesJson]
-        property bool skipNextExit: false
-        stdout: StdioCollector { id: rulesOutput }
-        onExited: {
-            if (rulesReader.skipNextExit) {
-                rulesReader.skipNextExit = false;
-                return;
-            }
+    // The window list is only read while the editor is open, and openEditor
+    // fetches a fresh one each time — listing them at page load was work whose
+    // result was always thrown away.
+    FileView {
+        id: rulesFileView
+        path: root.rulesJson
+        printErrors: false
+        onLoaded: {
             try {
-                const parsed = JSON.parse(rulesOutput.text);
-                root.loadError = parsed.error ?? "";
-                root.rules = parsed.rules ?? [];
+                const data = JSON.parse(text());
+                if (!data || typeof data !== "object" || Array.isArray(data)
+                        || (data.rules !== undefined && !Array.isArray(data.rules))) {
+                    root.loadError = "the rules file does not hold a rule list";
+                    root.rules = [];
+                    return;
+                }
+                const list = data.rules ?? [];
+                const problem = root.validateRules(list);
+                if (problem.length > 0) {
+                    root.loadError = problem;
+                    root.rules = [];
+                } else {
+                    root.loadError = "";
+                    root.rules = list;
+                }
             } catch (e) {
+                root.loadError = `userrules.json is not valid JSON: ${e}`;
+                root.rules = [];
+            }
+        }
+        onLoadFailed: error => {
+            if (error == FileViewError.FileNotFound) {
+                root.loadError = "";
+                root.rules = [];
+            } else {
                 root.loadError = Translation.tr("The rules file could not be read");
                 root.rules = [];
             }
@@ -614,6 +703,9 @@ ContentSection {
             color: Appearance.colors.colLayer1
             radius: Appearance.rounding.normal
             implicitHeight: editorColumn.implicitHeight + 24
+
+            // An "immediate" rule does nothing while Hyprland itself keeps tearing off.
+            HyprlandConfigOption { id: tearingOption; key: "general:allow_tearing" }
 
             ColumnLayout {
                 id: editorColumn

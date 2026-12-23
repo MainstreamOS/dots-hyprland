@@ -27,39 +27,51 @@ ContentPage {
         }
     }
     forceWidth: true
-    ContentSection {
-        visible: root.island
-        icon: "dynamic_feed"
-        title: Translation.tr("Dynamic Island")
-        ConfigSwitch {
-            buttonIcon: "apps"
-            text: Translation.tr("Use Dynamic Island as your App Drawer")
-            tooltipText: Translation.tr("Press Super to search apps in the island.")
-            checked: Config.options.bar.island.appDrawer
-            onCheckedChanged: Config.options.bar.island.appDrawer = checked
-        }
-        ConfigSwitch {
-            buttonIcon: "notifications"
-            text: Translation.tr("Show desktop notifications in the Island")
-            checked: Config.options.bar.island.desktopNotifications
-            onCheckedChanged: Config.options.bar.island.desktopNotifications = checked
+    Loader {
+        active: root.island
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ContentSection {
+            icon: "dynamic_feed"
+            title: Translation.tr("Dynamic Island")
+            ConfigSwitch {
+                buttonIcon: "apps"
+                text: Translation.tr("Use Dynamic Island as your App Drawer")
+                tooltipText: Translation.tr("Press Super to search apps in the island.")
+                checked: Config.options.bar.island.appDrawer
+                onCheckedChanged: Config.options.bar.island.appDrawer = checked
+            }
+            ConfigSwitch {
+                buttonIcon: "notifications"
+                text: Translation.tr("Show desktop notifications in the Island")
+                checked: Config.options.bar.island.desktopNotifications
+                onCheckedChanged: Config.options.bar.island.desktopNotifications = checked
+            }
         }
     }
 
-    ContentSection {
-        visible: root.island
-        icon: "dashboard_customize"
-        title: Translation.tr("Island panels")
-        IslandPanelEditor {}
+    Loader {
+        active: root.island
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ContentSection {
+            icon: "dashboard_customize"
+            title: Translation.tr("Island panels")
+            IslandPanelEditor {}
+        }
     }
 
     // ── Widget layout ─────────────────────────────────────────────────────────
-    ContentSection {
-        icon: "reorder"
-        visible: !root.island
-        title: Translation.tr("Widget layout")
+    Loader {
+        active: !root.island
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ContentSection {
+            icon: "reorder"
+            title: Translation.tr("Widget layout")
 
-        BarLayoutEditor {}
+            BarLayoutEditor {}
+        }
     }
 
     ContentSection {
@@ -105,23 +117,27 @@ ContentPage {
     }
 
     // Shown with or without a phone in reach, so they can be set before the first message arrives.
-    ContentSection {
-        visible: root.island && Config.options.bar.island.phoneIntegration
-        icon: "shield_person"
-        title: Translation.tr("Contact privacy")
-        Repeater {
-            model: [
-                {key: "showContactName", label: Translation.tr("Show contact name"), icon: "person"},
-                {key: "showPhoneNumber", label: Translation.tr("Show phone number"), icon: "call"},
-                {key: "showMessage", label: Translation.tr("Show message contents"), icon: "chat"},
-                {key: "showContactPicture", label: Translation.tr("Show contact picture"), icon: "account_circle"}
-            ]
-            ConfigSwitch {
-                required property var modelData
-                buttonIcon: modelData.icon
-                text: modelData.label
-                checked: Config.options.bar.island[modelData.key]
-                onCheckedChanged: Config.options.bar.island[modelData.key] = checked
+    Loader {
+        active: root.island && Config.options.bar.island.phoneIntegration
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ContentSection {
+            icon: "shield_person"
+            title: Translation.tr("Contact privacy")
+            Repeater {
+                model: [
+                    {key: "showContactName", label: Translation.tr("Show contact name"), icon: "person"},
+                    {key: "showPhoneNumber", label: Translation.tr("Show phone number"), icon: "call"},
+                    {key: "showMessage", label: Translation.tr("Show message contents"), icon: "chat"},
+                    {key: "showContactPicture", label: Translation.tr("Show contact picture"), icon: "account_circle"}
+                ]
+                ConfigSwitch {
+                    required property var modelData
+                    buttonIcon: modelData.icon
+                    text: modelData.label
+                    checked: Config.options.bar.island[modelData.key]
+                    onCheckedChanged: Config.options.bar.island[modelData.key] = checked
+                }
             }
         }
     }

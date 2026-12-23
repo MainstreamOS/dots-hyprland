@@ -107,9 +107,23 @@ Item {
         }
         return null;
     }
+    readonly property var enabledWidgetsMap: {
+        const map = ({});
+        for (let si = 0; si < root.sectionIds.length; si++) {
+            const gs = root.groupsOf(root.sectionIds[si]);
+            for (let gi = 0; gi < gs.length; gi++) {
+                const ws = gs[gi].widgets;
+                for (let wi = 0; wi < ws.length; wi++) {
+                    const id = ws[wi].id;
+                    if (!(id in map))
+                        map[id] = ws[wi].enabled;
+                }
+            }
+        }
+        return map;
+    }
     function isWidgetEnabled(id) {
-        const f = root.findWidget(id);
-        return f ? f.enabled : false;
+        return root.enabledWidgetsMap[id] === true;
     }
     function toggleWidget(id) {
         const f = root.findWidget(id);
@@ -330,23 +344,24 @@ Item {
             ]
         }
 
-        StyledText {
-            visible: root.mode === "custom"
+        Loader {
             Layout.fillWidth: true
-            Layout.topMargin: 6
-            Layout.bottomMargin: 2
-            wrapMode: Text.WordWrap
-            color: Appearance.colors.colSubtext
-            font.pixelSize: Appearance.font.pixelSize.small
-            text: Config.options.bar.vertical
-                ? Translation.tr("Drag widgets to reorder them or move them between the top, middle, and bottom sections. Drop one against another to group them into a pill. Tap a widget to hide it.")
-                : Translation.tr("Drag widgets to reorder them or move them between the left, center, and right sections. Drop one against another to group them into a pill. Tap a widget to hide it.")
+            Layout.topMargin: root.mode === "simple" ? 2 : 0
+            active: root.mode === "simple" || root.mode === "custom"
+            visible: active
+            sourceComponent: root.mode === "custom" ? customViewComponent : simpleViewComponent
         }
 
-        Flow {
-            visible: root.mode === "simple"
-            Layout.fillWidth: true
+        ConfigResetButton {
             Layout.topMargin: 2
+            buttonText: Translation.tr("Reset to default layout")
+            onClicked: root.resetDefaults()
+        }
+    }
+
+    Component {
+        id: simpleViewComponent
+        Flow {
             spacing: 6
             Repeater {
                 model: root.moduleCatalog
@@ -358,190 +373,198 @@ Item {
                     opacity: enabled ? 1 : 0.5
                     buttonIcon: modelData.icon
                     buttonText: modelData.name
-                    toggled: root.isWidgetEnabled(modelData.id)
+                    toggled: root.enabledWidgetsMap[modelData.id] === true
                     onClicked: root.toggleWidget(modelData.id)
                 }
             }
         }
+    }
 
+    Component {
+        id: customViewComponent
         ColumnLayout {
             id: customView
-            visible: root.mode === "custom"
-            Layout.fillWidth: true
             spacing: 8
 
-        Repeater {
-            model: root.sectionIds
-            delegate: ColumnLayout {
-                id: secCol
-                required property string modelData
+            StyledText {
                 Layout.fillWidth: true
-                spacing: 2
+                Layout.topMargin: 6
+                Layout.bottomMargin: 2
+                wrapMode: Text.WordWrap
+                color: Appearance.colors.colSubtext
+                font.pixelSize: Appearance.font.pixelSize.small
+                text: Config.options.bar.vertical
+                    ? Translation.tr("Drag widgets to reorder them or move them between the top, middle, and bottom sections. Drop one against another to group them into a pill. Tap a widget to hide it.")
+                    : Translation.tr("Drag widgets to reorder them or move them between the left, center, and right sections. Drop one against another to group them into a pill. Tap a widget to hide it.")
+            }
 
-                StyledText {
-                    text: root.sectionLabel(secCol.modelData)
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    font.weight: Font.Medium
-                    color: Appearance.colors.colSubtext
-                }
-
-                Rectangle {
+            Repeater {
+                model: root.sectionIds
+                delegate: ColumnLayout {
+                    id: secCol
+                    required property string modelData
                     Layout.fillWidth: true
-                    implicitHeight: groupsCol.implicitHeight + 10
-                    radius: Appearance.rounding.small
-                    color: Appearance.colors.colLayer1
+                    spacing: 2
 
-                    ColumnLayout {
-                        id: groupsCol
-                        x: 6
-                        y: 5
-                        width: parent.width - 12
-                        spacing: 2
+                    StyledText {
+                        text: root.sectionLabel(secCol.modelData)
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.weight: Font.Medium
+                        color: Appearance.colors.colSubtext
+                    }
 
-                        StyledText {
-                            visible: groupRep.count === 0
-                            text: Translation.tr("Empty — drag a widget here")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: Appearance.colors.colSubtext
-                            Layout.margins: 4
-                        }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: groupsCol.implicitHeight + 10
+                        radius: Appearance.rounding.small
+                        color: Appearance.colors.colLayer1
 
-                        DropLine { newGroup: true; target: ({ section: secCol.modelData, newGroup: true, newGroupPos: 0 }) }
+                        ColumnLayout {
+                            id: groupsCol
+                            x: 6
+                            y: 5
+                            width: parent.width - 12
+                            spacing: 2
 
-                        Repeater {
-                            id: groupRep
-                            model: Config.options.bar.layout[secCol.modelData]
-                            delegate: ColumnLayout {
-                                id: gBox
-                                required property var modelData
-                                required property int index
-                                visible: root.shownWidgetsOf(gBox.modelData).length > 0
-                                Layout.fillWidth: true
-                                spacing: 2
+                            StyledText {
+                                visible: groupRep.count === 0
+                                text: Translation.tr("Empty — drag a widget here")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colSubtext
+                                Layout.margins: 4
+                            }
 
-                                Item { // wrapper holds the raised pill + its shadow behind it
-                                    id: pillWrapper
-                                    Layout.preferredWidth: pillContainer.implicitWidth
-                                    Layout.preferredHeight: pillContainer.implicitHeight
+                            DropLine { newGroup: true; target: ({ section: secCol.modelData, newGroup: true, newGroupPos: 0 }) }
 
-                                    StyledRectangularShadow { target: pillContainer }
+                            Repeater {
+                                id: groupRep
+                                model: Config.options.bar.layout[secCol.modelData]
+                                delegate: ColumnLayout {
+                                    id: gBox
+                                    required property var modelData
+                                    required property int index
+                                    readonly property var shownWidgets: root.shownWidgetsOf(gBox.modelData)
+                                    visible: shownWidgets.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 2
 
-                                    Rectangle {
-                                        id: pillContainer // one group = one raised pill
-                                        // A group can hold more widgets than the section box is
-                                        // wide, so the row breaks rather than running off the
-                                        // end. Adding up what the tokens asked for tells us
-                                        // whether it will, without asking the Flow — whose own
-                                        // width is what decides the answer.
-                                        readonly property real maxWidth: gBox.width
-                                        readonly property real rawWidth: {
-                                            let w = 0;
-                                            for (let i = 0; i < pillFlow.children.length; i++) {
-                                                const c = pillFlow.children[i];
-                                                if (c && c.visible && c.implicitWidth)
-                                                    w += c.implicitWidth;
+                                    Item { // wrapper holds the raised pill + its shadow behind it
+                                        id: pillWrapper
+                                        Layout.preferredWidth: pillContainer.implicitWidth
+                                        Layout.preferredHeight: pillContainer.implicitHeight
+
+                                        StyledRectangularShadow { target: pillContainer }
+
+                                        Rectangle {
+                                            id: pillContainer // one group = one raised pill
+                                            // A group can hold more widgets than the section box is
+                                            // wide, so the row breaks rather than running off the
+                                            // end. Adding up what the tokens asked for tells us
+                                            // whether it will, without asking the Flow — whose own
+                                            // width is what decides the answer.
+                                            readonly property real maxWidth: gBox.width
+                                            readonly property real rawWidth: {
+                                                let w = 0;
+                                                for (let i = 0; i < pillFlow.children.length; i++) {
+                                                    const c = pillFlow.children[i];
+                                                    if (c && c.visible && c.implicitWidth)
+                                                        w += c.implicitWidth;
+                                                }
+                                                return w;
                                             }
-                                            return w;
-                                        }
-                                        readonly property bool wrapped: rawWidth > maxWidth
-                                        readonly property real inset: wrapped ? 4 : 0
-                                        implicitWidth: (wrapped ? maxWidth : rawWidth)
-                                        implicitHeight: pillFlow.implicitHeight + inset * 2
-                                        radius: wrapped ? Appearance.rounding.large : Appearance.rounding.full
-                                        color: Appearance.colors.colLayer3
+                                            readonly property bool wrapped: rawWidth > maxWidth
+                                            readonly property real inset: wrapped ? 4 : 0
+                                            implicitWidth: (wrapped ? maxWidth : rawWidth)
+                                            implicitHeight: pillFlow.implicitHeight + inset * 2
+                                            radius: wrapped ? Appearance.rounding.large : Appearance.rounding.full
+                                            color: Appearance.colors.colLayer3
 
-                                        Flow {
-                                            id: pillFlow
-                                            x: pillContainer.inset
-                                            y: pillContainer.inset
-                                            width: parent.width - pillContainer.inset * 2
-                                            spacing: pillContainer.wrapped ? 4 : 0
+                                            Flow {
+                                                id: pillFlow
+                                                x: pillContainer.inset
+                                                y: pillContainer.inset
+                                                width: parent.width - pillContainer.inset * 2
+                                                spacing: pillContainer.wrapped ? 4 : 0
 
-                                            DropLine { vertical: true; edge: true; target: ({ section: secCol.modelData, gi: gBox.index, wi: 0, newGroup: false }) }
+                                                DropLine { vertical: true; edge: true; target: ({ section: secCol.modelData, gi: gBox.index, wi: 0, newGroup: false }) }
 
-                                            Repeater {
-                                                model: root.shownWidgetsOf(gBox.modelData)
-                                                // A layout rather than a Row: the drop line that
-                                                // marks the end of a group is deliberately zero
-                                                // wide, and a positioner leaves anything that
-                                                // narrow sitting at the origin — which would put
-                                                // the target for "add to the end of this group"
-                                                // on top of the target for its start.
-                                                delegate: RowLayout {
-                                                    id: tokWrap
-                                                    required property var modelData
-                                                    required property int index
-                                                    spacing: 0
-                                                    WidgetToken {
-                                                        section: secCol.modelData
-                                                        gi: gBox.index
-                                                        wi: tokWrap.modelData.wi
-                                                        roundLeft: tokWrap.modelData.first
-                                                        roundRight: tokWrap.modelData.last
-                                                        wrapped: pillContainer.wrapped
-                                                        entry: tokWrap.modelData
+                                                Repeater {
+                                                    model: gBox.shownWidgets
+                                                    // A layout rather than a Row: the drop line that
+                                                    // marks the end of a group is deliberately zero
+                                                    // wide, and a positioner leaves anything that
+                                                    // narrow sitting at the origin — which would put
+                                                    // the target for "add to the end of this group"
+                                                    // on top of the target for its start.
+                                                    delegate: RowLayout {
+                                                        id: tokWrap
+                                                        required property var modelData
+                                                        required property int index
+                                                        spacing: 0
+                                                        WidgetToken {
+                                                            section: secCol.modelData
+                                                            gi: gBox.index
+                                                            wi: tokWrap.modelData.wi
+                                                            roundLeft: tokWrap.modelData.first
+                                                            roundRight: tokWrap.modelData.last
+                                                            wrapped: pillContainer.wrapped
+                                                            entry: tokWrap.modelData
+                                                        }
+                                                        DropLine { vertical: true; edge: tokWrap.modelData.last; target: ({ section: secCol.modelData, gi: gBox.index, wi: tokWrap.modelData.wi + 1, newGroup: false }) }
                                                     }
-                                                    DropLine { vertical: true; edge: tokWrap.modelData.last; target: ({ section: secCol.modelData, gi: gBox.index, wi: tokWrap.modelData.wi + 1, newGroup: false }) }
                                                 }
                                             }
                                         }
                                     }
-                                }
 
-                                DropLine { newGroup: true; target: ({ section: secCol.modelData, newGroup: true, newGroupPos: gBox.index + 1 }) }
+                                    DropLine { newGroup: true; target: ({ section: secCol.modelData, newGroup: true, newGroupPos: gBox.index + 1 }) }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 2
-            spacing: 3
-            visible: addRep.count > 0
-
-            StyledText {
-                text: Translation.tr("Add a widget")
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                font.weight: Font.Medium
-                color: Appearance.colors.colSubtext
-            }
-            Flow {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 5
-                Repeater {
-                    id: addRep
-                    model: root.unplaced()
-                    delegate: RippleButton {
-                        id: addChip
-                        required property var modelData
-                        enabled: !root.widgetHiddenHere(addChip.modelData.id)
-                        implicitHeight: 30
-                        implicitWidth: addRow.implicitWidth + 18
-                        buttonRadius: Appearance.rounding.full
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
-                        colRipple: Appearance.colors.colLayer2Active
-                        onClicked: root.addWidget(addChip.modelData.id)
-                        contentItem: ButtonContentRow {
-                            id: addRow
-                            spacing: 4
-                            MaterialSymbol { text: "add"; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
-                            MaterialSymbol { text: addChip.modelData.icon; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
-                            StyledText { text: addChip.modelData.name; font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1 }
+                Layout.topMargin: 2
+                spacing: 3
+                visible: addRep.count > 0
+
+                StyledText {
+                    text: Translation.tr("Add a widget")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.weight: Font.Medium
+                    color: Appearance.colors.colSubtext
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Repeater {
+                        id: addRep
+                        model: root.unplaced()
+                        delegate: RippleButton {
+                            id: addChip
+                            required property var modelData
+                            enabled: !root.widgetHiddenHere(addChip.modelData.id)
+                            implicitHeight: 30
+                            implicitWidth: addRow.implicitWidth + 18
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: Appearance.colors.colLayer2
+                            colBackgroundHover: Appearance.colors.colLayer2Hover
+                            colRipple: Appearance.colors.colLayer2Active
+                            onClicked: root.addWidget(addChip.modelData.id)
+                            contentItem: ButtonContentRow {
+                                id: addRow
+                                spacing: 4
+                                MaterialSymbol { text: "add"; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
+                                MaterialSymbol { text: addChip.modelData.icon; iconSize: Appearance.font.pixelSize.normal; color: Appearance.colors.colOnLayer1 }
+                                StyledText { text: addChip.modelData.name; font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1 }
+                            }
                         }
                     }
                 }
             }
-        }
-        }
-
-        ConfigResetButton {
-            Layout.topMargin: 2
-            buttonText: Translation.tr("Reset to default layout")
-            onClicked: root.resetDefaults()
         }
     }
 

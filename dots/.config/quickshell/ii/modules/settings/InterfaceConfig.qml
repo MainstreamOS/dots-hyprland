@@ -6,6 +6,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions as CF
 import qs.modules.common.widgets
+import "../common/widgets/appearance_probe_cache.js" as ProbeCache
 
 ContentPage {
     id: root
@@ -15,8 +16,8 @@ ContentPage {
     readonly property string customGeneralConf: `${root.customDir}/general.lua`
     // Whether scrolloverview is loaded right now, read from `hyprctl plugin list`:
     // Hyprland only reads the plugin's load line at startup, so the conf can't say.
-    property bool scrollOverviewEnabled: false
-    property bool scrollOverviewStateKnown: false
+    property bool scrollOverviewEnabled: ProbeCache.getScrollOverviewEnabled() === true
+    property bool scrollOverviewStateKnown: ProbeCache.getScrollOverviewEnabled() !== null
     // Layout values for the scroll-overview, saved one value per file under
     // hypr/custom/ (scrolloverview.layout, .workspace_gap, .scale), which
     // plugins.lua applies on every reload. Defaults match the plugin's
@@ -149,51 +150,67 @@ ContentPage {
     property bool _lockReaderFinished: false
 
     readonly property string idleTimeoutScript: Quickshell.shellPath("scripts/hyprland/idle_timeout.py")
+    readonly property string hypridleConf: `${CF.FileUtils.trimFileProtocol(Directories.config)}/hypr/hypridle.conf`
 
-    Component.onCompleted: {
-        lockTimeoutReader.running = true
-        scrollOverviewConfReader.running = true
-        scrollOverviewStateReader.running = true
-        scrollOverviewMonitorsReader.running = true
+    // Per-value files win over the legacy scrolloverview block in custom/general.lua.
+    property string _soFileLayout: ""
+    property string _soFileGap: ""
+    property string _soFileScale: ""
+    property string _soGeneralLua: ""
+
+    function applyScrollOverviewConf() {
+        const blockValue = (key, pattern) => {
+            const m = root._soGeneralLua.match(new RegExp(`scrolloverview\\s*=\\s*\\{[\\s\\S]*?\\b${key}\\s*=\\s*${pattern}`));
+            return m ? m[1] : null;
+        };
+        const gap = (root._soFileGap !== "" ? root._soFileGap : null) ?? blockValue("workspace_gap", "(\\d+)");
+        if (gap !== null && /^\d+$/.test(gap)) root.scrollOverviewWorkspaceGap = parseInt(gap);
+        const scale = (root._soFileScale !== "" ? root._soFileScale : null) ?? blockValue("scale", "(\\d+(?:\\.\\d+)?)");
+        if (scale !== null && /^\d+(?:\.\d+)?$/.test(scale)) root.scrollOverviewWorkspaceScale = parseFloat(scale);
+        const layout = (root._soFileLayout !== "" ? root._soFileLayout : null) ?? blockValue("layout", '"([a-z]+)"');
+        if (layout === "vertical" || layout === "horizontal") root.scrollOverviewLayout = layout;
     }
 
-    Process {
-        id: scrollOverviewMonitorsReader
-        command: ["cat", root.scrollOverviewMonitorsFile]
-        stdout: StdioCollector { id: scrollOverviewMonitorsText }
-        onExited: root.scrollOverviewMonitors = root.parseScrollOverviewMonitors(scrollOverviewMonitorsText.text)
+    FileView {
+        path: root.scrollOverviewMonitorsFile
+        printErrors: false
+        onLoaded: root.scrollOverviewMonitors = root.parseScrollOverviewMonitors(text() || "")
+        onLoadFailed: root.scrollOverviewMonitors = ({})
     }
 
-    Process {
-        id: scrollOverviewConfReader
-        command: ["sh", "-c",
-            'for k in layout workspace_gap scale; do printf "%s=" "$k"; cat "$1/scrolloverview.$k" 2>/dev/null; echo; done; echo "--general--"; cat "$2" 2>/dev/null',
-            "sh", root.customDir, root.customGeneralConf]
-        stdout: StdioCollector { id: scrollOverviewConfText }
-        onExited: {
-            // The per-value files are what plugins.lua applies on every
-            // reload, so they win. A machine from before the files existed
-            // still carries its values in a scrolloverview block in
-            // custom/general.lua, which is read only for what no file holds.
-            // A value found nowhere leaves the plugin's own default in place.
-            const buf = scrollOverviewConfText.text;
-            const cut = buf.indexOf("--general--\n");
-            const files = cut < 0 ? buf : buf.substring(0, cut);
-            const general = cut < 0 ? "" : buf.substring(cut + 12);
-            const fileValue = key => {
-                const m = files.match(new RegExp(`^${key}=(.*)$`, "m"));
-                return m && m[1].trim() !== "" ? m[1].trim() : null;
-            };
-            const blockValue = (key, pattern) => {
-                const m = general.match(new RegExp(`scrolloverview\\s*=\\s*\\{[\\s\\S]*?\\b${key}\\s*=\\s*${pattern}`));
-                return m ? m[1] : null;
-            };
-            const gap = fileValue("workspace_gap") ?? blockValue("workspace_gap", "(\\d+)");
-            if (gap !== null && /^\d+$/.test(gap)) root.scrollOverviewWorkspaceGap = parseInt(gap);
-            const scale = fileValue("scale") ?? blockValue("scale", "(\\d+(?:\\.\\d+)?)");
-            if (scale !== null && /^\d+(?:\.\d+)?$/.test(scale)) root.scrollOverviewWorkspaceScale = parseFloat(scale);
-            const layout = fileValue("layout") ?? blockValue("layout", '"([a-z]+)"');
-            if (layout === "vertical" || layout === "horizontal") root.scrollOverviewLayout = layout;
+    FileView {
+        path: `${root.customDir}/scrolloverview.layout`
+        printErrors: false
+        onLoaded: {
+            root._soFileLayout = (text() || "").trim();
+            root.applyScrollOverviewConf();
+        }
+    }
+
+    FileView {
+        path: `${root.customDir}/scrolloverview.workspace_gap`
+        printErrors: false
+        onLoaded: {
+            root._soFileGap = (text() || "").trim();
+            root.applyScrollOverviewConf();
+        }
+    }
+
+    FileView {
+        path: `${root.customDir}/scrolloverview.scale`
+        printErrors: false
+        onLoaded: {
+            root._soFileScale = (text() || "").trim();
+            root.applyScrollOverviewConf();
+        }
+    }
+
+    FileView {
+        path: root.customGeneralConf
+        printErrors: false
+        onLoaded: {
+            root._soGeneralLua = text() || "";
+            root.applyScrollOverviewConf();
         }
     }
 
@@ -224,29 +241,61 @@ ContentPage {
 
     Process {
         id: scrollOverviewStateReader
+        running: ProbeCache.getScrollOverviewEnabled() === null
         command: ["hyprctl", "plugin", "list"]
         stdout: StdioCollector { id: scrollOverviewStateText }
-        onExited: {
-            root.scrollOverviewEnabled = /^Plugin\s+scrolloverview\b/m.test(scrollOverviewStateText.text);
+        onExited: exitCode => {
+            const enabled = /^Plugin\s+scrolloverview\b/m.test(scrollOverviewStateText.text);
+            if (exitCode === 0)
+                ProbeCache.setScrollOverviewEnabled(enabled);
+            root.scrollOverviewEnabled = enabled;
             root.scrollOverviewStateKnown = true;
         }
     }
 
-    Process {
-        id: lockTimeoutReader
-        command: ["python3", "-I", root.idleTimeoutScript, "get"]
-        stdout: StdioCollector { id: lockTimeoutText }
-        onExited: (code) => {
-            const line = lockTimeoutText.text.split("\n").find(l => l.startsWith("lock "))
-            const value = line ? line.slice(5).trim() : ""
-            if (value === "off") {
-                lockEnabled = false
-            } else if (!isNaN(parseInt(value))) {
-                lockEnabled = true
-                lockSecs = parseInt(value)
+    // Mirrors scripts/hyprland/idle_timeout.py:get() for the "lock" listener
+    // so opening Interface settings avoids spawning Python while still
+    // preserving _lockReaderFinished switch snap gating.
+    FileView {
+        id: lockTimeoutView
+        path: root.hypridleConf
+        printErrors: false
+        onLoaded: {
+            const lines = (text() || "").split("\n");
+            let start = -1;
+            for (let i = 0; i < lines.length; i++) {
+                if (start < 0) {
+                    if (/^\s*listener\s*\{/.test(lines[i]))
+                        start = i;
+                    continue;
+                }
+                if (/^\s*\}\s*(#.*)?$/.test(lines[i])) {
+                    let isLock = false;
+                    let timeoutVal = -1;
+                    for (let j = start + 1; j < i; j++) {
+                        const line = lines[j];
+                        if (!line.trim().startsWith("#") && /on-timeout.*lock-session/.test(line))
+                            isLock = true;
+                        if (timeoutVal < 0) {
+                            const tm = line.match(/^\s*timeout\s*=\s*(\d+)/);
+                            if (tm) timeoutVal = parseInt(tm[1], 10);
+                        }
+                    }
+                    start = -1;
+                    if (isLock && timeoutVal >= 0) {
+                        if (timeoutVal === 0 || timeoutVal >= 599940) {
+                            root.lockEnabled = false;
+                        } else {
+                            root.lockEnabled = true;
+                            root.lockSecs = timeoutVal;
+                        }
+                        break;
+                    }
+                }
             }
-            _lockReaderFinished = true
+            root._lockReaderFinished = true;
         }
+        onLoadFailed: root._lockReaderFinished = true
     }
 
     function applyLockTimeout(enabled, secs) {
@@ -346,211 +395,220 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            visible: Config.options.bar.hotCorners.trigger === "scrolloverview"
-            title: Translation.tr("Scrolling Overview")
-
-        // Still usable while the plugin isn't loaded, as after a Hyprland
-        // update: plugins.lua applies the saved files once it loads.
-        StyledText {
-            visible: root.scrollOverviewStateKnown && !root.scrollOverviewEnabled
+        Loader {
+            active: Config.options.bar.hotCorners.trigger === "scrolloverview"
+            visible: active
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Appearance.colors.colSubtext
-            text: Translation.tr("The scrolling overview isn't running right now. These take effect once it is.")
-        }
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Scrolling Overview")
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
-            // Match ConfigSwitch's vertical padding (implicitHeight: content + 8*2)
-            // so the selector has the same top/bottom breathing room as the
-            // Per app/Per window selector, which inherits it from its paired switch.
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            OptionalMaterialSymbol {
-                icon: "splitscreen"
-                Layout.alignment: Qt.AlignVCenter
-            }
-            StyledText {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 6
-                text: Translation.tr("Layout")
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-            ConfigSelectionArray {
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignVCenter
-                currentValue: root.scrollOverviewLayout
-                onSelected: newValue => {
-                    if (newValue === root.scrollOverviewLayout) return;
-                    root.scrollOverviewLayout = newValue;
-                    root.setScrollOverviewKey("layout", newValue);
+                // Still usable while the plugin isn't loaded, as after a Hyprland
+                // update: plugins.lua applies the saved files once it loads.
+                StyledText {
+                    visible: root.scrollOverviewStateKnown && !root.scrollOverviewEnabled
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("The scrolling overview isn't running right now. These take effect once it is.")
                 }
-                options: [
-                    { displayName: Translation.tr("Vertical"),   icon: "view_day",  value: "vertical" },
-                    { displayName: Translation.tr("Horizontal"), icon: "view_week", value: "horizontal" },
-                ]
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    // Match ConfigSwitch's vertical padding (implicitHeight: content + 8*2)
+                    // so the selector has the same top/bottom breathing room as the
+                    // Per app/Per window selector, which inherits it from its paired switch.
+                    Layout.topMargin: 8
+                    Layout.bottomMargin: 8
+                    OptionalMaterialSymbol {
+                        icon: "splitscreen"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.leftMargin: 6
+                        text: Translation.tr("Layout")
+                        color: Appearance.colors.colOnSecondaryContainer
+                    }
+                    ConfigSelectionArray {
+                        Layout.fillWidth: false
+                        Layout.alignment: Qt.AlignVCenter
+                        currentValue: root.scrollOverviewLayout
+                        onSelected: newValue => {
+                            if (newValue === root.scrollOverviewLayout) return;
+                            root.scrollOverviewLayout = newValue;
+                            root.setScrollOverviewKey("layout", newValue);
+                        }
+                        options: [
+                            { displayName: Translation.tr("Vertical"),   icon: "view_day",  value: "vertical" },
+                            { displayName: Translation.tr("Horizontal"), icon: "view_week", value: "horizontal" },
+                        ]
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
+                    ConfigSpinBox {
+                        Layout.fillWidth: true
+                        icon: "space_bar"
+                        text: Translation.tr("Workspace gap")
+                        value: root.scrollOverviewWorkspaceGap
+                        from: 0
+                        to: 500
+                        stepSize: 10
+                        onValueChanged: {
+                            if (value === root.scrollOverviewWorkspaceGap) return;
+                            root.scrollOverviewWorkspaceGap = value;
+                            root.setScrollOverviewKey("workspace_gap", value);
+                        }
+                        // A handler and a popup rather than a MouseArea, which the row would lay out.
+                        HoverHandler { id: workspaceGapHover }
+                        StyledToolTip {
+                            extraVisibleCondition: workspaceGapHover.hovered
+                            text: Translation.tr("Pixels between workspace previews in the overview. Default 100.")
+                        }
+                    }
+                    ConfigSpinBox {
+                        Layout.fillWidth: true
+                        icon: "aspect_ratio"
+                        text: Translation.tr("Workspace scale")
+                        suffix: "%"
+                        value: Math.round(root.scrollOverviewWorkspaceScale * 100)
+                        from: 10
+                        to: 100
+                        stepSize: 5
+                        onValueChanged: {
+                            const newScale = value / 100;
+                            if (Math.abs(newScale - root.scrollOverviewWorkspaceScale) < 0.001) return;
+                            root.scrollOverviewWorkspaceScale = newScale;
+                            // Pass with 2-decimal precision; toFixed gives "0.50" / "1.00"
+                            root.setScrollOverviewKey("scale", newScale.toFixed(2));
+                        }
+                        HoverHandler { id: workspaceScaleHover }
+                        StyledToolTip {
+                            extraVisibleCondition: workspaceScaleHover.hovered
+                            text: Translation.tr("How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.")
+                        }
+                    }
+                }
             }
         }
-
-        ConfigRow {
-            uniform: true
-            ConfigSpinBox {
-                Layout.fillWidth: true
-                icon: "space_bar"
-                text: Translation.tr("Workspace gap")
-                value: root.scrollOverviewWorkspaceGap
-                from: 0
-                to: 500
-                stepSize: 10
-                onValueChanged: {
-                    if (value === root.scrollOverviewWorkspaceGap) return;
-                    root.scrollOverviewWorkspaceGap = value;
-                    root.setScrollOverviewKey("workspace_gap", value);
-                }
-                // A handler and a popup rather than a MouseArea, which the row would lay out.
-                HoverHandler { id: workspaceGapHover }
-                StyledToolTip {
-                    extraVisibleCondition: workspaceGapHover.hovered
-                    text: Translation.tr("Pixels between workspace previews in the overview. Default 100.")
-                }
-            }
-            ConfigSpinBox {
-                Layout.fillWidth: true
-                icon: "aspect_ratio"
-                text: Translation.tr("Workspace scale")
-                suffix: "%"
-                value: Math.round(root.scrollOverviewWorkspaceScale * 100)
-                from: 10
-                to: 100
-                stepSize: 5
-                onValueChanged: {
-                    const newScale = value / 100;
-                    if (Math.abs(newScale - root.scrollOverviewWorkspaceScale) < 0.001) return;
-                    root.scrollOverviewWorkspaceScale = newScale;
-                    // Pass with 2-decimal precision; toFixed gives "0.50" / "1.00"
-                    root.setScrollOverviewKey("scale", newScale.toFixed(2));
-                }
-                HoverHandler { id: workspaceScaleHover }
-                StyledToolTip {
-                    extraVisibleCondition: workspaceScaleHover.hovered
-                    text: Translation.tr("How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.")
-                }
-            }
-        }
-
-        } // end of Scrolling Overview ContentSubsection
 
         // A monitor can keep its own layout, gap and scale. Only offered with
         // more than one monitor, or while any monitor still has settings of its own.
-        ContentSubsection {
-            visible: Config.options.bar.hotCorners.trigger === "scrolloverview"
+        Loader {
+            active: Config.options.bar.hotCorners.trigger === "scrolloverview"
                 && (root.scrollOverviewMonitorNames.length > 1 || Object.keys(root.scrollOverviewMonitors).length > 0)
-            title: Translation.tr("Each monitor")
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Each monitor")
 
-            Repeater {
-                model: root.scrollOverviewMonitorNames
-                delegate: ColumnLayout {
-                    id: monitorBlock
-                    required property string modelData
-                    readonly property var entry: root.scrollOverviewMonitors[modelData] ?? ({})
-                    readonly property var screen: Quickshell.screens.find(s => s.name === modelData) ?? null
-                    readonly property int effectiveGap: entry.workspace_gap ?? root.scrollOverviewWorkspaceGap
-                    // The plugin keeps a monitor's scale between 10% and 90%, and
-                    // turns down a monitor's settings outright past that.
-                    readonly property int effectiveScalePercent: Math.max(10, Math.min(90,
-                        Math.round((entry.scale ?? root.scrollOverviewWorkspaceScale) * 100)))
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    RowLayout {
+                Repeater {
+                    model: root.scrollOverviewMonitorNames
+                    delegate: ColumnLayout {
+                        id: monitorBlock
+                        required property string modelData
+                        readonly property var entry: root.scrollOverviewMonitors[modelData] ?? ({})
+                        readonly property var screen: Quickshell.screens.find(s => s.name === modelData) ?? null
+                        readonly property int effectiveGap: entry.workspace_gap ?? root.scrollOverviewWorkspaceGap
+                        // The plugin keeps a monitor's scale between 10% and 90%, and
+                        // turns down a monitor's settings outright past that.
+                        readonly property int effectiveScalePercent: Math.max(10, Math.min(90,
+                            Math.round((entry.scale ?? root.scrollOverviewWorkspaceScale) * 100)))
                         Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        Layout.topMargin: 6
-                        spacing: 8
-                        OptionalMaterialSymbol {
-                            icon: "monitor"
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        StyledText {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: monitorBlock.modelData
-                            color: Appearance.colors.colOnSecondaryContainer
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            elide: Text.ElideRight
-                            text: monitorBlock.screen ? (monitorBlock.screen.model ?? "") : Translation.tr("Not connected")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            color: Appearance.colors.colSubtext
-                        }
-                        DialogButton {
-                            visible: Object.keys(monitorBlock.entry).length > 0
-                            buttonText: Translation.tr("Match the others")
-                            onClicked: root.clearScrollOverviewMonitor(monitorBlock.modelData)
-                        }
-                    }
+                        spacing: 2
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        OptionalMaterialSymbol {
-                            icon: "splitscreen"
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        StyledText {
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.leftMargin: 6
-                            text: Translation.tr("Layout")
-                            color: Appearance.colors.colOnSecondaryContainer
-                        }
-                        ConfigSelectionArray {
-                            Layout.fillWidth: false
-                            Layout.alignment: Qt.AlignVCenter
-                            currentValue: monitorBlock.entry.layout ?? ""
-                            onSelected: newValue => root.setScrollOverviewMonitorKey(monitorBlock.modelData, "layout", newValue === "" ? null : newValue)
-                            options: [
-                                { displayName: Translation.tr("Same as above"), icon: "link",      value: "" },
-                                { displayName: Translation.tr("Vertical"),      icon: "view_day",  value: "vertical" },
-                                { displayName: Translation.tr("Horizontal"),    icon: "view_week", value: "horizontal" },
-                            ]
-                        }
-                    }
-
-                    ConfigRow {
-                        uniform: true
-                        ConfigSpinBox {
-                            Layout.fillWidth: true
-                            icon: "space_bar"
-                            text: Translation.tr("Workspace gap")
-                            value: monitorBlock.effectiveGap
-                            from: 0
-                            to: 500
-                            stepSize: 10
-                            onValueChanged: {
-                                if (value === monitorBlock.effectiveGap) return;
-                                root.setScrollOverviewMonitorKey(monitorBlock.modelData, "workspace_gap", value);
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 6
+                            spacing: 8
+                            OptionalMaterialSymbol {
+                                icon: "monitor"
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            StyledText {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: monitorBlock.modelData
+                                color: Appearance.colors.colOnSecondaryContainer
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                elide: Text.ElideRight
+                                text: monitorBlock.screen ? (monitorBlock.screen.model ?? "") : Translation.tr("Not connected")
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colSubtext
+                            }
+                            DialogButton {
+                                visible: Object.keys(monitorBlock.entry).length > 0
+                                buttonText: Translation.tr("Match the others")
+                                onClicked: root.clearScrollOverviewMonitor(monitorBlock.modelData)
                             }
                         }
-                        ConfigSpinBox {
+
+                        RowLayout {
                             Layout.fillWidth: true
-                            icon: "aspect_ratio"
-                            text: Translation.tr("Workspace scale")
-                            suffix: "%"
-                            value: monitorBlock.effectiveScalePercent
-                            from: 10
-                            to: 90
-                            stepSize: 5
-                            onValueChanged: {
-                                if (value === monitorBlock.effectiveScalePercent) return;
-                                root.setScrollOverviewMonitorKey(monitorBlock.modelData, "scale", value / 100);
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            OptionalMaterialSymbol {
+                                icon: "splitscreen"
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.leftMargin: 6
+                                text: Translation.tr("Layout")
+                                color: Appearance.colors.colOnSecondaryContainer
+                            }
+                            ConfigSelectionArray {
+                                Layout.fillWidth: false
+                                Layout.alignment: Qt.AlignVCenter
+                                currentValue: monitorBlock.entry.layout ?? ""
+                                onSelected: newValue => root.setScrollOverviewMonitorKey(monitorBlock.modelData, "layout", newValue === "" ? null : newValue)
+                                options: [
+                                    { displayName: Translation.tr("Same as above"), icon: "link",      value: "" },
+                                    { displayName: Translation.tr("Vertical"),      icon: "view_day",  value: "vertical" },
+                                    { displayName: Translation.tr("Horizontal"),    icon: "view_week", value: "horizontal" },
+                                ]
+                            }
+                        }
+
+                        ConfigRow {
+                            uniform: true
+                            ConfigSpinBox {
+                                Layout.fillWidth: true
+                                icon: "space_bar"
+                                text: Translation.tr("Workspace gap")
+                                value: monitorBlock.effectiveGap
+                                from: 0
+                                to: 500
+                                stepSize: 10
+                                onValueChanged: {
+                                    if (value === monitorBlock.effectiveGap) return;
+                                    root.setScrollOverviewMonitorKey(monitorBlock.modelData, "workspace_gap", value);
+                                }
+                            }
+                            ConfigSpinBox {
+                                Layout.fillWidth: true
+                                icon: "aspect_ratio"
+                                text: Translation.tr("Workspace scale")
+                                suffix: "%"
+                                value: monitorBlock.effectiveScalePercent
+                                from: 10
+                                to: 90
+                                stepSize: 5
+                                onValueChanged: {
+                                    if (value === monitorBlock.effectiveScalePercent) return;
+                                    root.setScrollOverviewMonitorKey(monitorBlock.modelData, "scale", value / 100);
+                                }
                             }
                         }
                     }
@@ -789,82 +847,87 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            visible: Config.options.sidebar.phone.enable
-
-            ConfigSwitch {
-                buttonIcon: "link"
-                text: Translation.tr("Link previews in messages")
-                checked: Config.options.sidebar.phone.linkPreviews
-                onCheckedChanged: Config.options.sidebar.phone.linkPreviews = checked
-                StyledToolTip {
-                    text: Translation.tr("Shows a card for each link, which loads the linked page from the web when the message is on screen")
+        Loader {
+            active: Config.options.sidebar.phone.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                ConfigSwitch {
+                    buttonIcon: "link"
+                    text: Translation.tr("Link previews in messages")
+                    tooltipText: Translation.tr("Shows a card for each link, which loads the linked page from the web when the message is on screen")
+                    checked: Config.options.sidebar.phone.linkPreviews
+                    onCheckedChanged: Config.options.sidebar.phone.linkPreviews = checked
                 }
-            }
 
-            ConfigSwitch {
-                visible: Config.options.sidebar.phone.linkPreviews
-                buttonIcon: "play_circle"
-                text: Translation.tr("Use browser sign-in for YouTube")
-                checked: Config.options.sidebar.phone.youtubeBrowserSignIn
-                onCheckedChanged: Config.options.sidebar.phone.youtubeBrowserSignIn = checked
-                StyledToolTip {
-                    text: Translation.tr("If YouTube blocks playback, use your Zen or Firefox sign-in. Browser cookies are read only when you play a YouTube video.")
+                ConfigSwitch {
+                    visible: Config.options.sidebar.phone.linkPreviews
+                    buttonIcon: "play_circle"
+                    text: Translation.tr("Use browser sign-in for YouTube")
+                    tooltipText: Translation.tr("If YouTube blocks playback, use your Zen or Firefox sign-in. Browser cookies are read only when you play a YouTube video.")
+                    checked: Config.options.sidebar.phone.youtubeBrowserSignIn
+                    onCheckedChanged: Config.options.sidebar.phone.youtubeBrowserSignIn = checked
                 }
-            }
 
-            ContentSubsectionLabel {
-                Layout.topMargin: 10
-                text: Translation.tr("Contact privacy")
-            }
+                ContentSubsectionLabel {
+                    Layout.topMargin: 10
+                    text: Translation.tr("Contact privacy")
+                }
 
-            ConfigSwitch {
-                buttonIcon: "person"
-                text: Translation.tr("Show contact name")
-                checked: Config.options.sidebar.phone.privacy.showContactName
-                onCheckedChanged: Config.options.sidebar.phone.privacy.showContactName = checked
-            }
-            ConfigSwitch {
-                buttonIcon: "call"
-                text: Translation.tr("Show phone number")
-                checked: Config.options.sidebar.phone.privacy.showPhoneNumber
-                onCheckedChanged: Config.options.sidebar.phone.privacy.showPhoneNumber = checked
-            }
-            ConfigSwitch {
-                buttonIcon: "chat"
-                text: Translation.tr("Show message contents")
-                checked: Config.options.sidebar.phone.privacy.showMessage
-                onCheckedChanged: Config.options.sidebar.phone.privacy.showMessage = checked
-            }
-            ConfigSwitch {
-                buttonIcon: "account_circle"
-                text: Translation.tr("Show contact picture")
-                checked: Config.options.sidebar.phone.privacy.showContactPicture
-                onCheckedChanged: Config.options.sidebar.phone.privacy.showContactPicture = checked
+                ConfigSwitch {
+                    buttonIcon: "person"
+                    text: Translation.tr("Show contact name")
+                    checked: Config.options.sidebar.phone.privacy.showContactName
+                    onCheckedChanged: Config.options.sidebar.phone.privacy.showContactName = checked
+                }
+                ConfigSwitch {
+                    buttonIcon: "call"
+                    text: Translation.tr("Show phone number")
+                    checked: Config.options.sidebar.phone.privacy.showPhoneNumber
+                    onCheckedChanged: Config.options.sidebar.phone.privacy.showPhoneNumber = checked
+                }
+                ConfigSwitch {
+                    buttonIcon: "chat"
+                    text: Translation.tr("Show message contents")
+                    checked: Config.options.sidebar.phone.privacy.showMessage
+                    onCheckedChanged: Config.options.sidebar.phone.privacy.showMessage = checked
+                }
+                ConfigSwitch {
+                    buttonIcon: "account_circle"
+                    text: Translation.tr("Show contact picture")
+                    checked: Config.options.sidebar.phone.privacy.showContactPicture
+                    onCheckedChanged: Config.options.sidebar.phone.privacy.showContactPicture = checked
+                }
             }
         }
 
-        ContentSubsection {
-            visible: Config.options.sidebar.media.enable
-            title: Translation.tr("Media")
+        Loader {
+            active: Config.options.sidebar.media.enable
+            visible: active
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Media")
 
-            ConfigSwitch {
-                buttonIcon: "lyrics"
-                text: Translation.tr("Lyrics")
-                checked: Config.options.sidebar.media.showLyrics
-                onCheckedChanged: Config.options.sidebar.media.showLyrics = checked
-            }
-            ConfigSwitch {
-                buttonIcon: "palette"
-                text: Translation.tr("Album colors")
-                checked: Config.options.sidebar.media.artColors
-                onCheckedChanged: Config.options.sidebar.media.artColors = checked
-            }
-            ConfigSwitch {
-                buttonIcon: "blur_on"
-                text: Translation.tr("Blurred art")
-                checked: Config.options.sidebar.media.blurredBackground
-                onCheckedChanged: Config.options.sidebar.media.blurredBackground = checked
+                ConfigSwitch {
+                    buttonIcon: "lyrics"
+                    text: Translation.tr("Lyrics")
+                    checked: Config.options.sidebar.media.showLyrics
+                    onCheckedChanged: Config.options.sidebar.media.showLyrics = checked
+                }
+                ConfigSwitch {
+                    buttonIcon: "palette"
+                    text: Translation.tr("Album colors")
+                    checked: Config.options.sidebar.media.artColors
+                    onCheckedChanged: Config.options.sidebar.media.artColors = checked
+                }
+                ConfigSwitch {
+                    buttonIcon: "blur_on"
+                    text: Translation.tr("Blurred art")
+                    checked: Config.options.sidebar.media.blurredBackground
+                    onCheckedChanged: Config.options.sidebar.media.blurredBackground = checked
+                }
             }
         }
     }
@@ -1084,24 +1147,20 @@ ContentPage {
             ConfigSwitch {
                 buttonIcon: "settings_power"
                 text: Translation.tr('Require password to power off/restart')
+                tooltipText: Translation.tr("Remember that on most devices one can always hold the power button to force shutdown\nThis only makes it a tiny bit harder for accidents to happen")
                 checked: Config.options.lock.security.requirePasswordToPower
                 onCheckedChanged: {
                     Config.options.lock.security.requirePasswordToPower = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Remember that on most devices one can always hold the power button to force shutdown\nThis only makes it a tiny bit harder for accidents to happen")
                 }
             }
 
             ConfigSwitch {
                 buttonIcon: "key_vertical"
                 text: Translation.tr('Also unlock keyring')
+                tooltipText: Translation.tr("This is usually safe and needed for your browser and AI sidebar anyway\nMostly useful for those who use lock on startup instead of a display manager that does it (GDM, SDDM, etc.)")
                 checked: Config.options.lock.security.unlockKeyring
                 onCheckedChanged: {
                     Config.options.lock.security.unlockKeyring = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("This is usually safe and needed for your browser and AI sidebar anyway\nMostly useful for those who use lock on startup instead of a display manager that does it (GDM, SDDM, etc.)")
                 }
             }
         }
