@@ -581,7 +581,7 @@ These are translation constraints, not terms to turn into natural-language prose
 | `/*keep*/` | A suffix the loader recognizes and removes from final display. Preserve an existing marker at the end; do not add it to English placeholders to mark them as translated. |
 
 The lookup and placeholder behavior is defined in
-[Translation.qml](../services/Translation.qml) and `sdata/lib/tr.sh` at the
+[Translation.qml](../services/core/Translation.qml) and `sdata/lib/tr.sh` at the
 repository root. Both shipped and generated translations use the English text as
 the key. A nonempty shipped English placeholder takes precedence over a generated
 translation; its presence is not proof of completed localization.
