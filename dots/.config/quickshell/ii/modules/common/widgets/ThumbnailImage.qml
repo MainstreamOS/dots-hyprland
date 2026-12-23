@@ -97,8 +97,12 @@ StyledImage {
         }
     }
 
+    // One retry per picture: one that can't be decoded would fail again forever.
+    property bool retried: false
+
     onStatusChanged: {
-        if (status === Image.Error && root.generateThumbnail && root.resolved.path.length > 0) {
+        if (status === Image.Error && !root.retried && root.generateThumbnail && root.resolved.path.length > 0) {
+            root.retried = true;
             ThumbnailCache.invalidateKey(root.cacheKey());
             root.resolved = { path: "", stamp: "" };
             root.refresh();
@@ -129,7 +133,10 @@ StyledImage {
         thumbnailGeneration.running = true;
     }
 
-    onSourcePathChanged: root.refresh()
+    onSourcePathChanged: {
+        root.retried = false;
+        root.refresh();
+    }
     onThumbnailSizeNameChanged: root.refresh()
     Component.onCompleted: {
         root.applyCached();
