@@ -166,14 +166,7 @@ function findMatchingWindow(notif, windowList, desktopEntries) {
                 }
             }
         }
-        if (tier === 0 && title) {
-            for (const name of appNames) {
-                if (tokenMatchesBoundary(title, name)) {
-                    tier = 1;
-                    break;
-                }
-            }
-        }
+        // A title naming the app isn't enough: a browser tab about it has one too.
         if (tier === 0) continue;
 
         let hintBonus = 0;
