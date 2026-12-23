@@ -810,6 +810,31 @@ class PhoneNotifSilentTests(unittest.TestCase):
         state = self.wait_state(lambda s: len(s['popupList']) == 1)
         self.assertEqual(state['popupList'][0]['summary'], 'Download finished')
 
+    def test_6_same_text_at_a_later_phone_time_stays_quiet(self):
+        """After a long sleep the phone's apps post what was already there again with a new time,
+        and rust-connect no longer remembers it to mark it silent. New words still alert."""
+        now_ms = int(time.time() * 1000)
+
+        def post(app, body, phone_time):
+            self.send_notify(summary='Inbox', body=body, hints={
+                'x-kde-appname': 'kdeconnect',
+                'x-kde-display-appname': app,
+                'x-mainstream-notification-key': f'dev1:{app}',
+                'x-mainstream-phone-time': phone_time,
+            })
+
+        apps = ['Mail', 'News', 'Store']
+        for app in apps:
+            post(app, 'Two new items', now_ms)
+        self.wait_state(lambda s: len(s['notifyEvents']) == 3)
+        for app in apps:
+            post(app, 'Two new items', now_ms + 3600000)
+        state = self.wait_state(lambda s: len(s['list']) == 3 and all(n['suppressAlert'] for n in s['list']))
+        self.assertEqual(len(state['notifyEvents']), 3)
+        self.assertEqual(state['popupList'], [])
+        post('Mail', 'Three new items', now_ms + 3700000)
+        self.wait_state(lambda s: len(s['notifyEvents']) == 4)
+
 
 if __name__ == '__main__':
     unittest.main()
