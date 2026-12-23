@@ -72,6 +72,8 @@ run_quirks() {
     MAINSTREAM_ROOT="$dir/root" \
         bash "$QUIRKS" "$@"
 }
+export -f run_quirks
+export QUIRKS
 
 add_pci() {
     local dir="$1" slot="$2" vendor="$3" device="$4" driver="${5:-}"
@@ -293,6 +295,122 @@ PATH="$D/bin:$PATH" MAINSTREAM_SYS_ROOT="$D/sys" MAINSTREAM_DEV_ROOT="$D/dev" MA
     bash "$WAIT_HELPER" || rc=$?
 chmod 644 "$D/dev/media0"
 chk_rc "IPU7 wait helper exits 0 on timeout" "$rc" "0"
+
+echo "=== 5. Homes hold links and pipes their users put there ==="
+camera_env() {  # $1 = a name; prints a fake root with a MIPI camera and Chromium
+    local dir
+    dir="$(new_env "$1")"
+    add_pci "$dir" 0000:00:05.0 0x8086 0x645d intel-ipu7
+    touch "$dir/root/usr/bin/chromium"
+    chmod +x "$dir/root/usr/bin/chromium"
+    printf '%s\n' "$dir"
+}
+FLAG="--enable-features=WebRtcPipeWireCamera"
+flags_of() { cat "$1/chromium-flags.conf" 2>/dev/null || echo missing; }
+
+D="$(camera_env odd_files)"
+H="$D/root/home"
+{
+    printf 'pipe:x:1001:1001::/home/pipe:/bin/bash\n'
+    printf 'dangling:x:1002:1002::/home/dangling:/bin/bash\n'
+    printf 'dir:x:1003:1003::/home/dir:/bin/bash\n'
+    printf 'locked:x:1004:1004::/home/locked:/bin/bash\n'
+    printf 'gone:x:1005:1005::/home/gone:/bin/bash\n'
+    printf 'service:x:1006:1006::/home/service:/usr/bin/nologin\n'
+    printf 'system:x:900:900::/home/system:/bin/bash\n'
+    printf 'hard:x:1007:1007::/home/hard:/bin/bash\n'
+    printf 'readonly:x:1008:1008::/home/readonly:/bin/bash\n'
+    printf 'spaced:x:1009:1009:With Space:/home/with space:/bin/bash\n'
+} >> "$D/root/etc/passwd"
+mkdir -p "$H"/{pipe,dangling,dir,locked,service,system,hard,readonly,"with space"}/.config
+mkfifo "$H/pipe/.config/chromium-flags.conf"
+ln -s "$D/nowhere" "$H/dangling/.config/chromium-flags.conf"
+mkdir "$H/dir/.config/chromium-flags.conf"
+printf -- '--private\n' > "$H/locked/.config/chromium-flags.conf"
+chmod 000 "$H/locked/.config/chromium-flags.conf"
+printf -- '--shared\n' > "$D/shared"
+ln "$D/shared" "$H/hard/.config/chromium-flags.conf"
+chmod 555 "$H/readonly/.config"
+rc=0
+timeout 60 bash -c 'run_quirks "$1"' _ "$D" >/dev/null 2>&1 || rc=$?
+chmod 755 "$H/readonly/.config"
+chmod 644 "$H/locked/.config/chromium-flags.conf"
+chk "odd homes neither hang nor fail the run" "$rc" "0"
+chk "a pipe in place of the file is left alone" "$([[ -p "$H/pipe/.config/chromium-flags.conf" ]] && echo pipe)" "pipe"
+chk "a dangling link is left alone" "$(readlink "$H/dangling/.config/chromium-flags.conf")" "$D/nowhere"
+chk "a folder in place of the file stays empty" "$(ls -A "$H/dir/.config/chromium-flags.conf")" ""
+chk "a file that can't be read keeps its content" "$(flags_of "$H/locked/.config")" "--private"
+chk "a hard link's other name keeps its content" "$(cat "$D/shared")" "--shared"
+chk "the hard-linked flags file gets the flag" "$(flags_of "$H/hard/.config")" $'--shared\n'"$FLAG"
+chk "a home that isn't there stays that way" "$([[ -e "$H/gone" ]] && echo yes || echo no)" "no"
+chk "an account without a login shell is skipped" "$(flags_of "$H/service/.config")" "missing"
+chk "a system account is skipped" "$(flags_of "$H/system/.config")" "missing"
+chk "a home with a space in its name gets the flag" "$(flags_of "$H/with space/.config")" "$FLAG"
+chk "homes it could not edit stay out of the ledger" \
+    "$(grep -E '/(pipe|dangling|dir|locked|gone|readonly)/' "$D/root/var/lib/mainstream/hardware-quirks/mipi-camera-browsers.applied" || true)" ""
+chk "no temporary files stay behind" "$(find "$H" -name '.mainstream-flags.*')" ""
+
+# As root the edit goes through setpriv. A stand-in records the call where only one id is mapped.
+if unshare -r true 2>/dev/null; then
+    D="$(camera_env stand_in)"
+    cat > "$D/bin/setpriv" <<EOF
+#!/bin/bash
+opts=()
+while [[ "\${1:-}" == --* ]]; do opts+=("\$1"); shift; done
+printf '%s | %s | %s\n' "\${opts[*]}" "\$1" "\$(env | grep -vE '^(PATH|PWD|SHLVL|_)=' | tr '\n' ' ')" >> "$D/setpriv.log"
+[[ "\${opts[*]}" != *--reuid=1002* ]] || exec sleep 100
+exec "\$@"
+EOF
+    chmod +x "$D/bin/setpriv"
+    printf 'stalled:x:1002:1002::/home/stalled:/bin/bash\nbob:x:1003:100:Bob:/home/bob:/bin/bash\n' >> "$D/root/etc/passwd"
+    mkdir -p "$D"/root/home/{stalled,bob}/.config
+    t0=$SECONDS
+    # The real limit is 10 seconds, which this only has to reach once.
+    printf '#!/bin/bash\nshift 3\nexec /usr/bin/timeout -k 1 1 "$@"\n' > "$D/bin/timeout"
+    chmod +x "$D/bin/timeout"
+    SECRET=leak unshare -r bash -c 'run_quirks "$1"' _ "$D" >/dev/null
+    drop="--clear-groups --inh-caps=-all --no-new-privs | bash | "
+    chk "root edits each home as its user, with no groups, capabilities or environment" \
+        "$(sort -u "$D/setpriv.log" 2>/dev/null)" \
+        "--reuid=1000 --regid=1000 $drop"$'\n'"--reuid=1002 --regid=1002 $drop"$'\n'"--reuid=1003 --regid=100 $drop"
+    chk "a home that stalls is given up on after one try" \
+        "$(grep -c 'reuid=1002' "$D/setpriv.log" 2>/dev/null) $(( SECONDS - t0 < 20 ))" "1 1"
+    chk "the user after it still gets the flag" "$(flags_of "$D/root/home/bob/.config")" "$FLAG"
+else
+    echo "  SKIP  no unprivileged user namespaces"
+fi
+
+# With a range of ids mapped, setpriv really switches user, and a folder only root can write
+# stands in for one under /etc.
+if unshare --map-auto --map-root-user setpriv --reuid=1000 --regid=1000 --clear-groups true 2>/dev/null; then
+    D="$(camera_env real_ids)"
+    printf 'mallory:x:1001:1001::/home/mallory:/bin/bash\neve:x:1002:1002::/home/eve:/bin/bash\n' >> "$D/root/etc/passwd"
+    mkdir -p "$D/rootonly" "$D/root/home/mallory" "$D/root/home/eve/.config"
+    ln -s "$D/rootonly" "$D/root/home/mallory/.config"
+    printf -- '--root-secret\n' > "$D/secret"
+    chmod 600 "$D/secret"
+    ln -s "$D/secret" "$D/root/home/eve/.config/chromium-flags.conf"
+    cat > "$D/inside.sh" <<EOF
+chmod 755 '$WORK'
+chown -R 1000:1000 '$D/root/home/alice'
+chown -hR 1001:1001 '$D/root/home/mallory'
+chown -hR 1002:1002 '$D/root/home/eve'
+run_quirks '$D' >/dev/null
+ls -A '$D/rootonly' > '$D/rootonly.list'
+stat -c '%u:%g %a' '$D/root/home/alice/.config/chromium-flags.conf' > '$D/alice.owner'
+readlink '$D/root/home/eve/.config/chromium-flags.conf' > '$D/eve.link'
+stat -c %u '$D/root/var/lib/mainstream/hardware-quirks/mipi-camera-browsers.applied' > '$D/ledger.owner'
+chown -hR 0:0 '$D'
+EOF
+    unshare --map-auto --map-root-user bash "$D/inside.sh" || true
+    chk "a linked .config puts nothing in a folder of root's" "$(cat "$D/rootonly.list")" ""
+    chk "a flags file linked to a file of root's is left alone" "$(cat "$D/eve.link")" "$D/secret"
+    chk "a new flags file belongs to its user" "$(cat "$D/alice.owner")" "1000:1000 644"
+    chk "the user's own home still gets the flag" "$(flags_of "$D/root/home/alice/.config")" "$FLAG"
+    chk "the ledger stays root's" "$(cat "$D/ledger.owner")" "0"
+else
+    echo "  SKIP  no mapped id range to switch users in"
+fi
 
 echo
 printf 'Results: %d passed, %d failed\n' "$PASS" "$FAIL"

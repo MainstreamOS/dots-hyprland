@@ -277,49 +277,56 @@ _mipi_ledger_mark() {
     mkdir -p "${ledger%/*}" && printf '%s\n' "$1" >> "$ledger"
 }
 
-_enable_chromium_pipewire_camera() {
-    local file="$1" create="${2:-0}" uid="${3:-}" gid="${4:-}"
-    local feature="WebRtcPipeWireCamera" key="${file#"$ROOT"}" args tmp
-    _mipi_ledger_has "$key" && return 1
+# Returns 0 when it wrote the file and 3 when the feature was on already. It also runs alone in
+# another shell (_edit_chromium_flags_as), so it uses nothing else from this script.
+_edit_chromium_flags() {
+    local file="$1" create="$2" dir="${1%/*}" feature="WebRtcPipeWireCamera" args="" tmp
 
-    if [[ ! -f "$file" ]]; then
-        (( create )) || return 1
-        [[ -d "$(dirname "$file")" ]] || return 1
-        tmp="$(mktemp "$(dirname "$file")/.mainstream-flags.XXXXXX")" || return 1
-        printf -- '--enable-features=%s\n' "$feature" > "$tmp"
-        chmod 0644 "$tmp"
-        [[ $EUID -eq 0 && -n "$uid" && -n "$gid" ]] && chown "$uid:$gid" "$tmp" 2>/dev/null || true
-        mv -f "$tmp" "$file"
-        _mipi_ledger_mark "$key"
-        return 0
+    if [[ -f "$file" ]]; then
+        args="$(sed -E 's/(^|[[:space:]])#.*$//' "$file")" || return 1
+        ! grep -qE -- "(^|[[:space:]])--enable-features=([^[:space:]]*,)?$feature([,:<[:space:]]|\$)" <<<"$args" || return 3
+    else
+        (( create )) && [[ -d "$dir" && ! -e "$file" && ! -L "$file" ]] || return 1
     fi
 
-    args="$(sed -E 's/(^|[[:space:]])#.*$//' "$file")"
-    if grep -qE -- "(^|[[:space:]])--enable-features=([^[:space:]]*,)?$feature([,:<[:space:]]|\$)" <<<"$args"; then
-        _mipi_ledger_mark "$key"
-        return 1
-    fi
-
-    tmp="$(mktemp "$(dirname "$file")/.mainstream-flags.XXXXXX")" || return 1
+    tmp="$(mktemp "$dir/.mainstream-flags.XXXXXX")" || return 1
     if grep -qE -- '(^|[[:space:]])--enable-features=' <<<"$args"; then
         sed -E \
             -e "s/^(([^#]*[[:space:]])?--enable-features=[^[:space:]#]*)/\1,$feature/" \
             -e "s/--enable-features=,$feature/--enable-features=$feature/" \
             "$file" > "$tmp"
     else
-        cat "$file" > "$tmp"
-        if [[ -s "$tmp" && -n "$(tail -c1 "$tmp")" ]]; then
-            printf '\n' >> "$tmp"
-        fi
-        printf -- '--enable-features=%s\n' "$feature" >> "$tmp"
+        # sed's empty append ends the last line where it has no newline.
+        { [[ ! -f "$file" ]] || sed '$a\' "$file"; } > "$tmp" \
+            && printf -- '--enable-features=%s\n' "$feature" >> "$tmp"
+    fi \
+        && { chmod --reference="$file" "$tmp" 2>/dev/null || chmod 0644 "$tmp"; } \
+        && mv -fT "$tmp" "$file" && return 0
+    rm -f -- "$tmp"
+    return 1
+}
+
+# A home can hold links and pipes its user put there, so root never opens a file in one: the
+# edit runs as that user, and one that stalls is given up on.
+_edit_chromium_flags_as() {
+    local uid="$1" gid="$2" drop=()
+    shift 2
+    (( EUID != 0 )) || drop=(setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all --no-new-privs)
+    timeout -k 2 10 env -i PATH="$PATH" "${drop[@]}" \
+        bash -c "$(declare -f _edit_chromium_flags)"$'\n_edit_chromium_flags "$@"' bash "$@" </dev/null >/dev/null 2>&1
+}
+
+_enable_chromium_pipewire_camera() {
+    local file="$1" create="${2:-0}" uid="${3:-}" gid="${4:-}" key="${1#"$ROOT"}" rc=0
+    _mipi_ledger_has "$key" && return 1
+    if [[ -n "$uid" ]]; then
+        # Or bash prints the whole command into the update log when a stalled one is killed.
+        _edit_chromium_flags_as "$uid" "$gid" "$file" "$create" 2>/dev/null || rc=$?
+    else
+        _edit_chromium_flags "$file" "$create" || rc=$?
     fi
-    chmod --reference="$file" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
-    if [[ $EUID -eq 0 ]]; then
-        chown --reference="$file" "$tmp" 2>/dev/null || true
-    fi
-    mv -f "$tmp" "$file"
-    _mipi_ledger_mark "$key"
-    return 0
+    (( rc != 0 && rc != 3 )) || _mipi_ledger_mark "$key"
+    return "$rc"
 }
 
 _enable_gecko_pipewire_camera() {
@@ -393,15 +400,15 @@ apply_mipi_camera_quirk() {
 
     if [[ -r "$ROOT/etc/passwd" ]]; then
         while IFS=: read -r u _ uid gid _ home shell; do
-            [[ "$uid" =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid < 60000 )) || continue
+            [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid < 60000 )) || continue
             grep -qxF -- "$shell" "$ROOT/etc/shells" 2>/dev/null || continue
-            [[ -d "$ROOT$home/.config" ]] || continue
             for f in "${flag_files[@]}"; do
-                local create=0
+                local create=0 rc=0
                 [[ "$f" == "chromium-flags.conf" ]] && create="$has_chromium"
-                if _enable_chromium_pipewire_camera "$ROOT$home/.config/$f" "$create" "$uid" "$gid"; then
-                    changed=true
-                fi
+                _enable_chromium_pipewire_camera "$ROOT$home/.config/$f" "$create" "$uid" "$gid" || rc=$?
+                (( rc != 0 )) || changed=true
+                # 124 and up: the home stalled, and its other files would too.
+                (( rc < 124 )) || break
             done
         done < "$ROOT/etc/passwd"
     fi

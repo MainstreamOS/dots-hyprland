@@ -2,7 +2,7 @@
 groups=(mainstream)
 pkgname=mainstream-system
 pkgver=1.0
-pkgrel=63
+pkgrel=64
 pkgdesc='Mainstream OS core system machinery — plugin rebuild, system scripts, mainstream-repair'
 arch=(x86_64 aarch64)
 license=(None)
@@ -20,6 +20,7 @@ depends=(
   pacman-contrib
   jq
   sbctl
+  util-linux
 )
 optdepends=(
   'limine-mkinitcpio-hook: Secure Boot setup in Settings'
