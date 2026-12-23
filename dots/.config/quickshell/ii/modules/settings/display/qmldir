@@ -1,2 +1,3 @@
 module qs.modules.settings.display
 SelectPopup 1.0 SelectPopup.qml
+MonitorSection 1.0 MonitorSection.qml

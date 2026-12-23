@@ -22,9 +22,12 @@ Popup {
     enter: Transition { PropertyAnimation { properties: "opacity"; to: 1; duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
     exit:  Transition { PropertyAnimation { properties: "opacity"; to: 0; duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
 
-    background: Item {
-        StyledRectangularShadow { target: bg }
-        Rectangle { id: bg; anchors.fill: parent; radius: Appearance.rounding.normal; color: Appearance.m3colors.m3surfaceContainerHigh }
+    background: Loader {
+        active: root.visible
+        sourceComponent: Item {
+            StyledRectangularShadow { target: bg }
+            Rectangle { id: bg; anchors.fill: parent; radius: Appearance.rounding.normal; color: Appearance.m3colors.m3surfaceContainerHigh }
+        }
     }
 
     contentItem: Loader {

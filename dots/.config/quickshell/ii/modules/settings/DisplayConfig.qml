@@ -9,6 +9,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.display
+import "display/display_cache.js" as DisplayCache
 
 ContentPage {
     id: displayConfigPage
@@ -110,269 +111,6 @@ ContentPage {
         sdrBrightness: 1.0, sdrSaturation: 1.0,
     })
 
-    // A settings-card row that opens a SelectPopup: label on the left, value and chevron on
-    // the right. An unavailable row is dimmed and explains why on hover.
-    component DropdownRow: Item {
-        id: dropdownRow
-        property string label
-        property string valueText: dropdownPopup.options[dropdownPopup.currentIndex]?.label ?? ""
-        property alias options: dropdownPopup.options
-        property alias currentIndex: dropdownPopup.currentIndex
-        property alias maxVisibleRows: dropdownPopup.maxVisibleRows
-        property bool available: true
-        property string unavailableText
-        property real topRadius: 0
-        property real bottomRadius: 0
-        signal selected(var modelData, int index)
-
-        Layout.fillWidth: true
-        implicitHeight: 44
-        opacity: available ? 1.0 : 0.4
-
-        Rectangle {
-            anchors.fill: parent
-            topLeftRadius: dropdownRow.topRadius
-            topRightRadius: dropdownRow.topRadius
-            bottomLeftRadius: dropdownRow.bottomRadius
-            bottomRightRadius: dropdownRow.bottomRadius
-            color: dropdownArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-        }
-
-        RowLayout {
-            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-            spacing: 8
-            StyledText {
-                text: dropdownRow.label
-                font.pixelSize: Appearance.font.pixelSize.normal
-                color: Appearance.colors.colOnLayer2
-            }
-            Item { Layout.fillWidth: true }
-            StyledText {
-                text: dropdownRow.valueText
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-            }
-            MaterialSymbol {
-                text: "keyboard_arrow_down"
-                iconSize: Appearance.font.pixelSize.larger
-                color: Appearance.colors.colSubtext
-                rotation: dropdownPopup.visible ? 180 : 0
-                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-            }
-        }
-
-        MouseArea {
-            id: dropdownArea
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: dropdownRow.available
-            cursorShape: Qt.PointingHandCursor
-            onClicked: dropdownPopup.visible ? dropdownPopup.close() : dropdownPopup.open()
-        }
-
-        // The MouseArea is off while unavailable, so hover comes from here.
-        HoverHandler { id: dropdownHover }
-
-        StyledToolTip {
-            extraVisibleCondition: !dropdownRow.available && dropdownRow.unavailableText !== "" && dropdownHover.hovered
-            y: (parent.height - implicitHeight) / 2
-            text: dropdownRow.unavailableText
-        }
-
-        SelectPopup {
-            id: dropdownPopup
-            onSelected: (modelData, index) => dropdownRow.selected(modelData, index)
-        }
-    }
-
-    // SDR or HDR heading inside the Fine Tune card.
-    component FineTuneHeader: Item {
-        property alias text: fineTuneHeaderText.text
-        property bool dimmed: false
-        Layout.fillWidth: true
-        implicitHeight: visible ? 32 : 0
-        clip: true
-        opacity: dimmed ? 0.38 : 1.0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
-        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-
-        Rectangle {
-            anchors { top: parent.top; left: parent.left; right: parent.right }
-            implicitHeight: 1
-            color: Appearance.m3colors.m3outlineVariant
-            opacity: 0.5
-        }
-        StyledText {
-            id: fineTuneHeaderText
-            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 16 }
-            font.pixelSize: Appearance.font.pixelSize.small
-            color: Appearance.colors.colSubtext
-        }
-    }
-
-    // One Fine Tune slider; modelData is { label, prop, minV, maxV, step, dec }.
-    component FineTuneSlider: Item {
-        id: fineTuneSlider
-        required property var modelData
-        property real value
-        property bool dimmed: false
-        property color accent
-        signal edited(real value)
-
-        Layout.fillWidth: true
-        implicitHeight: visible ? 44 : 0
-        clip: true
-        opacity: dimmed ? 0.38 : 1.0
-        enabled: !dimmed
-        Behavior on opacity { NumberAnimation { duration: 150 } }
-        Behavior on implicitHeight { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve } }
-
-        Rectangle {
-            anchors { top: parent.top; left: parent.left; right: parent.right }
-            implicitHeight: 1
-            color: Appearance.m3colors.m3outlineVariant
-            opacity: 0.25
-        }
-        RowLayout {
-            anchors { fill: parent; leftMargin: 24; rightMargin: 16 }
-            spacing: 10
-            StyledText {
-                text: fineTuneSlider.modelData.label
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colOnLayer2
-                Layout.minimumWidth: 172
-            }
-            Slider {
-                id: fineSlider
-                Layout.fillWidth: true
-                from:     fineTuneSlider.modelData.minV
-                to:       fineTuneSlider.modelData.maxV
-                stepSize: fineTuneSlider.modelData.step
-                value: fineTuneSlider.value
-                onMoved: fineTuneSlider.edited(value)
-                background: Rectangle {
-                    x: fineSlider.leftPadding
-                    y: fineSlider.topPadding + fineSlider.availableHeight / 2 - height / 2
-                    width: fineSlider.availableWidth; height: 3; radius: 2
-                    color: Appearance.colors.colLayer3
-                    Rectangle {
-                        width: fineSlider.visualPosition * parent.width
-                        height: parent.height; radius: 2
-                        color: fineTuneSlider.accent
-                    }
-                }
-                handle: Rectangle {
-                    x: fineSlider.leftPadding + fineSlider.visualPosition * (fineSlider.availableWidth - width)
-                    y: fineSlider.topPadding + fineSlider.availableHeight / 2 - height / 2
-                    width: 14; height: 14; radius: 7
-                    color: fineSlider.pressed ? Qt.lighter(fineTuneSlider.accent, 1.2) : fineTuneSlider.accent
-                    Behavior on color { ColorAnimation { duration: 80 } }
-                }
-            }
-            StyledText {
-                text: fineTuneSlider.value.toFixed(fineTuneSlider.modelData.dec)
-                font.pixelSize: Appearance.font.pixelSize.small
-                font.family: "monospace"
-                color: Appearance.colors.colSubtext
-                horizontalAlignment: Text.AlignRight
-                Layout.minimumWidth: 56
-            }
-        }
-    }
-
-    // Horizontal or Vertical Offset row in the Position card.
-    component OffsetRow: Item {
-        id: offsetRow
-        property string label
-        property int value
-        property int minValue
-        property int maxValue
-        // A drag writes the mode and both offsets at once, which moves the
-        // box's bounds and makes it re-clamp the value it was still showing.
-        // That is the box catching up, not the user typing.
-        property bool dragging: false
-        signal edited(int value)
-
-        Layout.fillWidth: true
-        implicitHeight: 44
-
-        RowLayout {
-            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-            spacing: 8
-            StyledText {
-                text: offsetRow.label
-                font.pixelSize: Appearance.font.pixelSize.normal
-                color: Appearance.colors.colOnLayer2
-            }
-            Item { Layout.fillWidth: true }
-            ConfigSpinBox {
-                id: offsetSpinBox
-                // Wide enough for the steppers plus five
-                // digits of offset. Below that the middle is
-                // squeezed to nothing and the number has
-                // nowhere to sit.
-                Layout.preferredWidth: 140
-                from: offsetRow.minValue
-                to: offsetRow.maxValue
-                value: offsetRow.value
-                onValueChanged: {
-                    if (offsetRow.dragging) return;
-                    if (value !== offsetRow.value)
-                        offsetRow.edited(value);
-                }
-
-                // SpinBox severs its declarative `value` binding the
-                // moment the user types in it or clicks a stepper, so
-                // re-sync the shown number whenever the stored one changes
-                // (reset button, or a position-mode switch clamping it).
-                Connections {
-                    target: offsetRow
-                    function onValueChanged() {
-                        if (offsetSpinBox.value !== offsetRow.value)
-                            offsetSpinBox.value = offsetRow.value;
-                    }
-                }
-            }
-            StyledText {
-                text: "px"
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-            }
-
-            MouseArea {
-                id: resetOffsetArea
-                implicitWidth: 30
-                implicitHeight: 30
-                cursorShape: Qt.PointingHandCursor
-                hoverEnabled: true
-                enabled: offsetRow.value !== 0
-                onClicked: offsetRow.edited(0)
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Appearance.rounding.small
-                    color: resetOffsetArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "restart_alt"
-                        iconSize: Appearance.font.pixelSize.normal
-                        color: Appearance.colors.colSubtext
-                        opacity: resetOffsetArea.enabled ? 1.0 : 0.35
-                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                    }
-
-                    StyledToolTip {
-                        visible: resetOffsetArea.containsMouse
-                        text: Translation.tr("Reset to 0")
-                    }
-                }
-            }
-        }
-    }
-
     // Helper: update a single key in pendingChanges for a monitor and trigger bindings.
     function updatePending(monName, key, value) {
         let p = Object.assign({}, pendingChanges[monName] ?? {});
@@ -467,19 +205,162 @@ ContentPage {
 
     // Keyed by monitor name (e.g. "DP-1").
     // Each entry: { vrr, tenBit, hdr, hdr*Luminance, colorBT2020 }
-    // Only populated after capabilitiesProc finishes.
+    // Populated from DisplayCache on revisits or after capabilitiesProc finishes.
     property var monitorCapabilities: ({})
 
-    // initPending seeds HDR luminance from the EDID and picks the default monitor, so the
-    // first read of monitors.lua waits for both the capability probe and general.lua.
-    property int startupReads: 2
-    function startupReadDone() {
-        if (--startupReads === 0) parseMonitorsConf();
+    // Parallel startup barrier: general.lua (FileView), monitors.lua (FileView),
+    // GPU/EDID capabilities (session-cached python3 -I), and `hyprctl monitors all -j`
+    // all run in 1 parallel pass. Once all four settle, applyParsedMonitors() builds
+    // pendingChanges BEFORE assigning monitors so disabled switches snap without animating.
+    property bool _generalReady: false
+    property bool _monitorsConfReady: false
+    property bool _capsReady: false
+    property bool _monitorsReady: false
+    property bool _startupComplete: false
+    property bool _reloadPendingMonitorsConf: false
+    property var _rawMonitors: null
+
+    function tryFinalizeStartup() {
+        if (_startupComplete) return;
+        if (!_generalReady || !_monitorsConfReady || !_capsReady || !_monitorsReady) return;
+        _startupComplete = true;
+        if (_rawMonitors !== null) {
+            applyParsedMonitors(_rawMonitors);
+            // If capabilities came from the session cache and a newly hotplugged
+            // monitor isn't in the cache yet, refresh capabilities in the background.
+            if (_rawMonitors.some(m => !(m.name in monitorCapabilities)) && !capabilitiesProc.running)
+                capabilitiesProc.running = true;
+        }
     }
 
     function parseMonitorsConf() {
-        readConfProc.running = false;
-        readConfProc.running = true;
+        _reloadPendingMonitorsConf = true;
+        monitorsConfView.reload();
+    }
+
+    function parseGeneralLua(text) {
+        let defaultMon = "";
+        let inCursorBlock = false;
+        (text || "").split("\n").forEach(line => {
+            if (/^\s*cursor\s*=\s*\{/.test(line)) inCursorBlock = true;
+            if (inCursorBlock) {
+                let m = line.match(/^\s*default_monitor\s*=\s*"([^"]+)"/);
+                if (m) defaultMon = m[1];
+            }
+            if (/^\s*\}/.test(line)) inCursorBlock = false;
+        });
+        if (defaultMon) displayConfigPage.defaultMonitor = defaultMon;
+    }
+
+    function parseMonitorsLua(text) {
+        text = text || "";
+        // Cache the raw file content so applyAllChanges can
+        // snapshot it for the revert-after-apply banner. Stored
+        // before any parsing so a revert restores the file byte-
+        // for-byte (preserving comments, ordering, etc.).
+        displayConfigPage.lastReadMonitorsConf = text;
+        let result = {};
+        const entry = name => (result[name] = result[name] ?? {});
+        let wsAssignments = {};
+        let hasAnyWsBinding = false;
+
+        // Lua format: each monitor is `hl.monitor({ output = "DP-1", ... })`
+        // and workspace bindings are `hl.workspace_rule({ workspace = "1", monitor = "DP-1" })`.
+        // HDR-mode metadata is persisted as a Lua comment `-- ii_hdr_mode:NAME = N`.
+        //
+        // Strip surrounding quotes/trailing-comma from a captured Lua value.
+        const stripLua = v => String(v).replace(/^\s*"/, "").replace(/"?,?\s*$/, "").trim();
+        let currentBlock = null;
+        text.split("\n").forEach(line => {
+            let trimmed = line.trim();
+
+            // ── hl.monitor({ block start ──────────────────────────────
+            if (/^hl\.monitor\s*\(\s*\{/.test(trimmed)) {
+                currentBlock = {};
+                return;
+            }
+            if (currentBlock !== null) {
+                if (/^\}\s*\)/.test(trimmed) || trimmed === "}") {
+                    // End of block: commit parsed values. The ii_* comments
+                    // come before their block and already sit in the entry.
+                    let name = currentBlock["output"];
+                    if (name) {
+                        const e = entry(name);
+                        for (const k in displayConfigPage.confFields) {
+                            const f = displayConfigPage.confFields[k];
+                            if (currentBlock[k]) e[f[0]] = f[1](currentBlock[k]);
+                        }
+                        let pos = currentBlock["position"] ?? "";
+                        if (pos.startsWith("auto-center-")) e.positionMode = pos;
+                    }
+                    currentBlock = null;
+                } else {
+                    let kv = trimmed.match(/^(\w+)\s*=\s*(.+?),?\s*$/);
+                    if (kv) currentBlock[kv[1]] = stripLua(kv[2]);
+                }
+                return;
+            }
+
+            // ── HDR mode metadata (persisted as a Lua comment) ────────
+            let mh = trimmed.match(/^--\s*ii_hdr_mode:(\S+)\s*=\s*(\d+)/);
+            if (mh) entry(mh[1]).hdrMode = parseInt(mh[2]);
+
+            // ── Position offset metadata (persisted as a Lua comment) ──
+            // Format: -- ii_position_offset:NAME = mode,offsetX,offsetY
+            // Written whenever buildMonitorBlock writes a literal "XxY"
+            // position, which can't carry the mode or offset on its own.
+            let mo = trimmed.match(/^--\s*ii_position_offset:(\S+)\s*=\s*([\w-]+),(-?\d+),(-?\d+)/);
+            if (mo) {
+                const e = entry(mo[1]);
+                e.positionMode = mo[2];
+                e.offsetX = parseInt(mo[3], 10);
+                e.offsetY = parseInt(mo[4], 10);
+            }
+
+            // ── Workspace bindings — hl.workspace_rule({ workspace = "N", monitor = "DP-1" })
+            let mw = line.match(/hl\.workspace_rule\(\{\s*workspace\s*=\s*"(\d+)"\s*,\s*monitor\s*=\s*"([^"]+)"/);
+            if (mw) {
+                wsAssignments[parseInt(mw[1])] = mw[2];
+                hasAnyWsBinding = true;
+            }
+        });
+
+        displayConfigPage.conf = result;
+        // Any monitor that already has max_luminance in conf has been calibrated before
+        let calibrated = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
+        for (const n in result)
+            if (result[n].maxLuminance !== undefined) calibrated[n] = true;
+        displayConfigPage.hdrCalibratedMonitors = calibrated;
+        displayConfigPage.workspaceAssignments = wsAssignments;
+        // Show the extra 10-workspace rows for any binding beyond 10 so
+        // reopened pages don't hide (and Apply doesn't drop) them.
+        let rc = Object.assign({}, displayConfigPage.wsRowCounts);
+        for (const ws in wsAssignments) {
+            const mon = wsAssignments[ws];
+            rc[mon] = Math.max(rc[mon] ?? 1, Math.ceil(parseInt(ws) / 10));
+        }
+        displayConfigPage.wsRowCounts = rc;
+        displayConfigPage.wsBindingMode = hasAnyWsBinding ? "custom" : "default";
+    }
+
+    function applyParsedMonitors(parsed) {
+        // Ensure a default monitor is always set: with no cursor
+        // block in general.lua, fall back to whichever monitor is
+        // at 0x0, or the first monitor.
+        if (!displayConfigPage.defaultMonitor ||
+            !parsed.find(m => m.name === displayConfigPage.defaultMonitor)) {
+            let atOrigin = parsed.find(m => m.x === 0 && m.y === 0);
+            displayConfigPage.defaultMonitor = atOrigin
+                ? atOrigin.name
+                : (parsed.length > 0 ? parsed[0].name : "");
+        }
+        // Populate pendingChanges before assigning monitors so each
+        // monitor section mounts with its real enabled/settings state
+        // instead of falling back to defaults and animating afterward.
+        displayConfigPage.pendingChanges = ({});
+        parsed.forEach(m => displayConfigPage.initPending(m));
+        displayConfigPage.pendingChanges = Object.assign({}, displayConfigPage.pendingChanges);
+        displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
     }
 
     // Capability detection for VRR and 10-bit, from the GPU driver alone:
@@ -490,7 +371,7 @@ ContentPage {
     // - nouveau, radeon, unknown: features blocked
     Process {
         id: capabilitiesProc
-        command: ["python3", "-c", `
+        command: ["python3", "-I", "-c", `
 import os, json, glob
 
 def card_driver(card):
@@ -592,111 +473,57 @@ print(json.dumps(result))
         stdout: StdioCollector { id: capabilitiesOut }
         onExited: {
             try {
-                displayConfigPage.monitorCapabilities = JSON.parse(capabilitiesOut.text.trim());
+                const parsed = JSON.parse(capabilitiesOut.text.trim());
+                DisplayCache.setCapabilities(parsed);
+                displayConfigPage.monitorCapabilities = parsed;
             } catch(e) {
                 console.warn("Failed to parse monitor capabilities:", e);
             }
-            displayConfigPage.startupReadDone();
+            displayConfigPage._capsReady = true;
+            displayConfigPage.tryFinalizeStartup();
         }
     }
 
-    Process {
-        id: readConfProc
-        command: ["cat", displayConfigPage.monitorsConfPath]
-        stdout: StdioCollector { id: readConfOut }
-        onExited: (exitCode, exitStatus) => {
-            // A run stopped by a newer parseMonitorsConf() read nothing; the newer one follows.
-            if (exitStatus === 1) return;
-            const text = readConfOut.text;
-            // Cache the raw file content so applyAllChanges can
-            // snapshot it for the revert-after-apply banner. Stored
-            // before any parsing so a revert restores the file byte-
-            // for-byte (preserving comments, ordering, etc.).
-            displayConfigPage.lastReadMonitorsConf = text;
-            let result = {};
-            const entry = name => (result[name] = result[name] ?? {});
-            let wsAssignments = {};
-            let hasAnyWsBinding = false;
-
-            // Lua format: each monitor is `hl.monitor({ output = "DP-1", ... })`
-            // and workspace bindings are `hl.workspace_rule({ workspace = "1", monitor = "DP-1" })`.
-            // HDR-mode metadata is persisted as a Lua comment `-- ii_hdr_mode:NAME = N`.
-            //
-            // Strip surrounding quotes/trailing-comma from a captured Lua value.
-            const stripLua = v => String(v).replace(/^\s*"/, "").replace(/"?,?\s*$/, "").trim();
-            let currentBlock = null;
-            text.split("\n").forEach(line => {
-                let trimmed = line.trim();
-
-                // ── hl.monitor({ block start ──────────────────────────────
-                if (/^hl\.monitor\s*\(\s*\{/.test(trimmed)) {
-                    currentBlock = {};
-                    return;
-                }
-                if (currentBlock !== null) {
-                    if (/^\}\s*\)/.test(trimmed) || trimmed === "}") {
-                        // End of block: commit parsed values. The ii_* comments
-                        // come before their block and already sit in the entry.
-                        let name = currentBlock["output"];
-                        if (name) {
-                            const e = entry(name);
-                            for (const k in displayConfigPage.confFields) {
-                                const f = displayConfigPage.confFields[k];
-                                if (currentBlock[k]) e[f[0]] = f[1](currentBlock[k]);
-                            }
-                            let pos = currentBlock["position"] ?? "";
-                            if (pos.startsWith("auto-center-")) e.positionMode = pos;
-                        }
-                        currentBlock = null;
-                    } else {
-                        let kv = trimmed.match(/^(\w+)\s*=\s*(.+?),?\s*$/);
-                        if (kv) currentBlock[kv[1]] = stripLua(kv[2]);
-                    }
-                    return;
-                }
-
-                // ── HDR mode metadata (persisted as a Lua comment) ────────
-                let mh = trimmed.match(/^--\s*ii_hdr_mode:(\S+)\s*=\s*(\d+)/);
-                if (mh) entry(mh[1]).hdrMode = parseInt(mh[2]);
-
-                // ── Position offset metadata (persisted as a Lua comment) ──
-                // Format: -- ii_position_offset:NAME = mode,offsetX,offsetY
-                // Written whenever buildMonitorBlock writes a literal "XxY"
-                // position, which can't carry the mode or offset on its own.
-                let mo = trimmed.match(/^--\s*ii_position_offset:(\S+)\s*=\s*([\w-]+),(-?\d+),(-?\d+)/);
-                if (mo) {
-                    const e = entry(mo[1]);
-                    e.positionMode = mo[2];
-                    e.offsetX = parseInt(mo[3], 10);
-                    e.offsetY = parseInt(mo[4], 10);
-                }
-
-                // ── Workspace bindings — hl.workspace_rule({ workspace = "N", monitor = "DP-1" })
-                let mw = line.match(/hl\.workspace_rule\(\{\s*workspace\s*=\s*"(\d+)"\s*,\s*monitor\s*=\s*"([^"]+)"/);
-                if (mw) {
-                    wsAssignments[parseInt(mw[1])] = mw[2];
-                    hasAnyWsBinding = true;
-                }
-            });
-
-            displayConfigPage.conf = result;
-            // Any monitor that already has max_luminance in conf has been calibrated before
-            let calibrated = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
-            for (const n in result)
-                if (result[n].maxLuminance !== undefined) calibrated[n] = true;
-            displayConfigPage.hdrCalibratedMonitors = calibrated;
-            displayConfigPage.workspaceAssignments = wsAssignments;
-            // Show the extra 10-workspace rows for any binding beyond 10 so
-            // reopened pages don't hide (and Apply doesn't drop) them.
-            let rc = Object.assign({}, displayConfigPage.wsRowCounts);
-            for (const ws in wsAssignments) {
-                const mon = wsAssignments[ws];
-                rc[mon] = Math.max(rc[mon] ?? 1, Math.ceil(parseInt(ws) / 10));
+    // Read monitors.lua via FileView in parallel with general.lua, capabilities, and hyprctl.
+    FileView {
+        id: monitorsConfView
+        path: displayConfigPage.monitorsConfPath
+        printErrors: false
+        onLoaded: {
+            displayConfigPage.parseMonitorsLua(text());
+            displayConfigPage._monitorsConfReady = true;
+            if (displayConfigPage._reloadPendingMonitorsConf) {
+                displayConfigPage._reloadPendingMonitorsConf = false;
+                displayConfigPage.refreshMonitors();
+            } else {
+                displayConfigPage.tryFinalizeStartup();
             }
-            displayConfigPage.wsRowCounts = rc;
-            displayConfigPage.wsBindingMode = hasAnyWsBinding ? "custom" : "default";
-            // Only refresh monitors after conf is parsed so initPending gets correct values
-            displayConfigPage.refreshMonitors();
+        }
+        onLoadFailed: {
+            displayConfigPage.parseMonitorsLua("");
+            displayConfigPage._monitorsConfReady = true;
+            if (displayConfigPage._reloadPendingMonitorsConf) {
+                displayConfigPage._reloadPendingMonitorsConf = false;
+                displayConfigPage.refreshMonitors();
+            } else {
+                displayConfigPage.tryFinalizeStartup();
+            }
+        }
+    }
+
+    // Read hyprland/general.lua via FileView to get cursor.default_monitor.
+    FileView {
+        id: generalConfView
+        path: displayConfigPage.hyprlandGeneralPath
+        printErrors: false
+        onLoaded: {
+            displayConfigPage.parseGeneralLua(text());
+            displayConfigPage._generalReady = true;
+            displayConfigPage.tryFinalizeStartup();
+        }
+        onLoadFailed: {
+            displayConfigPage._generalReady = true;
+            displayConfigPage.tryFinalizeStartup();
         }
     }
 
@@ -733,7 +560,7 @@ print(json.dumps(result))
         if (isDefault) {
             pos = "0x0";
         } else if (literal) {
-            let resolved = layout[name];
+            let resolved = layout[name] ?? { x: m.x ?? 0, y: m.y ?? 0 };
             pos = `${resolved.x}x${resolved.y}`;
         } else {
             pos = m.positionMode ?? `${m.x}x${m.y}`;
@@ -806,7 +633,7 @@ print(json.dumps(result))
         revertSnapshot = lastReadMonitorsConf;
         _showBannerAfterNextReload = true;
         // Build full monitors.lua content from all pending changes
-        const layout = arrange();
+        const layout = displayConfigPage.arrangedLayout;
         const literalAuto = monitors.filter(mon => {
             const p = pendingChanges[mon.name] ?? {};
             return mon.name !== defaultMonitor && !!p.positionMode && isArranged(p);
@@ -1080,20 +907,32 @@ print(json.dumps(result))
         return out;
     }
 
+    // Cached output of arrange(), recomputed once whenever monitors,
+    // defaultMonitor, pendingChanges, or conf changes instead of N+2 times
+    // per drag frame across dragMonitorTo, canvasLayout, and each monRect.
+    readonly property var arrangedLayout: {
+        const _m = displayConfigPage.monitors;
+        const _d = displayConfigPage.defaultMonitor;
+        const _p = displayConfigPage.pendingChanges;
+        const _c = displayConfigPage.conf;
+        return displayConfigPage.arrange();
+    }
+
     // Compute canvas scale factor and offset so all monitors fit
     function canvasLayout(canvasWidth, canvasHeight, padding) {
         if (monitors.length === 0) return { scale: 1, offsetX: 0, offsetY: 0 };
 
-        const placed = arrange();
+        const placed = displayConfigPage.arrangedLayout;
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        monitors.forEach(mon => {
+        for (const mon of monitors) {
             let pos = placed[mon.name];
+            if (!pos) return { scale: 1, offsetX: 0, offsetY: 0 };
             let sz  = logicalSize(mon.name, pendingChanges[mon.name] ?? {}, mon);
             minX = Math.min(minX, pos.x);
             minY = Math.min(minY, pos.y);
             maxX = Math.max(maxX, pos.x + sz.width);
             maxY = Math.max(maxY, pos.y + sz.height);
-        });
+        }
 
         let totalW = maxX - minX;
         let totalH = maxY - minY;
@@ -1138,7 +977,8 @@ print(json.dumps(result))
         if (!mon || !hasDefault) return;
 
         let p   = displayConfigPage.pendingChanges[monName] ?? {};
-        let ext = arrange()[monName].ext;
+        let ext = displayConfigPage.arrangedLayout[monName]?.ext;
+        if (!ext) return;
         let thisSize = logicalSize(monName, p, mon);
 
         let centerX = desiredX + thisSize.width  / 2;
@@ -1175,25 +1015,19 @@ print(json.dumps(result))
             if (exitStatus === 1) return;
             try {
                 let parsed = JSON.parse(monitorOut.text.trim());
-                // Ensure a default monitor is always set: with no cursor
-                // block in general.lua, fall back to whichever monitor is
-                // at 0x0, or the first monitor.
-                if (!displayConfigPage.defaultMonitor ||
-                    !parsed.find(m => m.name === displayConfigPage.defaultMonitor)) {
-                    let atOrigin = parsed.find(m => m.x === 0 && m.y === 0);
-                    displayConfigPage.defaultMonitor = atOrigin
-                        ? atOrigin.name
-                        : (parsed.length > 0 ? parsed[0].name : "");
+                displayConfigPage._rawMonitors = parsed;
+                displayConfigPage._monitorsReady = true;
+                if (displayConfigPage._startupComplete) {
+                    displayConfigPage.applyParsedMonitors(parsed);
+                    if (parsed.some(m => !(m.name in displayConfigPage.monitorCapabilities)) && !capabilitiesProc.running)
+                        capabilitiesProc.running = true;
+                } else {
+                    displayConfigPage.tryFinalizeStartup();
                 }
-                // Populate pendingChanges before assigning monitors so each
-                // monitor section mounts with its real enabled/settings state
-                // instead of falling back to defaults and animating afterward.
-                displayConfigPage.pendingChanges = ({});
-                parsed.forEach(m => displayConfigPage.initPending(m));
-                displayConfigPage.pendingChanges = Object.assign({}, displayConfigPage.pendingChanges);
-                displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
             } catch (e) {
                 console.warn("Failed to parse monitor data:", e);
+                displayConfigPage._monitorsReady = true;
+                displayConfigPage.tryFinalizeStartup();
             }
         }
     }
@@ -1212,29 +1046,6 @@ print(json.dumps(result))
     Process {
         id: writeHyprlandProc
         command: []
-    }
-
-    // Read hyprland/general.lua to get the current cursor.default_monitor.
-    // In Lua the field is `default_monitor = "DP-1"` inside a `cursor = { ... }`
-    // table, so we capture between quotes and strip them.
-    Process {
-        id: readHyprlandConfProc
-        command: ["cat", displayConfigPage.hyprlandGeneralPath]
-        stdout: StdioCollector { id: generalOut }
-        onExited: {
-            let defaultMon = "";
-            let inCursorBlock = false;
-            generalOut.text.split("\n").forEach(line => {
-                if (/^\s*cursor\s*=\s*\{/.test(line)) inCursorBlock = true;
-                if (inCursorBlock) {
-                    let m = line.match(/^\s*default_monitor\s*=\s*"([^"]+)"/);
-                    if (m) defaultMon = m[1];
-                }
-                if (/^\s*\}/.test(line)) inCursorBlock = false;
-            });
-            if (defaultMon) displayConfigPage.defaultMonitor = defaultMon;
-            displayConfigPage.startupReadDone();
-        }
     }
 
     // ── ICC profile management ─────────────────────────────────────────────
@@ -1275,6 +1086,20 @@ print(json.dumps(result))
     function rescanIccProfiles() {
         iccScanProc.running = false;
         iccScanProc.running = true;
+    }
+
+    function importIccProfile(monName) {
+        // A second click while the picker is open would drop the first.
+        if (iccImportProc.running) return;
+        iccImportProc.targetMonitor = monName;
+        iccImportProc.running = true;
+    }
+
+    function deleteIccProfile(path) {
+        iccDeleteProc.deletedPath = path;
+        iccDeleteProc.command = ["rm", "--", path];
+        iccDeleteProc.running = false;
+        iccDeleteProc.running = true;
     }
 
     // Copies the picked profile in as `<monitor>__<file>`, so two displays can import the same
@@ -1346,11 +1171,18 @@ print(json.dumps(result))
         command: displayConfigPage.inViewCommand
     }
 
-    // monitors.lua is read once both of these finish, see startupReadDone
+    // Start all startup probes in parallel (general.lua + monitors.lua via FileView,
+    // session-cached python3 -I EDID/driver capabilities, hyprctl monitors, and ICC scan).
     Component.onCompleted: {
-        capabilitiesProc.running = true;
-        readHyprlandConfProc.running = true;
+        if (DisplayCache.hasCapabilities()) {
+            displayConfigPage.monitorCapabilities = DisplayCache.getCapabilities();
+            displayConfigPage._capsReady = true;
+        } else {
+            capabilitiesProc.running = true;
+        }
+        monitorProc.running = true;
         iccScanProc.running = true;
+        displayConfigPage.tryFinalizeStartup();
     }
 
     // If the page is destroyed (settings tab change, settings window
@@ -1500,7 +1332,7 @@ print(json.dumps(result))
                     property color monColor: displayConfigPage.monitorColors[index % displayConfigPage.monitorColors.length]
 
                     // Position and size on canvas
-                    property var effectivePos: displayConfigPage.arrange()[monName] ?? ({ x: 0, y: 0 })
+                    property var effectivePos: displayConfigPage.arrangedLayout[monName] ?? ({ x: 0, y: 0 })
                     property var effectiveSize: displayConfigPage.logicalSize(monName, pending, mon)
                     x: effectivePos.x * layout.scale + layout.offsetX
                     y: effectivePos.y * layout.scale + layout.offsetY
@@ -1662,1332 +1494,24 @@ print(json.dumps(result))
             required property var modelData
             required property int index
             Layout.fillWidth: true
-            // Build the per-monitor section asynchronously on a worker
-            // thread so the page swap doesn't freeze while QML
-            // instantiates ~400 widgets per monitor (sub-Repeaters for
-            // modes / scales / rotations / VRR / 10-bit / position /
-            // colour modes / EDID / HDR / fine-tune sliders / workspace
-            // pills). The page itself stays sync so Flow-style layouts
-            // on sibling settings pages see their final width before
-            // first binding evaluation — that was the regression we
-            // hit when we tried Loader.asynchronous on the page-level
-            // pageLoader.
+            // Build each per-monitor section asynchronously from its own
+            // compiled QML file so DisplayConfig stays compact on tab switch
+            // and initial properties arrive during incubation (preventing
+            // double binding evaluation and ensuring disabled switches snap).
             asynchronous: true
-
-            sourceComponent: ContentSection {
-            id: monitorSection
-            // Forward Repeater delegate properties from the wrapping
-            // Loader so the delegate body's many monitorSection.modelData
-            // / monitorSection.index reads keep resolving the same value.
-            // Plain `property` (not `required`) because Loader sets these
-            // via these bindings, which evaluate after construction;
-            // `required` would error before the binding resolves.
-            property var modelData: monitorLoader.modelData
-            property int index: monitorLoader.index
-
-            property var mon: modelData
-            property string monName: mon.name
-            property var pending: displayConfigPage.pendingChanges[monName] ?? {}
-            property var availableModes: mon.availableModes || []
-            property color monColor: displayConfigPage.monitorColors[index % displayConfigPage.monitorColors.length]
-
-            // From capabilitiesProc's driver check. Defaults to true when no
-            // caps entry exists (hardware not known to be dangerous) so
-            // working features are never incorrectly blocked.
-            readonly property bool vrrSupported: {
-                let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
-                if (caps) return caps.vrr ?? false;
-                return true;
+            Component.onCompleted: setSource("display/MonitorSection.qml", {
+                displayConfigPage: displayConfigPage,
+                modelData: monitorLoader.modelData,
+                index: monitorLoader.index,
+            })
+            onLoaded: {
+                item.displayConfigPage = displayConfigPage;
+                item.modelData = monitorLoader.modelData;
+                item.index = monitorLoader.index;
             }
-            readonly property bool tenBitSupported: {
-                let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
-                if (caps) return caps.tenBit ?? false;
-                return true;
-            }
-            // HDR always runs at 10-bit, so it needs both the panel and the driver.
-            readonly property bool hdrSupported: {
-                let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
-                if (caps) return (caps.hdr ?? false) && (caps.tenBit ?? false);
-                return false;
-            }
-            readonly property bool iccActive: (pending.iccProfile ?? "") !== ""
-            readonly property bool hdrSelected: {
-                let cm = pending.colorMode ?? "srgb";
-                return cm === "hdr" || cm === "hdredid";
-            }
-            // An ICC profile wins over HDR when the file is written, and
-            // HDR then forces 10-bit.
-            readonly property bool hdrInEffect: hdrSelected && !iccActive
-            // Pill set: Auto, DCI P3, Adobe RGB and Display P3, plus BT2020
-            // when the panel's CTA-861 Colorimetry Data Block lists it and
-            // HDR when hdrSupported. A previously-saved
-            // mode that's not in the set (e.g. cm = srgb from an older
-            // config) is also restored so the picker doesn't silently drop
-            // the user's current selection.
-            readonly property var supportedColorModes: {
-                let caps = displayConfigPage.monitorCapabilities[monitorSection.monName];
-                let cur = monitorSection.pending.colorMode ?? "srgb";
-                let modes = [
-                    { key: "auto",  label: Translation.tr("Auto") },
-                    { key: "dcip3", label: "DCI P3" },
-                    { key: "adobe", label: "Adobe RGB" },
-                    { key: "dp3",   label: "Display P3" },
-                ];
-                // Caps-driven extras, inserted in the order they're listed
-                // here (immediately before any HDR pill we append below).
-                if (caps?.colorBT2020) modes.push({ key: "wide", label: "BT2020" });
-                // Restore a saved mode that's not in the list above so the
-                // user's current pill stays selectable. Label is upper-cased
-                // so unknown / legacy mode names visually stand out from the
-                // curated pill set above.
-                let alreadyHave = modes.some(m => m.key === cur);
-                if (!alreadyHave && cur !== "hdr" && cur !== "hdredid")
-                    modes.push({ key: cur, label: cur.toUpperCase() });
-                if (monitorSection.hdrSupported)
-                    modes.push({ key: "hdr", label: "HDR" });
-                return modes;
-            }
-
-            icon: "tv"
-            title: `${mon.name}  —  ${mon.make} ${mon.model}${displayConfigPage.defaultMonitor === mon.name ? ` (${Translation.tr("Default")})` : ""}`
-
-            // Enable / disable + Set Default
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                ConfigSwitch {
-                    buttonIcon: "power_settings_new"
-                    text: Translation.tr("Enabled")
-                    checked: monitorSection.pending.enabled ?? true
-                    onCheckedChanged: {
-                        if (checked === (monitorSection.pending.enabled ?? true)) return;
-                        displayConfigPage.updatePending(monitorSection.monName, "enabled", checked);
-                    }
-                }
-
-                // Set Default button — lights up with monColor when this is the default
-                MouseArea {
-                    id: setDefaultArea
-                    implicitWidth: 30
-                    implicitHeight: 30
-                    cursorShape: Qt.PointingHandCursor
-                    hoverEnabled: true
-                    property bool isDefault: displayConfigPage.defaultMonitor === monitorSection.monName
-
-                    onClicked: displayConfigPage.setDefaultMonitor(monitorSection.monName)
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Appearance.rounding.small
-                        color: setDefaultArea.isDefault
-                            ? monitorSection.monColor
-                            : (setDefaultArea.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2)
-                        border.width: setDefaultArea.isDefault ? 0 : 1
-                        border.color: Appearance.colors.colOutlineVariant
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "home"
-                            iconSize: Appearance.font.pixelSize.normal
-                            color: setDefaultArea.isDefault
-                                ? Appearance.colors.colOnPrimary
-                                : Appearance.colors.colSubtext
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                        }
-
-                        StyledToolTip {
-                            visible: setDefaultArea.containsMouse
-                            text: setDefaultArea.isDefault
-                                ? Translation.tr("This is the default monitor (position 0×0)")
-                                : Translation.tr("Set as default monitor")
-                        }
-                    }
-                }
-            }
-
-            // ── Unified settings card ─────────────────────────────────────
-            Rectangle {
-                id: settingsCard
-                Layout.fillWidth: true
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                implicitHeight: settingsCardCol.implicitHeight
-
-                ColumnLayout {
-                    id: settingsCardCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top }
-                    spacing: 0
-
-                    // ── Row: Mode ──────────────────────────────────────────
-                    DropdownRow {
-                        label: Translation.tr("Mode")
-                        topRadius: Appearance.rounding.normal
-                        maxVisibleRows: 8
-
-                        readonly property int currentWidth: monitorSection.pending.width ?? monitorSection.mon.width
-                        readonly property int currentHeight: monitorSection.pending.height ?? monitorSection.mon.height
-                        readonly property real currentRate: monitorSection.pending.refreshRate ?? monitorSection.mon.refreshRate
-
-                        readonly property var modeModel: {
-                            let seen = new Set();
-                            let out = [];
-                            monitorSection.availableModes.forEach(modeStr => {
-                                let m = displayConfigPage.parseMode(modeStr);
-                                if (!m) return;
-                                let key = `${m.width}x${m.height}@${Math.round(m.refreshRate)}`;
-                                if (seen.has(key)) return;
-                                seen.add(key);
-                                out.push(m);
-                            });
-                            out.sort((a, b) => {
-                                let pd = (b.width * b.height) - (a.width * a.height);
-                                return pd !== 0 ? pd : b.refreshRate - a.refreshRate;
-                            });
-                            return out;
-                        }
-
-                        valueText: `${currentWidth}×${currentHeight} @ ${currentRate.toFixed(2)} Hz`
-                        options: modeModel
-                        // The closest rate wins: hyprctl reports a 59.94 Hz mode as 59.93999.
-                        currentIndex: {
-                            let best = -1;
-                            let bestDiff = 0.1;
-                            modeModel.forEach((o, i) => {
-                                if (o.width !== currentWidth || o.height !== currentHeight) return;
-                                const diff = Math.abs(o.refreshRate - currentRate);
-                                if (diff < bestDiff) {
-                                    best = i;
-                                    bestDiff = diff;
-                                }
-                            });
-                            return best;
-                        }
-                        onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                            width: modelData.width,
-                            height: modelData.height,
-                            refreshRate: modelData.refreshRate,
-                        })
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Row: Scale ─────────────────────────────────────────
-                    DropdownRow {
-                        label: Translation.tr("Scale")
-                        maxVisibleRows: 4
-
-                        readonly property real currentScale: monitorSection.pending.scale ?? monitorSection.mon.scale
-
-                        // Only scales that render pixel-perfectly on this
-                        // monitor make the list: a scale must be a multiple of
-                        // 1/120 (Wayland apps receive scales in 120ths) AND
-                        // divide the mode into whole logical pixels. Each
-                        // panel shows only its clean steps from this ladder.
-                        readonly property var scaleOptions: {
-                            const w = monitorSection.pending.width  ?? monitorSection.mon.width;
-                            const h = monitorSection.pending.height ?? monitorSection.mon.height;
-                            const ladder = [
-                                { label: "100%", k: 120 },
-                                { label: "107%", k: 128 },
-                                { label: "120%", k: 144 },
-                                { label: "125%", k: 150 },
-                                { label: "133%", k: 160 },
-                                { label: "150%", k: 180 },
-                                { label: "160%", k: 192 },
-                                { label: "167%", k: 200 },
-                                { label: "188%", k: 225 },
-                                { label: "200%", k: 240 },
-                            ];
-                            const opts = ladder
-                                .filter(o => (w * 120) % o.k === 0 && (h * 120) % o.k === 0)
-                                .map(o => ({ label: o.label, value: o.k / 120 }));
-                            // Keep a saved scale that's off the ladder selectable on its monitor.
-                            const cur = currentScale;
-                            if (cur && !opts.some(o => Math.abs(o.value - cur) < 0.006)) {
-                                opts.push({ label: `${Math.round(cur * 100)}%`, value: cur });
-                                opts.sort((a, b) => a.value - b.value);
-                            }
-                            return opts;
-                        }
-
-                        valueText: `${Math.round(currentScale * 100)}%`
-                        options: scaleOptions
-                        currentIndex: scaleOptions.findIndex(o => Math.abs(o.value - currentScale) < 0.006)
-                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "scale", modelData.value)
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Row: Rotation ──────────────────────────────────────
-                    DropdownRow {
-                        label: Translation.tr("Orientation")
-
-                        readonly property int currentTransform: monitorSection.pending.transform ?? monitorSection.mon.transform
-                        readonly property var rotationOptions: [
-                            { label: Translation.tr("Landscape"),          value: 0 },
-                            { label: Translation.tr("Portrait"),           value: 1 },
-                            { label: Translation.tr("Landscape (Flipped)"), value: 2 },
-                            { label: Translation.tr("Portrait (Flipped)"), value: 3 },
-                        ]
-
-                        options: rotationOptions
-                        currentIndex: rotationOptions.findIndex(o => o.value === currentTransform)
-                        valueText: currentIndex >= 0 ? rotationOptions[currentIndex].label : Translation.tr("0°")
-                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "transform", modelData.value)
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Row: Duplicate screen ─────────────────────────────
-                    DropdownRow {
-                        label: Translation.tr("Duplicate screen")
-                        visible: displayConfigPage.monitors.length > 1
-
-                        readonly property string currentMirror: monitorSection.pending.mirror ?? ""
-                        // A display that already duplicates this one can't be its source as well.
-                        readonly property var mirrorOptions: {
-                            let opts = [{ label: Translation.tr("Off (extend)"), value: "" }];
-                            for (const other of displayConfigPage.monitors) {
-                                if (other.name === monitorSection.monName) continue;
-                                const otherMirror = (displayConfigPage.pendingChanges[other.name]?.mirror) ?? "";
-                                opts.push({ label: other.name, value: other.name, enabled: otherMirror !== monitorSection.monName });
-                            }
-                            return opts;
-                        }
-
-                        options: mirrorOptions
-                        currentIndex: mirrorOptions.findIndex(o => o.value === currentMirror)
-                        valueText: currentMirror === "" ? Translation.tr("Off (extend)") : currentMirror
-                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "mirror", modelData.value)
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Row: VRR ───────────────────────────────────────────
-                    DropdownRow {
-                        label: "VRR"
-                        available: monitorSection.vrrSupported
-                        unavailableText: Translation.tr("VRR is not supported by this display or driver.")
-
-                        readonly property var vrrOptions: [
-                            { label: Translation.tr("Off"),              value: 0 },
-                            { label: Translation.tr("Always On"),        value: 1 },
-                            { label: Translation.tr("Fullscreen Only"),  value: 2 },
-                        ]
-
-                        options: vrrOptions
-                        currentIndex: vrrOptions.findIndex(o => o.value === (monitorSection.pending.vrr ?? 0))
-                        valueText: currentIndex >= 0 ? vrrOptions[currentIndex].label : Translation.tr("Off")
-                        onSelected: (modelData, index) => displayConfigPage.updatePending(monitorSection.monName, "vrr", modelData.value)
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Row: 10-bit ────────────────────────────────────────
-                    DropdownRow {
-                        label: "10-bit"
-                        bottomRadius: Appearance.rounding.normal
-                        // HDR writes bitdepth = 10 whatever this says, so it shows On and stays put.
-                        available: monitorSection.tenBitSupported && !monitorSection.hdrInEffect
-                        unavailableText: !monitorSection.tenBitSupported
-                            ? Translation.tr("10-bit color is not supported by this display or driver.")
-                            : Translation.tr("HDR always uses 10-bit color, so this stays on while HDR is on.")
-
-                        readonly property bool is10bit: monitorSection.hdrInEffect || (monitorSection.pending.bitdepth ?? 8) === 10
-                        readonly property var tenBitOptions: [
-                            { label: Translation.tr("Off"), value: false },
-                            { label: Translation.tr("On"),  value: true  },
-                        ]
-
-                        options: tenBitOptions
-                        currentIndex: tenBitOptions.findIndex(o => o.value === is10bit)
-                        valueText: is10bit ? Translation.tr("On") : Translation.tr("Off")
-                        onSelected: (modelData, index) => {
-                            if (is10bit === modelData.value) return;
-                            displayConfigPage.updatePending(monitorSection.monName, "bitdepth", modelData.value ? 10 : 8);
-                        }
-                    }
-                }
-            }
-
-            // Position relative to default monitor (hidden for the default monitor itself)
-            Item { implicitHeight: 8; visible: positionCard.visible }
-
-            Rectangle {
-                id: positionCard
-                visible: displayConfigPage.defaultMonitor !== "" &&
-                         monitorSection.monName !== displayConfigPage.defaultMonitor
-                Layout.fillWidth: true
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                implicitHeight: positionCardCol.implicitHeight
-
-                ColumnLayout {
-                    id: positionCardCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top }
-                    spacing: 0
-
-                    DropdownRow {
-                        label: Translation.tr("Position")
-                        topRadius: Appearance.rounding.normal
-                        bottomRadius: Appearance.rounding.normal
-
-                        readonly property string currentMode: monitorSection.pending.positionMode ?? "auto-center-right"
-                        readonly property var positionOptions: [
-                            { label: Translation.tr("To Right of Default Display"), value: "auto-center-right" },
-                            { label: Translation.tr("To Left of Default Display"),  value: "auto-center-left"  },
-                            { label: Translation.tr("Above Default Display"),       value: "auto-center-up"    },
-                            { label: Translation.tr("Below Default Display"),       value: "auto-center-down"  },
-                        ]
-
-                        options: positionOptions
-                        currentIndex: positionOptions.findIndex(o => o.value === currentMode)
-                        valueText: currentIndex >= 0 ? positionOptions[currentIndex].label : Translation.tr("To Right of Default")
-                        onSelected: (modelData, index) => {
-                            let newMode = modelData.value;
-                            let off = displayConfigPage.clampOffset(newMode,
-                                monitorSection.pending.offsetX ?? 0,
-                                monitorSection.pending.offsetY ?? 0);
-                            displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                                positionMode: newMode,
-                                offsetX: off.x,
-                                offsetY: off.y,
-                            });
-                        }
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // Manual nudge applied on top of the auto-centered position
-                    // above, say two monitors of different physical height
-                    // won't sit flush when centered, so this lets the user shift
-                    // one until the bezels line up. Baked into a literal pixel
-                    // `position` at Apply time (see buildMonitorBlock) since the
-                    // auto-center-* keyword itself carries no offset syntax; the
-                    // original mode + offset are preserved in an
-                    // `-- ii_position_offset:` comment (same trick as
-                    // ii_hdr_mode) so they round-trip correctly next time this
-                    // page reads monitors.lua.
-                    OffsetRow {
-                        label: Translation.tr("Horizontal Offset")
-                        value: monitorSection.pending.offsetX ?? 0
-                        minValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMin
-                        maxValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).xMax
-                        dragging: displayConfigPage.draggingMonitor
-                        onEdited: value => displayConfigPage.updatePending(monitorSection.monName, "offsetX", value)
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    OffsetRow {
-                        label: Translation.tr("Vertical Offset")
-                        value: monitorSection.pending.offsetY ?? 0
-                        minValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMin
-                        maxValue: displayConfigPage.offsetBoundsFor(monitorSection.pending.positionMode).yMax
-                        dragging: displayConfigPage.draggingMonitor
-                        onEdited: value => displayConfigPage.updatePending(monitorSection.monName, "offsetY", value)
-                    }
-                }
-            }
-
-            // Same visibility as positionCard above, since this note only makes
-            // sense once there's a Position/offset section to explain.
-            SubtleNoticeBox {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                Layout.topMargin: 8
-                visible: displayConfigPage.defaultMonitor !== "" &&
-                         monitorSection.monName !== displayConfigPage.defaultMonitor
-                text: Translation.tr("Offset is capped so a display won't overlap the default display.")
-            }
-
-            // ── Color Management card ─────────────────────────────────────
-            // Dimmed and disabled while an ICC profile is active: the profile
-            // replaces Hyprland's color management, so the cm/HDR/calibration
-            // controls here and below would be no-ops.
-            Rectangle {
-                id: colorMgmtCard
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                implicitHeight: colorMgmtCol.implicitHeight
-                enabled: !monitorSection.iccActive
-                opacity: enabled ? 1.0 : 0.38
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                ColumnLayout {
-                    id: colorMgmtCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top }
-                    spacing: 0
-
-                    // ── Header ────────────────────────────────────────────
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                            spacing: 8
-                            MaterialSymbol {
-                                text: "palette"
-                                iconSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                                // Aggressive gap close: the Material Symbols
-                                // font's em-box leaves several pixels of
-                                // whitespace inside the icon's bounding box,
-                                // and tweaking RowLayout.spacing alone wasn't
-                                // enough to overcome it. Force the painted
-                                // width as the layout slot AND pull the next
-                                // item further left with a negative right
-                                // margin so the visible glyph ends up flush
-                                // against "Color Management".
-                                Layout.preferredWidth: paintedWidth
-                                Layout.rightMargin: -11
-                            }
-                            StyledText {
-                                text: Translation.tr("Color Management")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                        }
-                    }
-
-                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Appearance.m3colors.m3outlineVariant; opacity: 0.5 }
-
-                    // ── Color mode pill selector ───────────────────────────
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: 52
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                            spacing: 6
-
-                            Item { Layout.fillWidth: true }
-
-                            Repeater {
-                                model: monitorSection.supportedColorModes
-
-                                delegate: MouseArea {
-                                    id: cmPillArea
-                                    required property var modelData
-                                    required property int index
-                                    property bool isActive: {
-                                        let cm = monitorSection.pending.colorMode ?? "srgb";
-                                        // hdredid is a sub-mode of hdr, so the HDR pill stays active
-                                        if (modelData.key === "hdr") return cm === "hdr" || cm === "hdredid";
-                                        return cm === modelData.key;
-                                    }
-                                    implicitWidth: cmPill.implicitWidth
-                                    implicitHeight: 30
-                                    cursorShape: Qt.PointingHandCursor
-                                    hoverEnabled: true
-
-                                    onClicked: {
-                                        let updates = { colorMode: modelData.key };
-                                        // HDR forces 10-bit and defaults to "Fullscreen Only" mode —
-                                        // safer than Always On since it leaves the SDR desktop alone
-                                        // and only flips into HDR for fullscreen clients that ask
-                                        // for it (via render:cm_auto_hdr).
-                                        if (modelData.key === "hdr" || modelData.key === "hdredid") {
-                                            updates.bitdepth = 10;
-                                            if (!(monitorSection.pending.hdrMode > 0))
-                                                updates.hdrMode = 1;
-                                        } else {
-                                            updates.hdrMode = 0;
-                                        }
-                                        displayConfigPage.updatePendingBatch(monitorSection.monName, updates);
-                                    }
-
-                                    Rectangle {
-                                        id: cmPill
-                                        anchors.fill: parent
-                                        implicitWidth: cmPillTxt.implicitWidth + 20
-                                        radius: Appearance.rounding.full
-                                        color: cmPillArea.isActive
-                                            ? monitorSection.monColor
-                                            : (cmPillArea.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2)
-                                        border.width: cmPillArea.isActive ? 0 : 1
-                                        border.color: Appearance.colors.colOutlineVariant
-                                        Behavior on color { ColorAnimation { duration: 100 } }
-
-                                        StyledText {
-                                            id: cmPillTxt
-                                            anchors.centerIn: parent
-                                            text: modelData.label
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: cmPillArea.isActive
-                                                ? Appearance.colors.colOnPrimary
-                                                : Appearance.colors.colOnLayer1
-                                        }
-                                    }
-                                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                                }
-                            }
-                        }
-                    }
-
-                    // ── HDR activation dropdown (HDR-capable monitors only) ─
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: Appearance.m3colors.m3outlineVariant
-                        opacity: 0.5
-                        visible: monitorSection.hdrSelected
-                    }
-
-                    DropdownRow {
-                        visible: monitorSection.hdrSelected
-                        label: Translation.tr("HDR Mode")
-                        bottomRadius: Appearance.rounding.normal
-
-                        readonly property var hdrModeOptions: [
-                            { label: Translation.tr("Fullscreen Only"), value: 1 },
-                            { label: Translation.tr("Always On"),       value: 2 },
-                        ]
-
-                        options: hdrModeOptions
-                        currentIndex: hdrModeOptions.findIndex(o => o.value === (monitorSection.pending.hdrMode || 1))
-                        valueText: currentIndex >= 0 ? hdrModeOptions[currentIndex].label : Translation.tr("Fullscreen Only")
-                        onSelected: (modelData, index) => displayConfigPage.updatePendingBatch(monitorSection.monName, {
-                            hdrMode: modelData.value,
-                            bitdepth: 10,
-                        })
-                    }
-                }
-            }
-
-            // ── Calibrate Monitor for HDR card ───────────────────────────
-            // First in the HDR-tuning sequence: visual test patterns
-            // catch panel behavior the EDID-seeded defaults can't (ABL,
-            // real perceived black floor, sustained-vs-peak luminance).
-            // Run this once, then use Fine Tune below for nudges.
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                implicitHeight: 52
-                visible: monitorSection.hdrSelected
-                enabled: !monitorSection.iccActive
-                opacity: enabled ? 1.0 : 0.38
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Appearance.rounding.normal
-                    color: calibrateArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                    Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                }
-
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                    spacing: 10
-
-                    MaterialSymbol {
-                        text: "tune"
-                        iconSize: Appearance.font.pixelSize.larger
-                        color: monitorSection.monColor
-                    }
-                    StyledText {
-                        text: Translation.tr("Calibrate Monitor for HDR")
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        color: Appearance.colors.colOnLayer2
-                        Layout.fillWidth: true
-                    }
-                    MaterialSymbol {
-                        text: "chevron_right"
-                        iconSize: Appearance.font.pixelSize.larger
-                        color: Appearance.colors.colSubtext
-                    }
-                }
-
-                MouseArea {
-                    id: calibrateArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        hdrCalLoader.active = false;
-                        hdrCalLoader.active = true;
-                    }
-                }
-            }
-
-            // ── Fine Tune card (separate from Color Management) ──────────
-            // Second: numeric nudges to the values produced by Calibrate
-            // (or the EDID-seeded defaults if Calibrate hasn't been run).
-            Rectangle {
-                id: fineTuneCard
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                visible: monitorSection.hdrSelected
-                enabled: !monitorSection.iccActive
-                opacity: enabled ? 1.0 : 0.38
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                implicitHeight: fineTuneCol.implicitHeight
-
-                ColumnLayout {
-                    id: fineTuneCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top }
-                    spacing: 0
-
-                    // ── Fine Tune dropdown header ─────────────────────────
-                    Item {
-                        id: fineTuneHeader
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-
-                        property bool expanded: false
-
-                        Rectangle {
-                            anchors.fill: parent
-                            topLeftRadius:     Appearance.rounding.normal
-                            topRightRadius:    Appearance.rounding.normal
-                            bottomLeftRadius:  fineTuneHeader.expanded ? 0 : Appearance.rounding.normal
-                            bottomRightRadius: fineTuneHeader.expanded ? 0 : Appearance.rounding.normal
-                            color: fineTuneTitleArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 8
-                            MaterialSymbol {
-                                text: "sliders"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: monitorSection.monColor
-                            }
-                            StyledText {
-                                text: Translation.tr("Fine Tune")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-                            Item { Layout.fillWidth: true }
-                            MaterialSymbol {
-                                text: "keyboard_arrow_down"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                                rotation: fineTuneHeader.expanded ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: fineTuneTitleArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: fineTuneHeader.expanded = !fineTuneHeader.expanded
-                        }
-                    }
-
-                    // ── Fine-tune: SDR ─────────────────────────────────────
-                    // SDR settings only apply with HDR Always On.
-                    FineTuneHeader {
-                        text: "SDR"
-                        visible: fineTuneHeader.expanded
-                        dimmed: (monitorSection.pending.hdrMode || 1) === 1
-                    }
-
-                    Repeater {
-                        model: [
-                            { label: Translation.tr("SDR Brightness"),        prop: "sdrBrightness",   minV: 0.5, maxV: 3.0, step: 0.01,  dec: 3 },
-                            { label: Translation.tr("SDR Saturation"),        prop: "sdrSaturation",   minV: 0.5, maxV: 2.0, step: 0.01,  dec: 3 },
-                            { label: Translation.tr("SDR Minimum Luminance"), prop: "sdrMinLuminance", minV: 0.0, maxV: 0.1, step: 0.001, dec: 4 },
-                            { label: Translation.tr("SDR Max Luminance"),     prop: "sdrMaxLuminance", minV: 80,  maxV: 1000, step: 5,     dec: 0 },
-                        ]
-                        delegate: FineTuneSlider {
-                            visible: fineTuneHeader.expanded
-                            dimmed: (monitorSection.pending.hdrMode || 1) === 1
-                            accent: monitorSection.monColor
-                            value: monitorSection.pending[modelData.prop] ?? displayConfigPage.hdrDefaults[modelData.prop] ?? 0
-                            onEdited: value => displayConfigPage.updatePending(monitorSection.monName, modelData.prop, value)
-                        }
-                    }
-
-                    // ── Fine-tune: HDR ─────────────────────────────────────
-                    FineTuneHeader {
-                        text: "HDR"
-                        visible: fineTuneHeader.expanded
-                    }
-
-                    Repeater {
-                        model: [
-                            { label: Translation.tr("HDR Minimum Luminance"), prop: "minLuminance",    minV: 0.0, maxV: 0.5,  step: 0.001, dec: 4 },
-                            { label: Translation.tr("HDR Maximum Luminance"), prop: "maxLuminance",    minV: 100, maxV: 2000, step: 10,    dec: 0 },
-                            { label: Translation.tr("HDR Average Luminance"), prop: "maxAvgLuminance", minV: 100, maxV: 1600, step: 10,    dec: 0 },
-                        ]
-                        delegate: FineTuneSlider {
-                            visible: fineTuneHeader.expanded
-                            accent: monitorSection.monColor
-                            value: monitorSection.pending[modelData.prop] ?? displayConfigPage.hdrDefaults[modelData.prop] ?? 0
-                            onEdited: value => displayConfigPage.updatePending(monitorSection.monName, modelData.prop, value)
-                        }
-                    }
-                }
-            }
-
-            // ── HDR Calibration window loader ─────────────────────────────
-            Loader {
-                id: hdrCalLoader
-                active: false
-                source: "HdrCalibration.qml"
-                onLoaded: {
-                    let p = monitorSection.pending;
-                    let d = displayConfigPage.hdrDefaults;
-                    const vals = {
-                        maxLuminance:    p.maxLuminance    ?? d.maxLuminance,
-                        maxAvgLuminance: p.maxAvgLuminance ?? d.maxAvgLuminance,
-                        minLuminance:    p.minLuminance    ?? d.minLuminance,
-                        sdrMaxLuminance: p.sdrMaxLuminance ?? d.sdrMaxLuminance,
-                        sdrMinLuminance: p.sdrMinLuminance ?? d.sdrMinLuminance,
-                        sdrBrightness:   p.sdrBrightness   ?? d.sdrBrightness,
-                        sdrSaturation:   p.sdrSaturation   ?? d.sdrSaturation,
-                    };
-                    item.monitorName        = monitorSection.monName;
-                    item.fullscreenOnly     = (p.hdrMode || 1) === 1;
-                    item.valMaxLuminance    = vals.maxLuminance;
-                    item.valMaxAvgLuminance = vals.maxAvgLuminance;
-                    item.valMinLuminance    = vals.minLuminance;
-                    item.valSdrMaxLuminance = vals.sdrMaxLuminance;
-                    item.valSdrMinLuminance = vals.sdrMinLuminance;
-                    item.valSdrBrightness   = vals.sdrBrightness;
-                    item.valSdrSaturation   = vals.sdrSaturation;
-                    // Pass previous values for review comparison (null if never calibrated)
-                    let isCal = displayConfigPage.hdrCalibratedMonitors[monitorSection.monName] ?? false;
-                    item.previousValues = isCal ? vals : null;
-                    item.done.connect(function(values) {
-                        displayConfigPage.updatePendingBatch(monitorSection.monName, values);
-                        // Marks the monitor calibrated, so the next run shows previous values
-                        let cal = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
-                        cal[monitorSection.monName] = true;
-                        displayConfigPage.hdrCalibratedMonitors = cal;
-                        // Auto-apply: write to monitors.lua and reload Hyprland.
-                        // applyAllChanges always serialises every monitor's
-                        // pendingChanges, so the just-calibrated values land
-                        // in the file alongside any other in-progress edits.
-                        displayConfigPage.applyAllChanges();
-                        hdrCalLoader.active = false;
-                    });
-                    item.cancelled.connect(function() { hdrCalLoader.active = false; });
-                    // The test patterns have to show on the monitor being calibrated.
-                    const screen = Array.from(Qt.application.screens).find(s => s.name === monitorSection.monName);
-                    if (screen) item.screen = screen;
-                    item.showFullScreen();
-                }
-            }
-
-            // ── ICC Profile card ──────────────────────────────────────────
-            // An active profile replaces cm and HDR (see buildMonitorBlock),
-            // so the Color Management cards above dim while one is set.
-            // Requires Hyprland ≥ 0.55 with USE_ICC=1 (older builds silently
-            // ignore the `icc =` directive).
-            Rectangle {
-                id: iccCard
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                color: Appearance.colors.colLayer2
-                radius: Appearance.rounding.normal
-                clip: true
-                implicitHeight: iccCardCol.implicitHeight
-
-                ColumnLayout {
-                    id: iccCardCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top }
-                    spacing: 0
-
-                    // ── Header row with Import button ─────────────────────
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: 52
-
-                        Rectangle {
-                            anchors.fill: parent
-                            topLeftRadius: Appearance.rounding.normal
-                            topRightRadius: Appearance.rounding.normal
-                            color: iccImportArea.containsMouse ? Appearance.colors.colLayer3 : "transparent"
-                            Behavior on color { ColorAnimation { duration: Appearance.animation.elementMoveFast.duration } }
-                        }
-
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                            spacing: 10
-
-                            MaterialSymbol {
-                                text: "upload_file"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: monitorSection.monColor
-                            }
-                            StyledText {
-                                text: Translation.tr("Import ICC Profile")
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                color: Appearance.colors.colOnLayer2
-                            }
-
-                            // Always visible so nobody misses that a profile
-                            // takes precedence over the cm/HDR controls above.
-                            Rectangle {
-                                implicitWidth: iccBadgeTxt.implicitWidth + 14
-                                implicitHeight: iccBadgeTxt.implicitHeight + 6
-                                radius: height / 2
-                                color: Appearance.colors.colLayer3
-                                border.width: 1
-                                border.color: Appearance.colors.colOutlineVariant
-                                StyledText {
-                                    id: iccBadgeTxt
-                                    anchors.centerIn: parent
-                                    text: Translation.tr("Overrides color management")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                    color: Appearance.colors.colSubtext
-                                }
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            MaterialSymbol {
-                                text: "chevron_right"
-                                iconSize: Appearance.font.pixelSize.larger
-                                color: Appearance.colors.colSubtext
-                            }
-                        }
-
-                        MouseArea {
-                            id: iccImportArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                // A second click while the picker is open would drop the first.
-                                if (iccImportProc.running) return;
-                                iccImportProc.targetMonitor = monitorSection.monName;
-                                iccImportProc.running = true;
-                            }
-                        }
-                    }
-
-                    // ── Profile list ──────────────────────────────────────
-                    Repeater {
-                        model: displayConfigPage.iccProfiles
-
-                        delegate: Item {
-                            id: iccProfileRow
-                            required property var modelData
-                            required property int index
-
-                            property bool isActive: monitorSection.pending.iccProfile === modelData.path
-                            property bool isLast: index === displayConfigPage.iccProfiles.length - 1
-
-                            Layout.fillWidth: true
-                            implicitHeight: 40
-
-                            // Delete confirmation state
-                            property bool confirmingDelete: false
-
-                            Rectangle {
-                                anchors.fill: parent
-                                topLeftRadius: 0
-                                topRightRadius: 0
-                                bottomLeftRadius: iccProfileRow.isLast ? Appearance.rounding.normal : 0
-                                bottomRightRadius: iccProfileRow.isLast ? Appearance.rounding.normal : 0
-                                color: iccRowHover.containsMouse && !iccProfileRow.confirmingDelete
-                                    ? Appearance.colors.colLayer3 : "transparent"
-                                Behavior on color { ColorAnimation { duration: 100 } }
-                            }
-
-                            Rectangle {
-                                anchors { left: parent.left; right: parent.right; top: parent.top }
-                                implicitHeight: 1
-                                color: Appearance.m3colors.m3outlineVariant
-                                opacity: 0.5
-                            }
-
-                            // Clicking anywhere in the row toggles the radio. Declared
-                            // before the rows so the delete and confirm buttons sit on top.
-                            MouseArea {
-                                id: iccRowHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                enabled: !iccProfileRow.confirmingDelete
-                                onClicked: displayConfigPage.updatePending(monitorSection.monName, "iccProfile", iccProfileRow.isActive ? "" : iccProfileRow.modelData.path)
-                            }
-
-                            // Normal row content
-                            RowLayout {
-                                anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                                spacing: 8
-                                visible: !iccProfileRow.confirmingDelete
-
-                                // Radio indicator
-                                Item {
-                                    implicitWidth: 20
-                                    implicitHeight: 20
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: 16; height: 16
-                                        radius: 8
-                                        color: "transparent"
-                                        border.width: 2
-                                        border.color: iccProfileRow.isActive
-                                            ? monitorSection.monColor
-                                            : Appearance.colors.colOutlineVariant
-                                        Behavior on border.color { ColorAnimation { duration: 100 } }
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            width: 8; height: 8
-                                            radius: 4
-                                            color: monitorSection.monColor
-                                            visible: iccProfileRow.isActive
-                                        }
-                                    }
-                                }
-
-                                // Profile name + (optional) source-monitor tag.
-                                Item {
-                                    Layout.fillWidth: true
-                                    implicitHeight: nameTxt.implicitHeight
-                                    RowLayout {
-                                        anchors.left: parent.left
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 8
-                                        StyledText {
-                                            id: nameTxt
-                                            text: iccProfileRow.modelData.name
-                                            font.pixelSize: Appearance.font.pixelSize.normal
-                                            color: iccProfileRow.isActive
-                                                ? monitorSection.monColor
-                                                : Appearance.colors.colOnLayer2
-                                        }
-                                        // Tag showing which monitor this profile was
-                                        // imported for. Lets the user tell at a glance
-                                        // when the same display library lists profiles
-                                        // earmarked for different physical panels.
-                                        StyledText {
-                                            visible: (iccProfileRow.modelData.importedFor ?? "") !== ""
-                                            text: `· ${iccProfileRow.modelData.importedFor}`
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: Appearance.colors.colSubtext
-                                        }
-                                    }
-                                }
-
-                                // Delete button
-                                MouseArea {
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    cursorShape: Qt.PointingHandCursor
-                                    hoverEnabled: true
-                                    onClicked: iccProfileRow.confirmingDelete = true
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "remove"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colSubtext
-                                    }
-                                }
-                            }
-
-                            // Confirmation row
-                            RowLayout {
-                                anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                                spacing: 8
-                                visible: iccProfileRow.confirmingDelete
-
-                                MaterialSymbol {
-                                    text: "warning"
-                                    iconSize: Appearance.font.pixelSize.normal
-                                    color: Appearance.m3colors.m3error
-                                }
-                                StyledText {
-                                    text: Translation.tr("Delete \"%1\"?").arg(iccProfileRow.modelData?.name ?? "")
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnLayer2
-                                    Layout.fillWidth: true
-                                }
-                                // Confirm delete
-                                MouseArea {
-                                    implicitWidth: 52
-                                    implicitHeight: 24
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        let path = iccProfileRow.modelData.path;
-                                        iccDeleteProc.deletedPath = path;
-                                        iccDeleteProc.command = ["rm", "--", path];
-                                        iccDeleteProc.running = false;
-                                        iccDeleteProc.running = true;
-                                        iccProfileRow.confirmingDelete = false;
-                                    }
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: Appearance.rounding.small
-                                        color: Appearance.m3colors.m3error
-                                        StyledText {
-                                            anchors.centerIn: parent
-                                            text: Translation.tr("Delete")
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: Appearance.m3colors.m3onError
-                                        }
-                                    }
-                                }
-                                // Cancel
-                                MouseArea {
-                                    implicitWidth: 52
-                                    implicitHeight: 24
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: iccProfileRow.confirmingDelete = false
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: Appearance.rounding.small
-                                        color: Appearance.colors.colLayer3
-                                        border.width: 1
-                                        border.color: Appearance.colors.colOutlineVariant
-                                        StyledText {
-                                            anchors.centerIn: parent
-                                            text: Translation.tr("Cancel")
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: Appearance.colors.colOnLayer2
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Empty state
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: 40
-                        visible: displayConfigPage.iccProfiles.length === 0
-
-                        Rectangle {
-                            anchors { left: parent.left; right: parent.right; top: parent.top }
-                            implicitHeight: 1
-                            color: Appearance.m3colors.m3outlineVariant
-                            opacity: 0.5
-                        }
-                        StyledText {
-                            anchors.centerIn: parent
-                            text: Translation.tr("No profiles imported")
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: Appearance.colors.colSubtext
-                        }
-                    }
-                }
-            }
-
-            ContentSubsection {
-                id: wsSubsection
-                visible: displayConfigPage.monitors.length > 1
-                title: Translation.tr("Custom Workspaces")
-                tooltip: Translation.tr("Assign workspaces to this monitor")
-
-                // How many 10-workspace rows this monitor currently shows
-                property int rowCount: displayConfigPage.wsRowCounts[monitorSection.monName] ?? 1
-
-                function setRowCount(n) {
-                    let rc = Object.assign({}, displayConfigPage.wsRowCounts);
-                    rc[monitorSection.monName] = Math.max(1, n);
-                    displayConfigPage.wsRowCounts = rc;
-                }
-
-                // Clear workspace assignments for a range when a row is removed
-                function clearRowAssignments(rowIndex) {
-                    let a = Object.assign({}, displayConfigPage.workspaceAssignments);
-                    let start = rowIndex * 10 + 1;
-                    let end   = rowIndex * 10 + 10;
-                    for (let ws = start; ws <= end; ws++) {
-                        if (a[ws] === monitorSection.monName) delete a[ws];
-                    }
-                    displayConfigPage.workspaceAssignments = a;
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    // Dynamic workspace rows — row 0 shares its line with the Custom pill
-                    Repeater {
-                        model: wsSubsection.rowCount
-
-                        delegate: RowLayout {
-                            id: wsRow
-                            required property int index
-                            Layout.fillWidth: true
-                            spacing: 4
-
-                            property int rowIndex: index
-                            property bool isLastRow: rowIndex === wsSubsection.rowCount - 1
-
-                            // Custom mode toggle — only shown on the first row, inline with pills
-                            MouseArea {
-                                visible: wsRow.rowIndex === 0
-                                implicitWidth: customPill.implicitWidth
-                                implicitHeight: 26
-                                cursorShape: Qt.PointingHandCursor
-                                hoverEnabled: true
-                                onClicked: {
-                                    if (displayConfigPage.wsBindingMode === "custom") {
-                                        displayConfigPage.wsBindingMode = "default";
-                                        displayConfigPage.clearAllAssignments();
-                                    } else {
-                                        displayConfigPage.wsBindingMode = "custom";
-                                    }
-                                }
-                                readonly property bool active: displayConfigPage.wsBindingMode === "custom"
-
-                                Rectangle {
-                                    id: customPill
-                                    anchors.fill: parent
-                                    implicitWidth: customPillTxt.implicitWidth + 16
-                                    radius: Appearance.rounding.small
-                                    color: parent.active
-                                        ? Appearance.colors.colPrimary
-                                        : (parent.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2)
-                                    border.width: parent.active ? 0 : 1
-                                    border.color: Appearance.colors.colOutlineVariant
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                                    StyledText {
-                                        id: customPillTxt
-                                        anchors.centerIn: parent
-                                        // Reflects the active state: "Enabled" when custom-mode
-                                        // is on (pill is filled), "Enable" when it's off (pill
-                                        // is the click-to-activate affordance).
-                                        text: parent.parent.active
-                                            ? Translation.tr("Enabled")
-                                            : Translation.tr("Enable")
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        color: parent.parent.active
-                                            ? Appearance.colors.colOnPrimary
-                                            : Appearance.colors.colOnLayer1
-                                    }
-                                }
-                            }
-
-                            // 10 numbered pills for this row
-                            Repeater {
-                                model: 10
-                                delegate: MouseArea {
-                                    id: wsPillArea
-                                    required property int index
-                                    property int wsNum: wsRow.rowIndex * 10 + index + 1
-                                    property bool assigned: displayConfigPage.workspaceAssignments[wsNum] === monitorSection.monName
-                                    property string assignedTo: displayConfigPage.workspaceAssignments[wsNum] ?? ""
-                                    property bool takenByOther: assignedTo !== "" && assignedTo !== monitorSection.monName
-                                    property bool isCustom: displayConfigPage.wsBindingMode === "custom"
-
-                                    implicitWidth: wsPill.implicitWidth
-                                    implicitHeight: 26
-                                    cursorShape: isCustom ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    enabled: isCustom
-
-                                    onClicked: displayConfigPage.assignWorkspace(wsNum, monitorSection.monName)
-
-                                    Rectangle {
-                                        id: wsPill
-                                        anchors.fill: parent
-                                        implicitWidth: Math.max(26, wsPillTxt.implicitWidth + 12)
-                                        radius: Appearance.rounding.small
-                                        color: {
-                                            if (!wsPillArea.isCustom) return Appearance.colors.colLayer2;
-                                            if (wsPillArea.assigned) return monitorSection.monColor;
-                                            if (wsPillArea.takenByOther) return Appearance.colors.colLayer2;
-                                            return wsPillArea.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2;
-                                        }
-                                        border.width: wsPillArea.assigned ? 0 : 1
-                                        border.color: Appearance.colors.colOutlineVariant
-                                        opacity: {
-                                            if (!wsPillArea.isCustom) return 0.35;
-                                            if (wsPillArea.takenByOther) return 0.35;
-                                            return 1.0;
-                                        }
-                                        Behavior on color { ColorAnimation { duration: 100 } }
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                                        StyledText {
-                                            id: wsPillTxt
-                                            anchors.centerIn: parent
-                                            text: String(wsPillArea.wsNum)
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            color: wsPillArea.assigned
-                                                ? Appearance.colors.colOnPrimary
-                                                : Appearance.colors.colOnLayer1
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Remove row button — shown on every row after the first
-                            MouseArea {
-                                visible: wsRow.isLastRow && wsRow.rowIndex > 0
-                                implicitWidth: 26
-                                implicitHeight: 26
-                                cursorShape: Qt.PointingHandCursor
-                                hoverEnabled: true
-                                onClicked: {
-                                    wsSubsection.clearRowAssignments(wsRow.rowIndex);
-                                    wsSubsection.setRowCount(wsSubsection.rowCount - 1);
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Appearance.rounding.small
-                                    color: parent.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2
-                                    border.width: 1
-                                    border.color: Appearance.colors.colOutlineVariant
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "remove"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colOnLayer2
-                                    }
-                                }
-                            }
-
-                            // Add row button — only shown on the last row
-                            MouseArea {
-                                visible: wsRow.isLastRow
-                                implicitWidth: 26
-                                implicitHeight: 26
-                                cursorShape: Qt.PointingHandCursor
-                                hoverEnabled: true
-                                onClicked: wsSubsection.setRowCount(wsSubsection.rowCount + 1)
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Appearance.rounding.small
-                                    color: parent.containsMouse ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2
-                                    border.width: 1
-                                    border.color: Appearance.colors.colOutlineVariant
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: "add"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colOnLayer2
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            onModelDataChanged: if (item) item.modelData = monitorLoader.modelData
+            onIndexChanged: if (item) item.index = monitorLoader.index
         }
-        }   // close Loader wrapping the delegate (sourceComponent above)
     }
 
     // ── Apply changes ──────────────────────────────────────────────────────
