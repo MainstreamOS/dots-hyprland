@@ -203,37 +203,50 @@ ContentSection {
                 }
             }
 
-            detail: [
-                ConfirmRow {
-                    visible: card.confirmingInstall
-                    prompt: card.info.downloadBytes > 0
-                        ? Translation.tr("Install the %1 kernel (~%2 MB download)? It will be added to the boot menu alongside your current kernels.")
-                            .arg(SystemKernels.label(card.kernel)).arg(SystemKernels.downloadMb(card.kernel))
-                        : Translation.tr("Install the %1 kernel? It will be added to the boot menu alongside your current kernels.")
-                            .arg(SystemKernels.label(card.kernel))
-                    actionVariant: "primary"
-                    actionIcon: "download"
-                    actionText: Translation.tr("Install")
-                    actionEnabled: SystemKernels.canChange && card.installBlocked.length === 0
-                    onCanceled: panels.close()
-                    onConfirmed: {
-                        panels.close();
-                        SystemKernels.install(card.kernel);
+            detailComponent: Component {
+                ColumnLayout {
+                    spacing: 10
+
+                    Loader {
+                        Layout.fillWidth: true
+                        active: card.confirmingInstall
+                        visible: active
+                        sourceComponent: ConfirmRow {
+                            prompt: card.info.downloadBytes > 0
+                                ? Translation.tr("Install the %1 kernel (~%2 MB download)? It will be added to the boot menu alongside your current kernels.")
+                                    .arg(SystemKernels.label(card.kernel)).arg(SystemKernels.downloadMb(card.kernel))
+                                : Translation.tr("Install the %1 kernel? It will be added to the boot menu alongside your current kernels.")
+                                    .arg(SystemKernels.label(card.kernel))
+                            actionVariant: "primary"
+                            actionIcon: "download"
+                            actionText: Translation.tr("Install")
+                            actionEnabled: SystemKernels.canChange && card.installBlocked.length === 0
+                            onCanceled: panels.close()
+                            onConfirmed: {
+                                panels.close();
+                                SystemKernels.install(card.kernel);
+                            }
+                        }
                     }
-                },
-                ConfirmRow {
-                    visible: card.confirmingRemove
-                    prompt: Translation.tr("Remove the %1 kernel? Your other kernels will stay installed.").arg(SystemKernels.label(card.kernel))
-                    actionIcon: "delete"
-                    actionText: Translation.tr("Remove")
-                    actionEnabled: SystemKernels.canChange && card.removeBlocked.length === 0
-                    onCanceled: panels.close()
-                    onConfirmed: {
-                        panels.close();
-                        SystemKernels.remove(card.kernel);
+
+                    Loader {
+                        Layout.fillWidth: true
+                        active: card.confirmingRemove
+                        visible: active
+                        sourceComponent: ConfirmRow {
+                            prompt: Translation.tr("Remove the %1 kernel? Your other kernels will stay installed.").arg(SystemKernels.label(card.kernel))
+                            actionIcon: "delete"
+                            actionText: Translation.tr("Remove")
+                            actionEnabled: SystemKernels.canChange && card.removeBlocked.length === 0
+                            onCanceled: panels.close()
+                            onConfirmed: {
+                                panels.close();
+                                SystemKernels.remove(card.kernel);
+                            }
+                        }
                     }
                 }
-            ]
+            }
         }
     }
 

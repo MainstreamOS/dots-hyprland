@@ -24,7 +24,7 @@ ColumnLayout {
     // An unavailable card stays on the page, muted, with its actions disabled.
     property bool available: true
     property bool detailVisible: false
-    property alias detail: detailColumn.data
+    property Component detailComponent: null
     default property alias content: mainColumn.data
 
     readonly property real padding: Appearance.rounding.small
@@ -97,21 +97,30 @@ ColumnLayout {
         }
     }
 
-    GroupedRowBackground {
-        index: 1
-        count: 2
-        outerRadius: Appearance.rounding.normal
-        innerRadius: root.joinRadius
-        visible: root.detailVisible
+    Loader {
         Layout.fillWidth: true
-        implicitHeight: detailColumn.implicitHeight + root.padding * 2
-        color: Appearance.colors.colLayer1
+        active: root.detailVisible && root.detailComponent !== null
+        visible: active
+        sourceComponent: GroupedRowBackground {
+            index: 1
+            count: 2
+            outerRadius: Appearance.rounding.normal
+            innerRadius: root.joinRadius
+            Layout.fillWidth: true
+            implicitHeight: detailColumn.implicitHeight + root.padding * 2
+            color: Appearance.colors.colLayer1
 
-        ColumnLayout {
-            id: detailColumn
-            anchors.fill: parent
-            anchors.margins: root.padding
-            spacing: 10
+            ColumnLayout {
+                id: detailColumn
+                anchors.fill: parent
+                anchors.margins: root.padding
+                spacing: 10
+
+                Loader {
+                    Layout.fillWidth: true
+                    sourceComponent: root.detailComponent
+                }
+            }
         }
     }
 }

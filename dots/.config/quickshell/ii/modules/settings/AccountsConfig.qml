@@ -14,7 +14,7 @@ ContentPage {
     forceWidth: true
 
     property var accounts: []
-    property string currentUser: ""
+    property string currentUser: Quickshell.env("USER") ?? ""
     property string statusMessage: ""
     // Provisioning a home runs a font cache rebuild and a pile of xdg-mime
     // calls, which outlasts the banner's own four-second timeout, so the
@@ -43,7 +43,10 @@ ContentPage {
         : Translation.tr("Automatic login isn't available on your PC. It needs Mainstream's login screen and Gaming Mode.")
 
     Component.onCompleted: {
-        currentUserProc.running = true
+        if (root.currentUser.length > 0)
+            helperCheck.running = true
+        else
+            currentUserProc.running = true
     }
 
     // Setting running on a check or list in flight lets it finish, then runs
@@ -223,7 +226,7 @@ ContentPage {
 
     // ── Account card ──────────────────────────────────────────────────────────
     component AccountItem: Rectangle {
-        id: item
+        id: accountCard
         required property var account
 
         property bool expanded: false
@@ -236,7 +239,7 @@ ContentPage {
         property bool working: actionProc.running || imageApplyProc.running
 
         function toggleForm(form) {
-            item.openForm = item.openForm === form ? "" : form
+            accountCard.openForm = accountCard.openForm === form ? "" : form
         }
 
         Layout.fillWidth: true
@@ -255,8 +258,8 @@ ContentPage {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {
-                item.expanded = !item.expanded
-                item.openForm = ""
+                accountCard.expanded = !accountCard.expanded
+                accountCard.openForm = ""
             }
         }
 
@@ -278,9 +281,9 @@ ContentPage {
             onExited: (code) => {
                 if (code === 0) {
                     root.showStatus(Translation.tr("Done! Changes have been saved."), false)
-                    item.openForm = ""
+                    accountCard.openForm = ""
                     root.refresh()
-                    item.expanded = false
+                    accountCard.expanded = false
                 } else if (root.helperError(actionErr.text) === "the current password is not correct") {
                     // user-manager exits 22 for every refusal, so its reason is
                     // the only thing that tells a mistyped password apart.
@@ -308,7 +311,8 @@ ContentPage {
                         Translation.tr("Could not change automatic login.")), true)
                 }
                 // The click moved the switch, so it goes back to saying what the machine does.
-                autologinSwitch.checked = Qt.binding(() => root.autologinUser === account.name)
+                if (expandedLoader.item)
+                    expandedLoader.item.resetAutologinSwitch()
                 root.refresh()
             }
         }
@@ -392,6 +396,8 @@ ContentPage {
                         id: faceImage
                         anchors.fill: parent
                         source: "file:///var/lib/AccountsService/icons/" + account.name
+                        asynchronous: true
+                        sourceSize: Qt.size(76, 76)
                         fillMode: Image.PreserveAspectCrop
                         visible: status === Image.Ready
                         cache: false
@@ -435,12 +441,12 @@ ContentPage {
                 }
 
                 MaterialSymbol {
-                    visible: item.working
+                    visible: accountCard.working
                     text: "sync"
                     iconSize: 18
                     color: Appearance.colors.colPrimary
                     RotationAnimation on rotation {
-                        running: item.working
+                        running: accountCard.working
                         loops: Animation.Infinite
                         from: 0; to: 360; duration: 900
                     }
@@ -450,355 +456,372 @@ ContentPage {
                     text: "keyboard_arrow_down"
                     iconSize: 20
                     color: Appearance.colors.colSubtext
-                    rotation: item.expanded ? 180 : 0
+                    rotation: accountCard.expanded ? 180 : 0
                     Behavior on rotation { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
                 }
             }
 
             // ── Expanded actions ──────────────────────────────────────────────
-            ColumnLayout {
-                visible: item.expanded
+            Loader {
+                id: expandedLoader
+                active: accountCard.expanded
+                visible: active
                 Layout.fillWidth: true
                 Layout.leftMargin: 50
-                spacing: 10
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: Appearance.colors.colOutlineVariant; opacity: 0.4 }
+                sourceComponent: ColumnLayout {
+                    spacing: 10
 
-                // Action buttons, wrapping: there are more of them than fit
-                // one line at this card width.
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    CardAction {
-                        enabled: !item.working
-                        symbol: "lock"
-                        label: Translation.tr("Change Password")
-                        selected: item.showChangePassword
-                        onClicked: item.toggleForm("password")
+                    function resetAutologinSwitch() {
+                        autologinSwitch.checked = Qt.binding(() => root.autologinUser === account.name)
                     }
 
-                    CardAction {
-                        enabled: !item.working
-                        symbol: "edit"
-                        label: Translation.tr("Change Full Name")
-                        selected: item.showChangeName
-                        onClicked: item.toggleForm("name")
-                    }
-                }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Appearance.colors.colOutlineVariant; opacity: 0.4 }
 
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
+                    // Action buttons, wrapping: there are more of them than fit
+                    // one line at this card width.
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
 
-                    CardAction {
-                        enabled: !item.working && !imagePickerProc.running
-                        symbol: "account_circle"
-                        label: Translation.tr("Change Login Image")
-                        onClicked: item.pickAndApplyLoginImage()
-                    }
-
-                    // An account with no administrator rights is asked for
-                    // somebody else's password to use its own machine, so the
-                    // state is shown here rather than left to be discovered.
-                    CardAction {
-                        enabled: !item.working && !adminProc.running && !account.isCurrent
-                        symbol: account.admin ? "shield_person" : "person"
-                        label: account.admin ? Translation.tr("Administrator") : Translation.tr("Standard")
-                        textColor: account.admin ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer2
-                        onClicked: {
-                            adminProc.command = ["pkexec", "/usr/local/bin/user-manager",
-                                "set-admin", account.name, account.admin ? "no" : "yes"]
-                            adminProc.running = true
-                            root.showStatus(account.admin
-                                ? Translation.tr("Removing administrator rights from %1…").arg(account.name)
-                                : Translation.tr("Making %1 an administrator…").arg(account.name), false)
+                        CardAction {
+                            enabled: !accountCard.working
+                            symbol: "lock"
+                            label: Translation.tr("Change Password")
+                            selected: accountCard.showChangePassword
+                            onClicked: accountCard.toggleForm("password")
                         }
-                        StyledToolTip {
-                            text: account.isCurrent
-                                ? Translation.tr("You cannot change your own administrator rights.")
-                                : Translation.tr("An administrator can install software, change system settings and manage other accounts.")
+
+                        CardAction {
+                            enabled: !accountCard.working
+                            symbol: "edit"
+                            label: Translation.tr("Change Full Name")
+                            selected: accountCard.showChangeName
+                            onClicked: accountCard.toggleForm("name")
                         }
                     }
 
-                    // Repairing and creating are the same code path, so an
-                    // account made before that path existed can be brought up
-                    // to what a fresh install would have given it.
-                    CardAction {
-                        enabled: !item.working && !repairProc.running
-                        symbol: repairProc.running && repairProc.target === account.name ? "hourglass_top" : "healing"
-                        label: Translation.tr("Repair Account")
-                        onClicked: {
-                            repairProc.target = account.name
-                            repairProc.command = ["pkexec", "/usr/local/bin/user-manager",
-                                "provision", account.name]
-                            repairProc.running = true
-                            root.showStatus(Translation.tr("Setting up %1's desktop…").arg(account.name), false)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        CardAction {
+                            enabled: !accountCard.working && !imagePickerProc.running
+                            symbol: "account_circle"
+                            label: Translation.tr("Change Login Image")
+                            onClicked: accountCard.pickAndApplyLoginImage()
                         }
-                        StyledToolTip {
-                            text: Translation.tr("Give this account the groups, settings and first-run setup a newly installed system gives its first user. Safe to run more than once.")
-                        }
-                    }
 
-                    CardAction {
-                        enabled: !item.working && !account.isCurrent
-                        opacity: account.isCurrent ? 0.35 : 1.0
-                        symbol: "person_remove"
-                        label: Translation.tr("Remove Account")
-                        selected: item.showRemove
-                        selectedColor: Appearance.colors.colError
-                        selectedHoverColor: Qt.rgba(0.9, 0.2, 0.2, 0.9)
-                        selectedTextColor: Appearance.colors.colOnError
-                        onClicked: item.toggleForm("remove")
-                    }
-                }
-
-                ConfigSwitch {
-                    id: autologinSwitch
-                    enabled: root.autologinAvailable && !item.working && !autologinProc.running
-                    buttonIcon: "login"
-                    text: Translation.tr("Log in automatically")
-                    tooltipText: root.autologinTip
-                    checked: root.autologinUser === account.name
-                    animateChanges: root.autologinLoaded
-                    onClicked: {
-                        autologinProc.wantOn = root.autologinUser !== account.name
-                        autologinProc.command = ["pkexec", "/usr/local/bin/user-manager",
-                            "set-autologin", account.name, autologinProc.wantOn ? "on" : "off"]
-                        autologinProc.running = true
-                    }
-                }
-
-                StyledText {
-                    visible: root.autologinAvailable
-                    text: root.autologinNote(account.name)
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-
-                // Can't remove yourself note
-                StyledText {
-                    visible: account.isCurrent
-                    text: Translation.tr("You cannot remove the account you are currently signed in to.")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-
-
-                // ── Change password form ──────────────────────────────────────
-                ColumnLayout {
-                    visible: item.showChangePassword
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    MaterialTextField {
-                        id: oldPassField
-                        visible: account.isCurrent
-                        Layout.fillWidth: true
-                        placeholderText: Translation.tr("Current password")
-                        echoMode: TextInput.Password
-                        inputMethodHints: Qt.ImhSensitiveData
-                    }
-                    MaterialTextField {
-                        id: newPassField
-                        Layout.fillWidth: true
-                        placeholderText: Translation.tr("New password")
-                        echoMode: TextInput.Password
-                        inputMethodHints: Qt.ImhSensitiveData
-                    }
-                    MaterialTextField {
-                        id: confirmPassField
-                        Layout.fillWidth: true
-                        placeholderText: Translation.tr("Type the new password again to confirm")
-                        echoMode: TextInput.Password
-                        inputMethodHints: Qt.ImhSensitiveData
-                    }
-                    StyledText {
-                        visible: newPassField.text.length > 0
-                                 && confirmPassField.text.length > 0
-                                 && newPassField.text !== confirmPassField.text
-                        text: Translation.tr("The passwords don't match — please check and try again.")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colError
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Item { Layout.fillWidth: true }
-                        RippleButton {
-                            implicitWidth: 80; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: Appearance.colors.colLayer3
-                            colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: { item.openForm = ""; oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = "" }
-                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
-                        }
-                        RippleButton {
-                            implicitWidth: savePassContent.implicitWidth + 28; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            enabled: newPassField.text.length >= 1
-                                     && newPassField.text === confirmPassField.text
-                                     && (!account.isCurrent || oldPassField.text.length >= 1)
-                                     && !item.working
-                            colBackground: Appearance.colors.colPrimary
-                            colBackgroundHover: Appearance.colors.colPrimaryHover
+                        // An account with no administrator rights is asked for
+                        // somebody else's password to use its own machine, so the
+                        // state is shown here rather than left to be discovered.
+                        CardAction {
+                            enabled: !accountCard.working && !adminProc.running && !account.isCurrent
+                            symbol: account.admin ? "shield_person" : "person"
+                            label: account.admin ? Translation.tr("Administrator") : Translation.tr("Standard")
+                            textColor: account.admin ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer2
                             onClicked: {
-                                const user = account.name
-                                // Changing your own password sends the current
-                                // one first, on its own line, for the helper to
-                                // check against the stored hash.
-                                const pass = account.isCurrent
-                                    ? oldPassField.text + "\n" + newPassField.text
-                                    : newPassField.text
-                                oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = ""
-                                actionProc.pendingPassword = pass
-                                actionProc.command = !account.isCurrent
-                                    ? ["pkexec", "/usr/local/bin/user-manager", "set-password", user]
-                                    : root.ownPasswordHelper
-                                        ? ["pkexec", "/usr/local/bin/change-own-password"]
-                                        : ["pkexec", "/usr/local/bin/user-manager", "set-password", user, "verify"]
-                                actionProc.stdinEnabled = true
-                                actionProc.running = true
+                                adminProc.command = ["pkexec", "/usr/local/bin/user-manager",
+                                    "set-admin", account.name, account.admin ? "no" : "yes"]
+                                adminProc.running = true
+                                root.showStatus(account.admin
+                                    ? Translation.tr("Removing administrator rights from %1…").arg(account.name)
+                                    : Translation.tr("Making %1 an administrator…").arg(account.name), false)
                             }
-                            contentItem: ButtonContentRow {
-                                id: savePassContent
-                                spacing: 4
-                                MaterialSymbol { text: "lock_reset"; iconSize: 14; color: Appearance.colors.colOnPrimary }
-                                StyledText { text: Translation.tr("Save New Password"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
+                            StyledToolTip {
+                                text: account.isCurrent
+                                    ? Translation.tr("You cannot change your own administrator rights.")
+                                    : Translation.tr("An administrator can install software, change system settings and manage other accounts.")
                             }
                         }
-                    }
-                }
 
-                // ── Change display name form ──────────────────────────────────
-                ColumnLayout {
-                    visible: item.showChangeName
-                    Layout.fillWidth: true
-                    spacing: 8
+                        // Repairing and creating are the same code path, so an
+                        // account made before that path existed can be brought up
+                        // to what a fresh install would have given it.
+                        CardAction {
+                            enabled: !accountCard.working && !repairProc.running
+                            symbol: repairProc.running && repairProc.target === account.name ? "hourglass_top" : "healing"
+                            label: Translation.tr("Repair Account")
+                            onClicked: {
+                                repairProc.target = account.name
+                                repairProc.command = ["pkexec", "/usr/local/bin/user-manager",
+                                    "provision", account.name]
+                                repairProc.running = true
+                                root.showStatus(Translation.tr("Setting up %1's desktop…").arg(account.name), false)
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Give this account the groups, settings and first-run setup a newly installed system gives its first user. Safe to run more than once.")
+                            }
+                        }
+
+                        CardAction {
+                            enabled: !accountCard.working && !account.isCurrent
+                            opacity: account.isCurrent ? 0.35 : 1.0
+                            symbol: "person_remove"
+                            label: Translation.tr("Remove Account")
+                            selected: accountCard.showRemove
+                            selectedColor: Appearance.colors.colError
+                            selectedHoverColor: Qt.rgba(0.9, 0.2, 0.2, 0.9)
+                            selectedTextColor: Appearance.colors.colOnError
+                            onClicked: accountCard.toggleForm("remove")
+                        }
+                    }
+
+                    ConfigSwitch {
+                        id: autologinSwitch
+                        enabled: root.autologinAvailable && !accountCard.working && !autologinProc.running
+                        buttonIcon: "login"
+                        text: Translation.tr("Log in automatically")
+                        tooltipText: root.autologinTip
+                        checked: root.autologinUser === account.name
+                        animateChanges: root.autologinLoaded
+                        onClicked: {
+                            autologinProc.wantOn = root.autologinUser !== account.name
+                            autologinProc.command = ["pkexec", "/usr/local/bin/user-manager",
+                                "set-autologin", account.name, autologinProc.wantOn ? "on" : "off"]
+                            autologinProc.running = true
+                        }
+                    }
 
                     StyledText {
-                        text: Translation.tr("The name shown on the login screen. The name used to sign in does not change.")
+                        visible: root.autologinAvailable
+                        text: root.autologinNote(account.name)
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
-                    MaterialTextField {
-                        id: newNameField
-                        Layout.fillWidth: true
-                        placeholderText: Translation.tr("Full name")
-                        text: account.fullName ?? ""
-                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                    }
+
+                    // Can't remove yourself note
                     StyledText {
-                        visible: text.length > 0
-                        text: root.fullNameProblem(newNameField.text)
+                        visible: account.isCurrent
+                        text: Translation.tr("You cannot remove the account you are currently signed in to.")
                         font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colError
+                        color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Item { Layout.fillWidth: true }
-                        RippleButton {
-                            implicitWidth: 80; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: Appearance.colors.colLayer3
-                            colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: { item.openForm = ""; newNameField.text = account.fullName ?? "" }
-                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
-                        }
-                        RippleButton {
-                            implicitWidth: 80; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            enabled: newNameField.text.trim().length >= 1
-                                     && newNameField.text.trim() !== (account.fullName ?? "")
-                                     && root.fullNameProblem(newNameField.text).length === 0
-                                     && !item.working
-                            colBackground: Appearance.colors.colPrimary
-                            colBackgroundHover: Appearance.colors.colPrimaryHover
-                            onClicked: {
-                                const oldName = account.name
-                                const newName = newNameField.text.trim()
-                                actionProc.command = ["pkexec", "/usr/local/bin/user-manager", "rename", oldName, newName]
-                                actionProc.running = true
-                            }
-                            contentItem: ButtonContentRow {
-                                spacing: 4
-                                MaterialSymbol { text: "check"; iconSize: 14; color: Appearance.colors.colOnPrimary }
-                                StyledText { text: Translation.tr("Save"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
-                            }
-                        }
-                    }
-                }
 
-                // ── Remove account confirmation ────────────────────────────────
-                ColumnLayout {
-                    visible: item.showRemove
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Rectangle {
+                    // ── Change password form ──────────────────────────────────────
+                    Loader {
+                        active: accountCard.showChangePassword
+                        visible: active
                         Layout.fillWidth: true
-                        implicitHeight: removeWarnRow.implicitHeight + 14
-                        radius: Appearance.rounding.normal
-                        color: Qt.rgba(0.85, 0.2, 0.2, 0.1)
-                        border.width: 1
-                        border.color: Qt.rgba(0.85, 0.2, 0.2, 0.3)
-                        RowLayout {
-                            id: removeWarnRow
-                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                        sourceComponent: ColumnLayout {
                             spacing: 8
-                            MaterialSymbol { text: "warning"; iconSize: 14; color: Appearance.colors.colError }
-                            StyledText {
+
+                            MaterialTextField {
+                                id: oldPassField
+                                visible: account.isCurrent
                                 Layout.fillWidth: true
-                                text: Translation.tr("Are you sure you want to remove the account \"%1\"? This can't be undone.").arg(account.name)
+                                placeholderText: Translation.tr("Current password")
+                                echoMode: TextInput.Password
+                                inputMethodHints: Qt.ImhSensitiveData
+                            }
+                            MaterialTextField {
+                                id: newPassField
+                                Layout.fillWidth: true
+                                placeholderText: Translation.tr("New password")
+                                echoMode: TextInput.Password
+                                inputMethodHints: Qt.ImhSensitiveData
+                            }
+                            MaterialTextField {
+                                id: confirmPassField
+                                Layout.fillWidth: true
+                                placeholderText: Translation.tr("Type the new password again to confirm")
+                                echoMode: TextInput.Password
+                                inputMethodHints: Qt.ImhSensitiveData
+                            }
+                            StyledText {
+                                visible: newPassField.text.length > 0
+                                         && confirmPassField.text.length > 0
+                                         && newPassField.text !== confirmPassField.text
+                                text: Translation.tr("The passwords don't match — please check and try again.")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colError
                                 wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Item { Layout.fillWidth: true }
+                                RippleButton {
+                                    implicitWidth: 80; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    colBackground: Appearance.colors.colLayer3
+                                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                                    onClicked: { accountCard.openForm = ""; oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = "" }
+                                    contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                                }
+                                RippleButton {
+                                    implicitWidth: savePassContent.implicitWidth + 28; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    enabled: newPassField.text.length >= 1
+                                             && newPassField.text === confirmPassField.text
+                                             && (!account.isCurrent || oldPassField.text.length >= 1)
+                                             && !accountCard.working
+                                    colBackground: Appearance.colors.colPrimary
+                                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                                    onClicked: {
+                                        const user = account.name
+                                        // Changing your own password sends the current
+                                        // one first, on its own line, for the helper to
+                                        // check against the stored hash.
+                                        const pass = account.isCurrent
+                                            ? oldPassField.text + "\n" + newPassField.text
+                                            : newPassField.text
+                                        oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = ""
+                                        actionProc.pendingPassword = pass
+                                        actionProc.command = !account.isCurrent
+                                            ? ["pkexec", "/usr/local/bin/user-manager", "set-password", user]
+                                            : root.ownPasswordHelper
+                                                ? ["pkexec", "/usr/local/bin/change-own-password"]
+                                                : ["pkexec", "/usr/local/bin/user-manager", "set-password", user, "verify"]
+                                        actionProc.stdinEnabled = true
+                                        actionProc.running = true
+                                    }
+                                    contentItem: ButtonContentRow {
+                                        id: savePassContent
+                                        spacing: 4
+                                        MaterialSymbol { text: "lock_reset"; iconSize: 14; color: Appearance.colors.colOnPrimary }
+                                        StyledText { text: Translation.tr("Save New Password"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    ConfigSwitch {
-                        id: deleteFilesSwitch
-                        text: Translation.tr("Also delete their files and folders")
-                        checked: false
-                    }
-
-                    RowLayout {
+                    // ── Change display name form ──────────────────────────────────
+                    Loader {
+                        active: accountCard.showChangeName
+                        visible: active
                         Layout.fillWidth: true
-                        Item { Layout.fillWidth: true }
-                        RippleButton {
-                            implicitWidth: 80; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: Appearance.colors.colLayer3
-                            colBackgroundHover: Appearance.colors.colLayer3Hover
-                            onClicked: item.openForm = ""
-                            contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
-                        }
-                        RippleButton {
-                            implicitWidth: 150; implicitHeight: 32
-                            buttonRadius: Appearance.rounding.full
-                            enabled: !item.working
-                            colBackground: Appearance.colors.colError
-                            colBackgroundHover: Qt.rgba(0.9, 0.2, 0.2, 0.9)
-                            onClicked: {
-                                actionProc.command = deleteFilesSwitch.checked
-                                    ? ["pkexec", "/usr/local/bin/user-manager", "delete", account.name, "remove-home"]
-                                    : ["pkexec", "/usr/local/bin/user-manager", "delete", account.name, "keep-home"]
-                                actionProc.running = true
+                        sourceComponent: ColumnLayout {
+                            spacing: 8
+
+                            StyledText {
+                                text: Translation.tr("The name shown on the login screen. The name used to sign in does not change.")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colSubtext
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
-                            contentItem: ButtonContentRow {
-                                spacing: 4
-                                MaterialSymbol { text: "delete_forever"; iconSize: 14; color: Appearance.colors.colOnError }
-                                StyledText { text: Translation.tr("Yes"); color: Appearance.colors.colOnError; font.pixelSize: Appearance.font.pixelSize.small }
+                            MaterialTextField {
+                                id: newNameField
+                                Layout.fillWidth: true
+                                placeholderText: Translation.tr("Full name")
+                                text: account.fullName ?? ""
+                                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                            }
+                            StyledText {
+                                visible: text.length > 0
+                                text: root.fullNameProblem(newNameField.text)
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colError
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Item { Layout.fillWidth: true }
+                                RippleButton {
+                                    implicitWidth: 80; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    colBackground: Appearance.colors.colLayer3
+                                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                                    onClicked: { accountCard.openForm = ""; newNameField.text = account.fullName ?? "" }
+                                    contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                                }
+                                RippleButton {
+                                    implicitWidth: 80; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    enabled: newNameField.text.trim().length >= 1
+                                             && newNameField.text.trim() !== (account.fullName ?? "")
+                                             && root.fullNameProblem(newNameField.text).length === 0
+                                             && !accountCard.working
+                                    colBackground: Appearance.colors.colPrimary
+                                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                                    onClicked: {
+                                        const oldName = account.name
+                                        const newName = newNameField.text.trim()
+                                        actionProc.command = ["pkexec", "/usr/local/bin/user-manager", "rename", oldName, newName]
+                                        actionProc.running = true
+                                    }
+                                    contentItem: ButtonContentRow {
+                                        spacing: 4
+                                        MaterialSymbol { text: "check"; iconSize: 14; color: Appearance.colors.colOnPrimary }
+                                        StyledText { text: Translation.tr("Save"); color: Appearance.colors.colOnPrimary; font.pixelSize: Appearance.font.pixelSize.small }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Remove account confirmation ────────────────────────────────
+                    Loader {
+                        active: accountCard.showRemove
+                        visible: active
+                        Layout.fillWidth: true
+                        sourceComponent: ColumnLayout {
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: removeWarnRow.implicitHeight + 14
+                                radius: Appearance.rounding.normal
+                                color: Qt.rgba(0.85, 0.2, 0.2, 0.1)
+                                border.width: 1
+                                border.color: Qt.rgba(0.85, 0.2, 0.2, 0.3)
+                                RowLayout {
+                                    id: removeWarnRow
+                                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                                    spacing: 8
+                                    MaterialSymbol { text: "warning"; iconSize: 14; color: Appearance.colors.colError }
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: Translation.tr("Are you sure you want to remove the account \"%1\"? This can't be undone.").arg(account.name)
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        color: Appearance.colors.colError
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+
+                            ConfigSwitch {
+                                id: deleteFilesSwitch
+                                text: Translation.tr("Also delete their files and folders")
+                                checked: false
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Item { Layout.fillWidth: true }
+                                RippleButton {
+                                    implicitWidth: 80; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    colBackground: Appearance.colors.colLayer3
+                                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                                    onClicked: accountCard.openForm = ""
+                                    contentItem: StyledText { horizontalAlignment: Text.AlignHCenter; text: Translation.tr("Cancel"); color: Appearance.colors.colOnLayer2; font.pixelSize: Appearance.font.pixelSize.small }
+                                }
+                                RippleButton {
+                                    implicitWidth: 150; implicitHeight: 32
+                                    buttonRadius: Appearance.rounding.full
+                                    enabled: !accountCard.working
+                                    colBackground: Appearance.colors.colError
+                                    colBackgroundHover: Qt.rgba(0.9, 0.2, 0.2, 0.9)
+                                    onClicked: {
+                                        actionProc.command = deleteFilesSwitch.checked
+                                            ? ["pkexec", "/usr/local/bin/user-manager", "delete", account.name, "remove-home"]
+                                            : ["pkexec", "/usr/local/bin/user-manager", "delete", account.name, "keep-home"]
+                                        actionProc.running = true
+                                    }
+                                    contentItem: ButtonContentRow {
+                                        spacing: 4
+                                        MaterialSymbol { text: "delete_forever"; iconSize: 14; color: Appearance.colors.colOnError }
+                                        StyledText { text: Translation.tr("Yes"); color: Appearance.colors.colOnError; font.pixelSize: Appearance.font.pixelSize.small }
+                                    }
+                                }
                             }
                         }
                     }

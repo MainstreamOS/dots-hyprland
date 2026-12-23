@@ -8,12 +8,14 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.terminal
+import "session-cache.js" as SessionCache
 
 ContentPage {
     id: root
     forceWidth: true
 
     property alias outputText: outputBox.text
+    property string customArgs: ""
     property bool isRunning: false
     property bool userStopped: false
     // A double-click on Start would otherwise stop the run it just started.
@@ -26,12 +28,31 @@ ContentPage {
             Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "updates", "acknowledgeRelease"]);
     }
     // The same for an automatic update that did not finish: this page is where that is read.
+    // Gated on an unacknowledged failed/held record so idle visits avoid spawning qs ipc.
+    function hasUnacknowledgedAutoUpdate() {
+        return AutoUpdate.stateLoaded && !AutoUpdate.lastAcknowledged
+            && (AutoUpdate.lastOutcome === "failed" || AutoUpdate.lastOutcome === "held");
+    }
     function acknowledgeAutoUpdate() {
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "autoUpdate", "acknowledge"]);
+        if (root.hasUnacknowledgedAutoUpdate())
+            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "autoUpdate", "acknowledge"]);
     }
     Component.onCompleted: {
         root.markReleaseSeen();
         root.acknowledgeAutoUpdate();
+        const cached = SessionCache.getUpdateStatic();
+        if (cached !== null) {
+            root.snapshotsAvailable = cached.snapshotsAvailable;
+            sudoAccess.isAdmin = cached.isAdmin;
+            root.helperMarksStart = cached.helperMarksStart;
+            root.aurHelperPresent = cached.aurHelperPresent;
+            root.resolveInstalled = cached.resolveInstalled;
+            root.stateDirReady = true;
+            root.markChecked = true;
+            probeProc.running = true;
+        } else {
+            staticProbe.running = true;
+        }
     }
     // Shown again without being rebuilt, as when a notice's button brings this window forward.
     Window.onActiveChanged: {
@@ -41,6 +62,12 @@ ContentPage {
     Connections {
         target: ReleaseUpdates
         function onLatestChanged() { root.markReleaseSeen(); }
+    }
+    Connections {
+        target: AutoUpdate
+        function onStateLoadedChanged() { root.acknowledgeAutoUpdate(); }
+        function onLastOutcomeChanged() { root.acknowledgeAutoUpdate(); }
+        function onLastAcknowledgedChanged() { root.acknowledgeAutoUpdate(); }
     }
 
     // The update runs in its own session and writes here; this page only views it.
@@ -93,18 +120,13 @@ ContentPage {
     property bool reloginNeeded: false
     readonly property string liveCheck: Quickshell.shellPath("scripts/update/update-live.sh")
     property bool snapshotsAvailable: true
-    Process {
-        running: true
-        // The pre-update snapshot needs the snapshot service set up for root, not just Btrfs.
-        command: ["sh", "-c", "test -f /etc/limine-snapper-sync.conf && test -f /etc/snapper/configs/root"]
-        onExited: (code) => root.snapshotsAvailable = (code === 0)
-    }
 
     // Mainstream ships no AUR helper, so the AUR switch is dimmed unless yay or paru is installed.
     property bool aurHelperPresent: false
 
     SudoAccess {
         id: sudoAccess
+        running: false
     }
 
     readonly property bool flagSkipSystem: Config.options.updates.advanced.skipSystem
@@ -132,7 +154,7 @@ ContentPage {
     function buildHelperArgs(finishing) {
         // The switches' flags are the ones an automatic update passes, from the same place.
         let args = ["sudo", "-S", "/usr/local/bin/mainstream-update-helper"].concat(AutoUpdate.helperFlags(finishing));
-        const customArgs = customArgsField.text.trim();
+        const customArgs = root.customArgs.trim();
         if (customArgs.length > 0) {
             // For topgrade, after -- so the helper passes them on instead of taking them.
             let extra = customArgs.split(/\s+/);
@@ -265,6 +287,10 @@ ContentPage {
         root.outputText = root.outputText.replace(/\s+$/, "");
         // Whatever the run did, it may have finished what an earlier one left,
         // and an earlier run's pending reboot stands.
+        if (!root.replaying) {
+            SessionCache.setUpdatePredict(null);
+            SessionCache.setUpdateStatic(null);
+        }
         leftoverCheck.running = true;
         rebootMarkCheck.running = true;
         if (exitCode === 106)
@@ -363,6 +389,17 @@ ContentPage {
         }
     }
 
+    // Session TTL (5 minutes) for reboot-check.sh predict, which syncs repos via checkupdates.
+    readonly property real predictTtlMs: 5 * 60 * 1000
+    function runPredict() {
+        const cached = SessionCache.getUpdatePredict();
+        if (cached && (Date.now() - cached.at) < root.predictTtlMs) {
+            root.readRebootAnswer(cached.answer, "predict");
+            return;
+        }
+        predictProc.running = true;
+    }
+
     // Does anything pending own a file the running desktop has loaded?
     Process {
         id: predictProc
@@ -371,7 +408,12 @@ ContentPage {
         running: false
         command: ["bash", root.rebootCheck, "predict"]
         stdout: StdioCollector {
-            onStreamFinished: root.readRebootAnswer(this.text, "predict")
+            onStreamFinished: {
+                const first = this.text.trim().split(/\s+/)[0];
+                if (first === "0" || first === "1")
+                    SessionCache.setUpdatePredict({ answer: this.text, at: Date.now() });
+                root.readRebootAnswer(this.text, "predict");
+            }
         }
     }
 
@@ -463,11 +505,6 @@ ContentPage {
     // A run started elsewhere shows up as its pid file. The folder has to exist to be
     // watched, and on a system that has never updated it does not yet.
     property bool stateDirReady: false
-    Process {
-        running: true
-        command: ["mkdir", "-p", root.stateDir]
-        onExited: root.stateDirReady = true
-    }
     FileView {
         path: root.stateDirReady ? root.pidPath : ""
         watchChanges: true
@@ -548,19 +585,58 @@ ContentPage {
         }
     }
 
-    // Runs before a finished record is replayed, since reading its end depends
-    // on this, and again as each run starts.
+    // Runs once per session (invalidated after a live update finishes) to merge
+    // the local static probes: stateDir, snapshots, wheel group, helper marker,
+    // AUR helper, and DaVinci Resolve presence.
     property bool markChecked: false
     Process {
+        id: staticProbe
+        running: false
+        command: ["bash", "-c",
+            'mkdir -p "$0"; '
+            + 'test -f /etc/limine-snapper-sync.conf && test -f /etc/snapper/configs/root && echo snapshots=1 || echo snapshots=0; '
+            + 'g=$(id -nG 2>/dev/null); if [ -z "$g" ] || printf "%s\n" $g | grep -qx wheel; then echo admin=1; else echo admin=0; fi; '
+            + 'grep -qsF -- "$1" /usr/local/bin/mainstream-update-helper && echo mark=1 || echo mark=0; '
+            + '(command -v yay >/dev/null 2>&1 || command -v paru >/dev/null 2>&1) && echo aur=1 || echo aur=0; '
+            + 'pacman -Qq davinci-resolve-studio davinci-resolve davinci-resolve-studio-beta davinci-resolve-beta 2>/dev/null | grep -q . && echo resolve=1 || echo resolve=0',
+            root.stateDir, root.startMarker]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const out = this.text;
+                const flag = k => new RegExp("^" + k + "=1$", "m").test(out);
+                const cached = {
+                    snapshotsAvailable: flag("snapshots"),
+                    isAdmin: flag("admin"),
+                    helperMarksStart: flag("mark"),
+                    aurHelperPresent: flag("aur"),
+                    resolveInstalled: flag("resolve")
+                };
+                SessionCache.setUpdateStatic(cached);
+                root.snapshotsAvailable = cached.snapshotsAvailable;
+                sudoAccess.isAdmin = cached.isAdmin;
+                root.helperMarksStart = cached.helperMarksStart;
+                root.aurHelperPresent = cached.aurHelperPresent;
+                root.resolveInstalled = cached.resolveInstalled;
+                root.stateDirReady = true;
+                if (!root.markChecked) {
+                    root.markChecked = true;
+                    probeProc.running = true;
+                }
+            }
+        }
+    }
+
+    // Re-checked when starting or attaching to a live run, since the last run
+    // may have installed a newer helper.
+    Process {
         id: helperMarkCheck
-        running: true
+        running: false
         command: ["bash", "-c", 'grep -qsF -- "$0" /usr/local/bin/mainstream-update-helper', root.startMarker]
         onExited: (code) => {
             root.helperMarksStart = (code === 0);
-            if (!root.markChecked) {
-                root.markChecked = true;
-                probeProc.running = true;
-            }
+            const cached = SessionCache.getUpdateStatic();
+            if (cached !== null)
+                cached.helperMarksStart = root.helperMarksStart;
         }
     }
 
@@ -568,7 +644,7 @@ ContentPage {
     // its root half settles the other.
     Process {
         id: leftoverCheck
-        running: true
+        running: false
         // The first test is the one an automatic update makes before it announces itself.
         command: ["bash", "-c",
             'bash "$0" leftover;'
@@ -584,24 +660,32 @@ ContentPage {
     }
 
     // On open: is a run under way, or is there a record of the last one to show?
+    // Also collects leftover/relogin state in the same invocation.
     Process {
         id: probeProc
         command: ["bash", "-c",
             // A run cut short by a shutdown leaves no exit code, and its record is
             // just as much from before this boot as a finished one.
-            'read up _ < /proc/uptime; s=""; code="";'
+            'bash "$4" leftover;'
+            + ' [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/mainstream/relogin-needed" ] && echo relogin;'
+            + ' read up _ < /proc/uptime; s=""; code="";'
             + ' [ -f "$0" ] && [ "$(stat -c %Y "$0")" -lt "$(( $(date +%s) - ${up%.*} ))" ] && s=" rebooted";'
             + ' [ -s "$1" ] && read -r code < "$1" 2>/dev/null;'
-            + ' if [ -n "$code" ]; then echo "finished $code$s";'
+            + ' if [ -n "$code" ]; then echo "status=finished $code$s";'
             // A pid file outlives a killed run, so it only counts if it names a
             // live process; otherwise the page latches into a run that never ends.
-            + ' elif bash "$3" "$2" >/dev/null 2>&1; then echo running;'
-            + ' elif [ -s "$0" ]; then rm -f "$2"; echo "finished -1$s";'
-            + ' else rm -f "$2"; echo none; fi',
-            root.logPath, root.exitPath, root.pidPath, root.liveCheck]
+            + ' elif bash "$3" "$2" >/dev/null 2>&1; then echo status=running;'
+            + ' elif [ -s "$0" ]; then rm -f "$2"; echo "status=finished -1$s";'
+            + ' else rm -f "$2"; echo status=none; fi',
+            root.logPath, root.exitPath, root.pidPath, root.liveCheck,
+            Quickshell.shellPath("scripts/update/auto-update-precheck.sh")]
         stdout: StdioCollector {
             onStreamFinished: {
-                const answer = this.text.trim();
+                const lines = this.text.split("\n");
+                root.systemHalfPending = lines.indexOf("leftover=system") !== -1;
+                root.reloginNeeded = lines.indexOf("relogin") !== -1;
+                const statusLine = lines.find(l => l.indexOf("status=") === 0) ?? "";
+                const answer = statusLine.substring("status=".length).trim();
                 if (answer === "running") {
                     root.outputText = "";
                     root.helperStarted = false;
@@ -619,7 +703,7 @@ ContentPage {
                     return;
                 }
                 // Nothing on disk, so only the pending list can predict a reboot.
-                predictProc.running = true;
+                root.runPredict();
                 rebootMarkCheck.running = true;
             }
         }
@@ -651,7 +735,7 @@ ContentPage {
                 root.replaying = false;
                 // No reboot pending, so still predict what a run started now would do.
                 if (!root.rebootRequired)
-                    predictProc.running = true;
+                    root.runPredict();
             }
         }
     }
@@ -705,24 +789,6 @@ ContentPage {
                 const whole = root.plainText(this.text).split("\n").filter(l => l.indexOf("@@MAINSTREAM-") !== 0).join("\n");
                 Quickshell.clipboardText = whole.trim().length > 0 ? whole : root.outputText;
             }
-        }
-    }
-
-    Process {
-        id: aurHelperCheck
-        command: ["sh", "-c", "command -v yay >/dev/null 2>&1 || command -v paru >/dev/null 2>&1"]
-        running: true
-        onExited: (exitCode, exitStatus) => {
-            root.aurHelperPresent = (exitCode === 0);
-        }
-    }
-
-    Process {
-        id: resolveCheck
-        command: ["sh", "-c", "pacman -Qq davinci-resolve-studio davinci-resolve davinci-resolve-studio-beta davinci-resolve-beta 2>/dev/null | grep -q ."]
-        running: true
-        onExited: (exitCode, exitStatus) => {
-            root.resolveInstalled = (exitCode === 0);
         }
     }
 
@@ -1049,186 +1115,185 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            title: Translation.tr("Advanced")
-            visible: advancedToggle.checked
+        Loader {
+            id: advancedLoader
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            active: advancedToggle.checked
+            visible: active
 
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "desktop_windows"
-                    text: Translation.tr("Skip system packages")
-                    checked: root.flagSkipSystem
-                    onCheckedChanged: Config.options.updates.advanced.skipSystem = checked
-                    StyledToolTip {
-                        text: Translation.tr("Skip the pacman -Syu step.")
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Advanced")
+                Layout.topMargin: 0
+
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "desktop_windows"
+                        text: Translation.tr("Skip system packages")
+                        checked: root.flagSkipSystem
+                        onCheckedChanged: Config.options.updates.advanced.skipSystem = checked
+                        tooltipText: Translation.tr("Skip the pacman -Syu step.")
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "deployed_code"
+                        text: Translation.tr("Skip Flatpak apps")
+                        checked: root.flagSkipFlatpak
+                        onCheckedChanged: Config.options.updates.advanced.skipFlatpak = checked
                     }
                 }
-                ConfigSwitch {
-                    buttonIcon: "deployed_code"
-                    text: Translation.tr("Skip Flatpak apps")
-                    checked: root.flagSkipFlatpak
-                    onCheckedChanged: Config.options.updates.advanced.skipFlatpak = checked
-                }
-            }
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "developer_mode"
-                    text: Translation.tr("Skip extras (topgrade)")
-                    checked: root.flagSkipExtras
-                    onCheckedChanged: Config.options.updates.advanced.skipExtras = checked
-                    StyledToolTip {
-                        text: Translation.tr("After the primary update, topgrade catches developer-tool ecosystems (cargo, pipx, npm, nix, JetBrains, VS Code, ...). Turn this on to skip that pass — useful if you don't use those tools or topgrade itself is failing for you.")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "developer_mode"
+                        text: Translation.tr("Skip extras (topgrade)")
+                        checked: root.flagSkipExtras
+                        onCheckedChanged: Config.options.updates.advanced.skipExtras = checked
+                        tooltipText: Translation.tr("After the primary update, topgrade catches developer-tool ecosystems (cargo, pipx, npm, nix, JetBrains, VS Code, ...). Turn this on to skip that pass — useful if you don't use those tools or topgrade itself is failing for you.")
+                    }
+                    ConfigSwitch {
+                        enabled: !root.flagSkipExtras
+                        buttonIcon: "memory"
+                        text: Translation.tr("Skip firmware updates")
+                        checked: root.flagSkipFirmware
+                        onCheckedChanged: Config.options.updates.advanced.skipFirmware = checked
+                        tooltipText: Translation.tr("Only applies when developer extras runs. Firmware updates (fwupd) can prompt polkit and time out non-interactively.")
                     }
                 }
-                ConfigSwitch {
-                    enabled: !root.flagSkipExtras
-                    buttonIcon: "memory"
-                    text: Translation.tr("Skip firmware updates")
-                    checked: root.flagSkipFirmware
-                    onCheckedChanged: Config.options.updates.advanced.skipFirmware = checked
-                    StyledToolTip {
-                        text: Translation.tr("Only applies when developer extras runs. Firmware updates (fwupd) can prompt polkit and time out non-interactively.")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "code"
+                        text: Translation.tr("Skip dotfiles")
+                        checked: root.flagSkipDotfiles
+                        onCheckedChanged: Config.options.updates.advanced.skipDotfiles = checked
+                        tooltipText: Translation.tr("Skip the Mainstream dotfiles refresh step (updatems). Dotfiles update only when a new release tag is published upstream; turn this on to manage them manually.")
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "build"
+                        text: Translation.tr("Auto-rebuild Quickshell")
+                        checked: root.flagAutoRebuildQuickshell
+                        onCheckedChanged: Config.options.updates.advanced.autoRebuildQuickshell = checked
+                        tooltipText: Translation.tr("If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.")
                     }
                 }
-            }
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "code"
-                    text: Translation.tr("Skip dotfiles")
-                    checked: root.flagSkipDotfiles
-                    onCheckedChanged: Config.options.updates.advanced.skipDotfiles = checked
-                    StyledToolTip {
-                        text: Translation.tr("Skip the Mainstream dotfiles refresh step (updatems). Dotfiles update only when a new release tag is published upstream; turn this on to manage them manually.")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "science"
+                        text: Translation.tr("Edge updates")
+                        checked: root.flagEdge
+                        onCheckedChanged: Config.options.updates.advanced.edge = checked
+                        tooltipText: Translation.tr("Follow the newest pushed work instead of the newest release. Fixes reach you before they are released, and so does anything still being worked on. Turning it off puts you back on the latest release.")
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "notifications_active"
+                        text: Translation.tr("Sound when done")
+                        checked: Config.options.sounds.update
+                        onCheckedChanged: Config.options.sounds.update = checked
+                        tooltipText: Translation.tr("Play a sound when the update finishes, so you can step away while it runs")
                     }
                 }
-                ConfigSwitch {
-                    buttonIcon: "build"
-                    text: Translation.tr("Auto-rebuild Quickshell")
-                    checked: root.flagAutoRebuildQuickshell
-                    onCheckedChanged: Config.options.updates.advanced.autoRebuildQuickshell = checked
-                    StyledToolTip {
-                        text: Translation.tr("If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        enabled: root.resolveInstalled
+                        buttonIcon: "movie_edit"
+                        text: Translation.tr("Skip DaVinci Resolve")
+                        checked: root.flagSkipResolve
+                        onCheckedChanged: Config.options.updates.advanced.skipResolve = checked
+                        tooltipText: Translation.tr("Skip DaVinci Resolve during system updates. Updating it requires an ~11 GB download from Blackmagic and a long local build. Turn this on if you'd rather update it manually.")
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "lightbulb"
+                        text: Translation.tr("Disable tips")
+                        checked: Config.options.updates.disableTips
+                        onCheckedChanged: Config.options.updates.disableTips = checked
                     }
                 }
-            }
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "science"
-                    text: Translation.tr("Edge updates")
-                    checked: root.flagEdge
-                    onCheckedChanged: Config.options.updates.advanced.edge = checked
-                    StyledToolTip {
-                        text: Translation.tr("Follow the newest pushed work instead of the newest release. Fixes reach you before they are released, and so does anything still being worked on. Turning it off puts you back on the latest release.")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        enabled: root.aurHelperPresent
+                        buttonIcon: "block"
+                        text: Translation.tr("Disable AUR (yay/paru)")
+                        checked: root.flagSkipAur
+                        onCheckedChanged: Config.options.updates.advanced.skipAur = checked
+                        tooltipText: Translation.tr("Skip the AUR update step. On by default — Mainstream doesn't use the AUR and ships no AUR helper. Untick only if you installed yay or paru yourself and want AUR packages updated too.")
+                    }
+                    Item {
+                        Layout.fillWidth: true
                     }
                 }
-                ConfigSwitch {
-                    buttonIcon: "notifications_active"
-                    text: Translation.tr("Sound when done")
-                    checked: Config.options.sounds.update
-                    onCheckedChanged: Config.options.sounds.update = checked
-                    StyledToolTip {
-                        text: Translation.tr("Play a sound when the update finishes, so you can step away while it runs")
-                    }
-                }
-            }
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    enabled: root.resolveInstalled
-                    buttonIcon: "movie_edit"
-                    text: Translation.tr("Skip DaVinci Resolve")
-                    checked: root.flagSkipResolve
-                    onCheckedChanged: Config.options.updates.advanced.skipResolve = checked
-                    StyledToolTip {
-                        text: Translation.tr("Skip DaVinci Resolve during system updates. Updating it requires an ~11 GB download from Blackmagic and a long local build. Turn this on if you'd rather update it manually.")
-                    }
-                }
-                ConfigSwitch {
-                    buttonIcon: "lightbulb"
-                    text: Translation.tr("Disable tips")
-                    checked: Config.options.updates.disableTips
-                    onCheckedChanged: Config.options.updates.disableTips = checked
-                }
-            }
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    enabled: root.aurHelperPresent
-                    buttonIcon: "block"
-                    text: Translation.tr("Disable AUR (yay/paru)")
-                    checked: root.flagSkipAur
-                    onCheckedChanged: Config.options.updates.advanced.skipAur = checked
-                    StyledToolTip {
-                        text: Translation.tr("Skip the AUR update step. On by default — Mainstream doesn't use the AUR and ships no AUR helper. Untick only if you installed yay or paru yourself and want AUR packages updated too.")
-                    }
-                }
-                Item {
+
+                Rectangle {
                     Layout.fillWidth: true
-                }
-            }
+                    implicitHeight: customArgsField.implicitHeight + 16
+                    radius: Appearance.rounding.small
+                    color: Appearance.colors.colLayer1
+                    border.color: Appearance.m3colors.m3outlineVariant
+                    border.width: 1
 
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: customArgsField.implicitHeight + 16
-                radius: Appearance.rounding.small
-                color: Appearance.colors.colLayer1
-                border.color: Appearance.m3colors.m3outlineVariant
-                border.width: 1
+                    StyledTextInput {
+                        id: customArgsField
+                        anchors {
+                            fill: parent
+                            margins: 8
+                        }
+                        font.family: Appearance.font.family.monospace
+                        clip: true
+                        Component.onCompleted: text = root.customArgs
+                        onTextChanged: if (root.customArgs !== text) root.customArgs = text
+                        Connections {
+                            target: root
+                            function onCustomArgsChanged() {
+                                if (customArgsField.text !== root.customArgs)
+                                    customArgsField.text = root.customArgs;
+                            }
+                        }
 
-                StyledTextInput {
-                    id: customArgsField
-                    anchors {
-                        fill: parent
-                        margins: 8
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: customArgsField.text.length === 0 && !customArgsField.activeFocus
+                            text: Translation.tr("e.g. --only cargo node")
+                            color: Appearance.m3colors.m3outlineVariant
+                            font: customArgsField.font
+                        }
                     }
-                    font.family: Appearance.font.family.monospace
-                    clip: true
-
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: customArgsField.text.length === 0 && !customArgsField.activeFocus
-                        text: Translation.tr("e.g. --only cargo node")
-                        color: Appearance.m3colors.m3outlineVariant
-                        font: customArgsField.font
-                    }
                 }
-            }
-
-            StyledText {
-                text: Translation.tr("Extra command-line arguments passed to topgrade")
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.m3colors.m3outlineVariant
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: previewText.implicitHeight + 16
-                radius: Appearance.rounding.small
-                color: Appearance.colors.colLayer1
 
                 StyledText {
-                    id: previewText
-                    anchors {
-                        fill: parent
-                        margins: 8
-                    }
-                    text: root.commandPreview()
-                    font.family: Appearance.font.family.monospace
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnLayer1
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
+                    text: Translation.tr("Extra command-line arguments passed to topgrade")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.m3colors.m3outlineVariant
                 }
-            }
 
-            StyledText {
-                text: Translation.tr("Steps that will run")
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.m3colors.m3outlineVariant
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: previewText.implicitHeight + 16
+                    radius: Appearance.rounding.small
+                    color: Appearance.colors.colLayer1
+
+                    StyledText {
+                        id: previewText
+                        anchors {
+                            fill: parent
+                            margins: 8
+                        }
+                        text: root.commandPreview()
+                        font.family: Appearance.font.family.monospace
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colOnLayer1
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                    }
+                }
+
+                StyledText {
+                    text: Translation.tr("Steps that will run")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.m3colors.m3outlineVariant
+                }
             }
         }
     }

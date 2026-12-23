@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.services
+import "session-cache.js" as SessionCache
 
 ContentPage {
     forceWidth: true
@@ -94,7 +95,8 @@ ContentPage {
         property bool automatic: false
         property bool canAutomatic: false
         property bool inSync: false
-        property var zones: []
+        property var zones: SessionCache.getServicesZones() ?? []
+        property bool zonesLoaded: SessionCache.getServicesZones() !== null
         property string problem: ""
         property date now: new Date()
 
@@ -110,10 +112,13 @@ ContentPage {
             const city = parts[parts.length - 1].replace(/_/g, " ");
             return parts.length > 1 ? `${city} (${parts.slice(0, -1).join(" / ").replace(/_/g, " ")})` : city;
         }
+        function ensureZonesLoaded() {
+            if (!dateTime.zonesLoaded && !zoneList.running)
+                zoneList.running = true;
+        }
 
         Component.onCompleted: {
             timeState.running = true;
-            zoneList.running = true;
         }
 
         Timer {
@@ -134,6 +139,10 @@ ContentPage {
                         if (at > 0) values[line.slice(0, at)] = line.slice(at + 1);
                     }
                     dateTime.timezone = values.Timezone ?? "";
+                    // Seed with the active timezone before opening so zoneBox never
+                    // displays blank while the full 597-zone list is deferred.
+                    if (!dateTime.zonesLoaded && dateTime.timezone.length > 0)
+                        dateTime.zones = [{ displayName: dateTime.zoneLabel(dateTime.timezone), value: dateTime.timezone }];
                     dateTime.automatic = values.NTP === "yes";
                     dateTime.canAutomatic = values.CanNTP === "yes";
                     dateTime.inSync = values.NTPSynchronized === "yes";
@@ -146,8 +155,13 @@ ContentPage {
             id: zoneList
             command: ["timedatectl", "list-timezones"]
             stdout: StdioCollector {
-                onStreamFinished: dateTime.zones = text.split("\n").filter(zone => zone.length > 0)
-                    .map(zone => ({ displayName: dateTime.zoneLabel(zone), value: zone }))
+                onStreamFinished: {
+                    const list = text.split("\n").filter(zone => zone.length > 0)
+                        .map(zone => ({ displayName: dateTime.zoneLabel(zone), value: zone }));
+                    SessionCache.setServicesZones(list);
+                    dateTime.zones = list;
+                    dateTime.zonesLoaded = true;
+                }
             }
         }
 
@@ -220,6 +234,11 @@ ContentPage {
                 model: dateTime.zones
                 currentIndex: dateTime.zones.findIndex(zone => zone.value === dateTime.timezone)
                 onActivated: index => dateTime.change(["set-timezone", dateTime.zones[index].value])
+                onActiveFocusChanged: if (activeFocus) dateTime.ensureZonesLoaded()
+                Connections {
+                    target: zoneBox.popup
+                    function onAboutToShow() { dateTime.ensureZonesLoaded(); }
+                }
             }
         }
 
@@ -369,9 +388,7 @@ ContentPage {
             onCheckedChanged: {
                 Config.options.search.sloppy = checked;
             }
-            StyledToolTip {
-                text: Translation.tr("Could be better if you make a ton of typos,\nbut results can be weird and might not work with acronyms\n(e.g. \"GIMP\" might not give you the paint program)")
-            }
+            tooltipText: Translation.tr("Could be better if you make a ton of typos,\nbut results can be weird and might not work with acronyms\n(e.g. \"GIMP\" might not give you the paint program)")
         }
 
         ConfigSwitch {
@@ -380,9 +397,7 @@ ContentPage {
             onCheckedChanged: {
                 Config.options.search.fileSearch.enable = checked;
             }
-            StyledToolTip {
-                text: Translation.tr("Walks your home directory live via fd whenever you type in the launcher. Apps remain at the top of results; files and folders show below them with icons from your active theme.")
-            }
+            tooltipText: Translation.tr("Walks your home directory live via fd whenever you type in the launcher. Apps remain at the top of results; files and folders show below them with icons from your active theme.")
         }
 
         ContentSubsection {
@@ -480,12 +495,24 @@ ContentPage {
 
         // Listed here, since the Brightness service would also set the brightness from this process.
         property list<string> devices: []
+        Component.onCompleted: {
+            const cached = SessionCache.getServicesBacklights();
+            if (cached !== null)
+                brightnessSection.devices = cached;
+            else
+                backlightProbe.running = true;
+        }
         Process {
-            running: true
+            id: backlightProbe
+            running: false
             command: ["brightnessctl", "--list", "--machine-readable"]
             stdout: StdioCollector {
-                onStreamFinished: brightnessSection.devices = text.trim().split("\n").map(line => line.split(","))
-                    .filter(fields => fields[1] === "backlight").map(fields => fields[0])
+                onStreamFinished: {
+                    const list = text.trim().split("\n").map(line => line.split(","))
+                        .filter(fields => fields[1] === "backlight").map(fields => fields[0]);
+                    SessionCache.setServicesBacklights(list);
+                    brightnessSection.devices = list;
+                }
             }
         }
 

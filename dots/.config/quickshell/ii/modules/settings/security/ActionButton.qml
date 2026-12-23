@@ -1,16 +1,21 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 
-RippleButtonWithIcon {
+RippleButton {
     id: root
+    readonly property QtObject fontSizes: Appearance.font.sizesFor(QsWindow.window)
+    property string materialIcon: ""
+    property bool materialIconFill: true
     // "primary" | "tonal" | "danger"
     property string variant: "tonal"
     property string caption: ""
     // Shown in place of the caption while busy, when set.
     property string busyCaption: ""
     property bool busy: false
+    readonly property string mainText: root.busy && root.busyCaption.length > 0 ? root.busyCaption : root.caption
     // A disabled button loses its fill, so its label goes back to the color
     // that reads on the card behind it.
     readonly property color colContent: {
@@ -21,7 +26,9 @@ RippleButtonWithIcon {
         return Appearance.colors.colOnSecondaryContainer;
     }
 
-    mainText: root.busy && root.busyCaption.length > 0 ? root.busyCaption : root.caption
+    implicitHeight: 35
+    horizontalPadding: 10
+    buttonRadius: Appearance.rounding.small
     colBackground: {
         if (root.variant === "primary")
             return Appearance.colors.colPrimary;

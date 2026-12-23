@@ -9,6 +9,7 @@ import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import "../session-cache.js" as SessionCache
 
 // A field naming an app, and a popup to choose another one. Given a role, the
 // apps offered are the ones that can do that job, best fit first; given none,
@@ -60,31 +61,38 @@ Item {
         return Quickshell.iconPath(name, "application-x-executable");
     }
 
-    // Every app the machine has, for the "show everything" case and as the
-    // fallback when a role's own list comes back empty. Quickshell's list
-    // already leaves out NoDisplay entries and holds one entry per id.
-    readonly property var allEntries: DesktopEntries.applications.values.map(entry => ({ id: entry.id, rank: 1 }))
-
     // Ids the role's script offered, in the order it ranked them.
     property var roleCandidates: []
     property bool candidatesLoaded: false
+    property string searchText: ""
+    property bool showAll: false
+    property bool popupRequested: false
+    readonly property bool popupOpen: popupLoader.item?.visible ?? false
 
     function refreshCandidates() {
         if (picker.roleKey.length === 0) {
             picker.candidatesLoaded = true;
             return;
         }
+        const cached = SessionCache.getRoleCandidates(picker.roleKey, DesktopEntries.applications.values);
+        if (cached !== null) {
+            picker.roleCandidates = cached;
+            picker.candidatesLoaded = true;
+            return;
+        }
+        picker.candidatesLoaded = false;
         candidateReader.running = false;
         candidateReader.running = true;
     }
 
-    // Worked out only while the list is open: a page holds a picker per role.
+    // Worked out only while the list is open: a page holds a picker per role,
+    // and the full desktop catalog map is shared once across all pickers.
     readonly property var offeredEntries: {
-        if (!popup.visible) return [];
-        const base = (picker.roleKey.length === 0 || showAllSwitch.checked || (picker.candidatesLoaded && picker.roleCandidates.length === 0))
-            ? picker.allEntries
+        if (!picker.popupOpen) return [];
+        const base = (picker.roleKey.length === 0 || picker.showAll || (picker.candidatesLoaded && picker.roleCandidates.length === 0))
+            ? SessionCache.allDesktopEntries(DesktopEntries.applications.values)
             : picker.roleCandidates;
-        const query = searchField.text.trim().toLowerCase();
+        const query = picker.searchText.trim().toLowerCase();
         const rows = base.map(item => ({
             id: item.id,
             rank: item.rank,
@@ -96,14 +104,16 @@ Item {
         return matching;
     }
 
-    // Ask again for what can do the job, then show the list where there is
-    // room for it: a row near the bottom of a page drops upward rather than
-    // getting a sliver.
+    // Ask again for what can do the job (or use this session's cached role
+    // candidates), then show the list where there is room for it: a row near
+    // the bottom of a page drops upward rather than getting a sliver.
     function openList() {
-        searchField.text = "";
-        showAllSwitch.checked = false;
-        picker.candidatesLoaded = false;
+        picker.searchText = "";
+        picker.showAll = false;
         picker.refreshCandidates();
+        picker.popupRequested = true;
+        const popup = popupLoader.item;
+        if (!popup) return;
         const overlay = Overlay.overlay;
         const topY = field.mapToItem(overlay, 0, 0).y;
         const overlayHeight = overlay ? overlay.height : 750;
@@ -132,6 +142,7 @@ Item {
                 seen[id] = true;
                 rows.push({ id: id, rank: parseInt(parts[0], 10) });
             }
+            SessionCache.setRoleCandidates(picker.roleKey, rows, DesktopEntries.applications.values);
             picker.roleCandidates = rows;
             picker.candidatesLoaded = true;
         }
@@ -183,7 +194,7 @@ Item {
                 text: "expand_more"
                 iconSize: Appearance.font.pixelSize.larger
                 color: Appearance.colors.colOnSecondaryContainer
-                rotation: popup.visible ? 180 : 0
+                rotation: picker.popupOpen ? 180 : 0
                 Behavior on rotation {
                     animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                 }
@@ -200,112 +211,124 @@ Item {
         }
     }
 
-    Popup {
-        id: popup
-        property bool dropUp: false
-        property real listHeight: 340
-        y: dropUp ? -(height + 4) : (field.height + 4)
-        width: Math.max(field.width, 300)
-        x: field.width - width
-        height: listHeight
-        padding: 8
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onOpened: searchField.forceActiveFocus()
+    Loader {
+        id: popupLoader
+        active: picker.popupRequested
 
-        background: Item {
-            StyledRectangularShadow { target: popupBackground }
-            Rectangle {
-                id: popupBackground
-                anchors.fill: parent
-                radius: Appearance.rounding.normal
-                color: Appearance.m3colors.m3surfaceContainerHigh
+        sourceComponent: Popup {
+            id: popup
+            property bool dropUp: false
+            property real listHeight: 340
+            y: dropUp ? -(height + 4) : (field.height + 4)
+            width: Math.max(field.width, 300)
+            x: field.width - width
+            height: listHeight
+            padding: 8
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            onOpened: searchField.forceActiveFocus()
+            onClosed: Qt.callLater(() => {
+                if (!picker.popupOpen)
+                    picker.popupRequested = false;
+            })
+
+            background: Item {
+                StyledRectangularShadow { target: popupBackground }
+                Rectangle {
+                    id: popupBackground
+                    anchors.fill: parent
+                    radius: Appearance.rounding.normal
+                    color: Appearance.m3colors.m3surfaceContainerHigh
+                }
             }
-        }
 
-        contentItem: ColumnLayout {
-            spacing: 6
+            contentItem: ColumnLayout {
+                spacing: 6
 
-            MaterialTextField {
-                id: searchField
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Search apps…")
-            }
-
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                // Working out which apps can do the job means reading every
-                // desktop entry on the machine, which takes a moment the first
-                // time a role is opened. Saying so beats an empty box.
-                StyledText {
-                    anchors.centerIn: parent
-                    visible: !picker.candidatesLoaded && picker.offeredEntries.length === 0
-                    text: Translation.tr("Looking for apps…")
-                    color: Appearance.colors.colSubtext
+                MaterialTextField {
+                    id: searchField
+                    Layout.fillWidth: true
+                    placeholderText: Translation.tr("Search apps…")
+                    Component.onCompleted: text = picker.searchText
+                    onTextChanged: if (picker.searchText !== text) picker.searchText = text
                 }
 
-                StyledListView {
-                    anchors.fill: parent
-                    clip: true
-                    animateAppearance: false
-                    model: picker.offeredEntries
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
 
-                    delegate: Rectangle {
-                        id: option
-                        required property var modelData
-                        width: ListView.view.width
-                        implicitHeight: 44
-                        radius: Appearance.rounding.small
-                        color: option.modelData.id === picker.currentId
-                            ? Appearance.colors.colSecondaryContainer
-                            : optionArea.containsMouse ? Appearance.colors.colLayer1Hover : "transparent"
+                    // Working out which apps can do the job means reading every
+                    // desktop entry on the machine, which takes a moment the first
+                    // time a role is opened. Saying so beats an empty box.
+                    StyledText {
+                        anchors.centerIn: parent
+                        visible: !picker.candidatesLoaded && picker.offeredEntries.length === 0
+                        text: Translation.tr("Looking for apps…")
+                        color: Appearance.colors.colSubtext
+                    }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 10
+                    StyledListView {
+                        anchors.fill: parent
+                        clip: true
+                        animateAppearance: false
+                        model: picker.offeredEntries
 
-                            IconImage {
-                                implicitSize: 26
-                                source: picker.iconFor(option.modelData.id)
+                        delegate: Rectangle {
+                            id: option
+                            required property var modelData
+                            width: ListView.view.width
+                            implicitHeight: 44
+                            radius: Appearance.rounding.small
+                            color: option.modelData.id === picker.currentId
+                                ? Appearance.colors.colSecondaryContainer
+                                : optionArea.containsMouse ? Appearance.colors.colLayer1Hover : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 10
+
+                                IconImage {
+                                    implicitSize: 26
+                                    source: picker.iconFor(option.modelData.id)
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: option.modelData.name
+                                    color: Appearance.colors.colOnLayer1
+                                    elide: Text.ElideRight
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                MaterialSymbol {
+                                    visible: option.modelData.id === picker.currentId
+                                    text: "check"
+                                    iconSize: Appearance.font.pixelSize.large
+                                    color: Appearance.colors.colOnSecondaryContainer
+                                }
                             }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: option.modelData.name
-                                color: Appearance.colors.colOnLayer1
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            MaterialSymbol {
-                                visible: option.modelData.id === picker.currentId
-                                text: "check"
-                                iconSize: Appearance.font.pixelSize.large
-                                color: Appearance.colors.colOnSecondaryContainer
-                            }
-                        }
 
-                        MouseArea {
-                            id: optionArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                popup.close();
-                                picker.picked(option.modelData.id);
+                            MouseArea {
+                                id: optionArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    popup.close();
+                                    picker.picked(option.modelData.id);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            ConfigSwitch {
-                id: showAllSwitch
-                visible: picker.roleKey.length > 0
-                Layout.fillWidth: true
-                text: Translation.tr("Show every app")
-                checked: false
+                ConfigSwitch {
+                    id: showAllSwitch
+                    visible: picker.roleKey.length > 0
+                    Layout.fillWidth: true
+                    text: Translation.tr("Show every app")
+                    checked: picker.showAll
+                    onCheckedChanged: if (picker.showAll !== checked) picker.showAll = checked
+                }
             }
         }
     }

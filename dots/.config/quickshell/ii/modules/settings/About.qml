@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
-import Qt5Compat.GraphicalEffects
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -15,32 +14,47 @@ ContentPage {
 
     // Read here rather than from ReleaseUpdates, which would also check for releases from this process.
     property string version: ""
-    Process {
-        running: true
-        command: ["sh", "-c", 'cat "$0" 2>/dev/null || cat /etc/mainstream-dotfiles-tag 2>/dev/null || true', Directories.appliedTagPath]
-        stdout: StdioCollector {
-            onStreamFinished: page.version = this.text.trim()
+    FileView {
+        id: userTagView
+        path: Directories.appliedTagPath
+        printErrors: false
+        onLoaded: {
+            const tag = text().trim();
+            if (tag.length > 0)
+                page.version = tag;
+            else
+                fallbackTagView.path = "/etc/mainstream-dotfiles-tag";
         }
+        onLoadFailed: fallbackTagView.path = "/etc/mainstream-dotfiles-tag"
+    }
+    FileView {
+        id: fallbackTagView
+        path: ""
+        printErrors: false
+        onLoaded: page.version = text().trim()
     }
 
     // Avatar cropped to a circle at a fixed size so every card in the
     // credits grid renders uniformly regardless of source image shape.
-    component CircleAvatar: Image {
+    component CircleAvatar: ClippingRectangle {
         id: avatar
         property real size: 80
+        property url source: ""
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: size
         Layout.preferredHeight: size
-        sourceSize.width: size
-        sourceSize.height: size
-        fillMode: Image.PreserveAspectCrop
-        layer.enabled: true
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: avatar.size
-                height: avatar.size
-                radius: Appearance.rounding.full
-            }
+        radius: size / 2
+        color: "transparent"
+
+        Image {
+            anchors.fill: parent
+            source: avatar.source
+            asynchronous: true
+            sourceSize.width: avatar.size
+            sourceSize.height: avatar.size
+            fillMode: Image.PreserveAspectCrop
+            smooth: true
+            mipmap: true
         }
     }
 
@@ -85,7 +99,8 @@ ContentPage {
             GridLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.maximumWidth: forkCard.width
-                columns: donateButton.visible && projectButton.implicitWidth + donateButton.implicitWidth + columnSpacing > forkCard.width ? 1 : 2
+                columns: donateButtonLoader.active && donateButtonLoader.item
+                    && projectButton.implicitWidth + donateButtonLoader.item.implicitWidth + columnSpacing > forkCard.width ? 1 : 2
                 columnSpacing: 8
                 rowSpacing: 8
                 RippleButtonWithIcon {
@@ -96,14 +111,19 @@ ContentPage {
                     mainText: Translation.tr("Original Project")
                     onClicked: Qt.openUrlExternally(forkCard.link)
                 }
-                RippleButtonWithIcon {
-                    id: donateButton
+                Loader {
+                    id: donateButtonLoader
+                    active: forkCard.donateLink !== ""
+                    visible: active
                     Layout.maximumWidth: forkCard.width
                     Layout.alignment: Qt.AlignHCenter
-                    visible: forkCard.donateLink !== ""
-                    materialIcon: "favorite"
-                    mainText: Translation.tr("Donate")
-                    onClicked: Qt.openUrlExternally(forkCard.donateLink)
+                    sourceComponent: RippleButtonWithIcon {
+                        Layout.maximumWidth: forkCard.width
+                        Layout.alignment: Qt.AlignHCenter
+                        materialIcon: "favorite"
+                        mainText: Translation.tr("Donate")
+                        onClicked: Qt.openUrlExternally(forkCard.donateLink)
+                    }
                 }
             }
         }

@@ -224,117 +224,137 @@ ContentSection {
             }
         }
 
-        detail: [
+        detailComponent: Component {
             ColumnLayout {
-                visible: root.secureBootState === "disabled" || root.secureBootState === "reset"
-                Layout.fillWidth: true
                 spacing: 10
 
-                RowLayout {
+                Loader {
                     Layout.fillWidth: true
-                    spacing: 10
+                    active: root.secureBootState === "disabled" || root.secureBootState === "reset"
+                    visible: active
+                    sourceComponent: ColumnLayout {
+                        spacing: 10
 
-                    StatusPill {
-                        caption: Translation.tr("Step 1")
-                        tone: "accent"
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colOnLayer1
-                        text: Translation.tr("Restart into UEFI setup, open Secure Boot settings, and clear or delete the Secure Boot keys to enter Setup Mode.")
-                    }
-                }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    StatusPill {
-                        caption: Translation.tr("Step 2")
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colOnLayer1
-                        text: root.secureBootState === "reset"
-                            ? Translation.tr("Boot back into Mainstream and return here to enroll your signing keys again.")
-                            : Translation.tr("Boot back into Mainstream and return here to create and enroll your signing keys.")
-                    }
-                }
-
-                ActionButton {
-                    visible: !secureBootCard.confirmingReboot
-                    materialIcon: "restart_alt"
-                    caption: Translation.tr("Restart to UEFI setup")
-                    enabled: secureBootCard.canRestartToFirmware && SystemSecurity.unsupportedReason === ""
-                    onClicked: panels.toggle("firmware-reboot")
-                }
-            },
-            ConfirmRow {
-                visible: secureBootCard.confirmingReboot
-                prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
-                actionIcon: "restart_alt"
-                actionText: Translation.tr("Restart now")
-                actionEnabled: secureBootCard.canRestartToFirmware
-                onCanceled: panels.close()
-                onConfirmed: {
-                    panels.close();
-                    Session.rebootToFirmware();
-                }
-            },
-            ColumnLayout {
-                visible: root.secureBootState === "setup"
-                Layout.fillWidth: true
-                spacing: 10
-
-                StyledText {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnLayer1
-                    text: secureBootCard.reenrolling
-                        ? Translation.tr("This enrolls your existing signing keys alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files. Snapshots signed with them keep booting.")
-                        : Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files.")
-                }
-
-                ActionButton {
-                    visible: !secureBootCard.confirmingEnable
-                    variant: "primary"
-                    materialIcon: "verified_user"
-                    caption: secureBootCard.reenrolling ? Translation.tr("Enroll keys") : Translation.tr("Create and enroll keys")
-                    busyCaption: secureBootCard.reenrolling ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
-                    busy: SystemSecurity.busyAction === "sb-enable"
-                    enabled: SystemSecurity.canChangeBoot
-                    onClicked: panels.toggle("sb-enable")
-                }
-
-                ConfirmRow {
-                    visible: secureBootCard.confirmingEnable
-                    prompt: {
-                        if (secureBootCard.reenrolling) {
-                            return SystemSecurity.windowsDetected
-                                ? Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
-                                : Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                            StatusPill {
+                                caption: Translation.tr("Step 1")
+                                tone: "accent"
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colOnLayer1
+                                text: Translation.tr("Restart into UEFI setup, open Secure Boot settings, and clear or delete the Secure Boot keys to enter Setup Mode.")
+                            }
                         }
-                        return SystemSecurity.windowsDetected
-                            ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
-                            : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            StatusPill {
+                                caption: Translation.tr("Step 2")
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colOnLayer1
+                                text: root.secureBootState === "reset"
+                                    ? Translation.tr("Boot back into Mainstream and return here to enroll your signing keys again.")
+                                    : Translation.tr("Boot back into Mainstream and return here to create and enroll your signing keys.")
+                            }
+                        }
+
+                        ActionButton {
+                            visible: !secureBootCard.confirmingReboot
+                            materialIcon: "restart_alt"
+                            caption: Translation.tr("Restart to UEFI setup")
+                            enabled: secureBootCard.canRestartToFirmware && SystemSecurity.unsupportedReason === ""
+                            onClicked: panels.toggle("firmware-reboot")
+                        }
                     }
-                    actionVariant: "primary"
-                    actionIcon: "verified_user"
-                    actionText: secureBootCard.reenrolling ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
-                    actionEnabled: SystemSecurity.canChangeBoot
-                    onCanceled: panels.close()
-                    onConfirmed: {
-                        panels.close();
-                        SystemSecurity.enableSecureBoot();
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    active: secureBootCard.confirmingReboot
+                    visible: active
+                    sourceComponent: ConfirmRow {
+                        prompt: Translation.tr("Restart into UEFI setup now? Save any open work first.")
+                        actionIcon: "restart_alt"
+                        actionText: Translation.tr("Restart now")
+                        actionEnabled: secureBootCard.canRestartToFirmware
+                        onCanceled: panels.close()
+                        onConfirmed: {
+                            panels.close();
+                            Session.rebootToFirmware();
+                        }
+                    }
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.secureBootState === "setup"
+                    visible: active
+                    sourceComponent: ColumnLayout {
+                        spacing: 10
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: Appearance.colors.colOnLayer1
+                            text: secureBootCard.reenrolling
+                                ? Translation.tr("This enrolls your existing signing keys alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files. Snapshots signed with them keep booting.")
+                                : Translation.tr("This installs sbctl if needed, creates your signing keys, enrolls them alongside Microsoft's and your manufacturer's keys, locks the boot menu against tampering, and signs your boot files.")
+                        }
+
+                        ActionButton {
+                            visible: !secureBootCard.confirmingEnable
+                            variant: "primary"
+                            materialIcon: "verified_user"
+                            caption: secureBootCard.reenrolling ? Translation.tr("Enroll keys") : Translation.tr("Create and enroll keys")
+                            busyCaption: secureBootCard.reenrolling ? Translation.tr("Enrolling keys…") : Translation.tr("Creating and enrolling keys…")
+                            busy: SystemSecurity.busyAction === "sb-enable"
+                            enabled: SystemSecurity.canChangeBoot
+                            onClicked: panels.toggle("sb-enable")
+                        }
+
+                        Loader {
+                            Layout.fillWidth: true
+                            active: secureBootCard.confirmingEnable
+                            visible: active
+                            sourceComponent: ConfirmRow {
+                                prompt: {
+                                    if (secureBootCard.reenrolling) {
+                                        return SystemSecurity.windowsDetected
+                                            ? Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                                            : Translation.tr("Enroll your signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                                    }
+                                    return SystemSecurity.windowsDetected
+                                        ? Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first. BitLocker will ask for its recovery key on the next Windows boot unless it's paused. Pause BitLocker in Windows or have your 48-digit recovery key ready.")
+                                        : Translation.tr("Create and enroll signing keys in UEFI firmware? Your boot files will be signed and verified first.");
+                                }
+                                actionVariant: "primary"
+                                actionIcon: "verified_user"
+                                actionText: secureBootCard.reenrolling ? Translation.tr("Enroll") : Translation.tr("Create and enroll")
+                                actionEnabled: SystemSecurity.canChangeBoot
+                                onCanceled: panels.close()
+                                onConfirmed: {
+                                    panels.close();
+                                    SystemSecurity.enableSecureBoot();
+                                }
+                            }
+                        }
                     }
                 }
             }
-        ]
+        }
     }
 
     ScopeMessage {

@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.terminal
+import "session-cache.js" as SessionCache
 
 ContentPage {
     id: root
@@ -16,7 +17,9 @@ ContentPage {
     // The advanced controls replace terminal space, keeping the page's total
     // height the same whether their options are expanded or collapsed.
     readonly property real advancedControlsHeight: advancedOptionsRow.implicitHeight + advancedOptionsRow.parent.spacing
-        + (Config.options.recovery.showAdvanced ? advancedOptions.implicitHeight + advancedOptions.Layout.topMargin + advancedOptions.parent.spacing : 0)
+        + (advancedOptionsLoader.active && advancedOptionsLoader.item
+            ? advancedOptionsLoader.item.implicitHeight + advancedOptionsLoader.Layout.topMargin + advancedOptionsLoader.parent.spacing
+            : 0)
 
     property alias outputText: outputBox.text
     property bool isRunning: false
@@ -35,42 +38,59 @@ ContentPage {
     property bool restoreStarted: false
 
     property bool snapshotsAvailable: true
-    Process {
-        id: snapshotProbe
-        running: true
-        // What the page offers is the boot-menu rollback, which needs the
-        // snapshot service configured for this root, not merely a Btrfs one.
-        command: ["sh", "-c", "test -f /etc/limine-snapper-sync.conf && test -f /etc/snapper/configs/root"]
-        onExited: (code) => root.snapshotsAvailable = (code === 0)
-    }
-
     // Only the ISO and updatems-system install the key repair tool.
     property bool keyRepairPresent: true
-    Process {
-        running: true
-        command: ["test", "-x", "/usr/local/bin/mainstream-keyring-repair"]
-        onExited: (code) => root.keyRepairPresent = (code === 0)
-    }
-
-    SudoAccess {
-        id: sudoAccess
-    }
-
     // Boot entries are named for their kernel package; name the one the boot menu puts first.
     // A snapshot from before the rename still carries linux-mainstream*, listed by the new name.
     property string kernelEntry: "linux"
+
+    SudoAccess {
+        id: sudoAccess
+        running: false
+    }
+
+    Component.onCompleted: {
+        const cached = SessionCache.getRecoverStatic();
+        if (cached !== null) {
+            root.snapshotsAvailable = cached.snapshotsAvailable;
+            root.keyRepairPresent = cached.keyRepairPresent;
+            sudoAccess.isAdmin = cached.isAdmin;
+            root.kernelEntry = cached.kernelEntry;
+        } else {
+            staticProbe.running = true;
+        }
+    }
+
+    // Merges the 4 static local probes (snapshots, key repair tool, wheel group,
+    // and primary kernel entry) into one session-cached invocation.
     Process {
-        id: kernelEntryProbe
-        running: true
+        id: staticProbe
+        running: false
         command: ["sh", "-c",
-            "for k in mainstream-performance mainstream linux; do "
-            + "grep -qxF -e \"$k\" -e \"linux-$k\" /usr/lib/modules/*/pkgbase 2>/dev/null && { echo \"$k\"; exit 0; }; "
-            + "done; cat /usr/lib/modules/*/pkgbase 2>/dev/null | head -n 1"]
+            "test -f /etc/limine-snapper-sync.conf && test -f /etc/snapper/configs/root && echo snapshots=1 || echo snapshots=0; "
+            + "test -x /usr/local/bin/mainstream-keyring-repair && echo keyrepair=1 || echo keyrepair=0; "
+            + "g=$(id -nG 2>/dev/null); if [ -z \"$g\" ] || printf '%s\\n' $g | grep -qx wheel; then echo admin=1; else echo admin=0; fi; "
+            + "kname=''; for k in mainstream-performance mainstream linux; do "
+            + "grep -qxF -e \"$k\" -e \"linux-$k\" /usr/lib/modules/*/pkgbase 2>/dev/null && { kname=\"$k\"; break; }; "
+            + "done; [ -z \"$kname\" ] && kname=$(cat /usr/lib/modules/*/pkgbase 2>/dev/null | head -n 1); "
+            + "printf 'kernel=%s\\n' \"$kname\""]
         stdout: StdioCollector {
             onStreamFinished: {
-                const name = this.text.trim();
-                if (name.length > 0)
-                    root.kernelEntry = name;
+                const out = this.text;
+                const flag = k => new RegExp("^" + k + "=1$", "m").test(out);
+                const m = out.match(/^kernel=(.*)$/m);
+                const kname = m ? m[1].trim() : "";
+                const cached = {
+                    snapshotsAvailable: flag("snapshots"),
+                    keyRepairPresent: flag("keyrepair"),
+                    isAdmin: flag("admin"),
+                    kernelEntry: kname.length > 0 ? kname : "linux"
+                };
+                SessionCache.setRecoverStatic(cached);
+                root.snapshotsAvailable = cached.snapshotsAvailable;
+                root.keyRepairPresent = cached.keyRepairPresent;
+                sudoAccess.isAdmin = cached.isAdmin;
+                root.kernelEntry = cached.kernelEntry;
             }
         }
     }
@@ -326,67 +346,77 @@ ContentPage {
             }
         }
 
-        ContentSubsection {
-            id: advancedOptions
-            title: Translation.tr("Advanced")
-            visible: Config.options.recovery.showAdvanced
+        Loader {
+            id: advancedOptionsLoader
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            active: Config.options.recovery.showAdvanced
+            visible: active
+            sourceComponent: ContentSubsection {
+                title: Translation.tr("Advanced")
+                Layout.topMargin: 0
 
-            ConfigSwitch {
-                buttonIcon: "lightbulb"
-                text: Translation.tr("Disable tips")
-                checked: Config.options.recovery.disableTips
-                onCheckedChanged: Config.options.recovery.disableTips = checked
+                ConfigSwitch {
+                    buttonIcon: "lightbulb"
+                    text: Translation.tr("Disable tips")
+                    checked: Config.options.recovery.disableTips
+                    onCheckedChanged: Config.options.recovery.disableTips = checked
+                }
             }
         }
 
     }
 
     // Parented to the window-level layer so it covers the whole page.
-    Rectangle {
-        parent: Overlay.overlay
-        visible: root.restoreSuccess
-        anchors.fill: parent
-        color: Appearance.m3colors.m3background
+    Loader {
+        visible: false
+        active: root.restoreSuccess
+        sourceComponent: Rectangle {
+            parent: Overlay.overlay
+            visible: true
+            anchors.fill: parent
+            color: Appearance.m3colors.m3background
 
-        ColumnLayout {
-            id: successCol
-            anchors.centerIn: parent
-            width: 320
-            spacing: 16
+            ColumnLayout {
+                id: successCol
+                anchors.centerIn: parent
+                width: 320
+                spacing: 16
 
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignHCenter
-                text: "check_circle"
-                iconSize: 48
-                color: Appearance.m3colors.m3primary
-            }
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "check_circle"
+                    iconSize: 48
+                    color: Appearance.m3colors.m3primary
+                }
 
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: Translation.tr("Your snapshot has been successfully restored!")
-                font.pixelSize: Appearance.font.pixelSize.large
-                font.weight: Font.DemiBold
-                color: Appearance.colors.colOnLayer1
-            }
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: Translation.tr("Your snapshot has been successfully restored!")
+                    font.pixelSize: Appearance.font.pixelSize.large
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnLayer1
+                }
 
-            StyledText {
-                visible: root.restoreNeedsSecureBootOff
-                Layout.alignment: Qt.AlignHCenter
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: Translation.tr("Couldn't restore Secure Boot signing for this snapshot, so it can only boot with Secure Boot off. Disable Secure Boot in UEFI setup on restart, then set it up again in Settings > Gaming.")
-                color: Appearance.colors.colOnLayer1
-            }
+                StyledText {
+                    visible: root.restoreNeedsSecureBootOff
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: Translation.tr("Couldn't restore Secure Boot signing for this snapshot, so it can only boot with Secure Boot off. Disable Secure Boot in UEFI setup on restart, then set it up again in Settings > Gaming.")
+                    color: Appearance.colors.colOnLayer1
+                }
 
-            RippleButtonWithIcon {
-                Layout.alignment: Qt.AlignHCenter
-                materialIcon: "restart_alt"
-                mainText: Translation.tr("Reboot Now")
-                onClicked: Session.reboot()
+                RippleButtonWithIcon {
+                    Layout.alignment: Qt.AlignHCenter
+                    materialIcon: "restart_alt"
+                    mainText: Translation.tr("Reboot Now")
+                    onClicked: Session.reboot()
+                }
             }
         }
     }

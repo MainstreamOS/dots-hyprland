@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -11,21 +10,21 @@ ContentPage {
     id: root
     forceWidth: true
 
-    property bool helperPresent: false
-    property bool schedulerInstalled: false
-    property bool schedulerSupported: false
-    property bool schedulerOn: false
-    property bool schedulerActive: false
-    property bool kernelOptsAvailable: false
-    property string kernelCmdline: ""
-    property string runningCmdline: ""
+    readonly property bool helperPresent: GamingTuning.helperPresent
+    readonly property bool schedulerInstalled: GamingTuning.schedulerInstalled
+    readonly property bool schedulerSupported: GamingTuning.schedulerSupported
+    readonly property bool schedulerOn: GamingTuning.schedulerOn
+    readonly property bool schedulerActive: GamingTuning.schedulerActive
+    readonly property bool kernelOptsAvailable: GamingTuning.kernelOptsAvailable
+    readonly property string kernelCmdline: GamingTuning.kernelCmdline
+    readonly property string runningCmdline: GamingTuning.runningCmdline
     // The huge pages mode the kernel is running with, from sysfs. With no
     // token on the boot line that is the kernel's own default, which is what
     // the switch has to show rather than "no token".
-    property string runningThp: ""
+    readonly property string runningThp: GamingTuning.runningThp
     // Held false while a read is in flight so a restored switch snaps into
     // place instead of sliding across every time the page is opened.
-    property bool ready: false
+    readonly property bool ready: GamingTuning.ready
     // A kernel switch rebuilds the boot image, which takes a while; the
     // switches wait for it rather than take a second change underneath it.
     readonly property bool applying: GamingTuning.busy
@@ -59,62 +58,23 @@ ContentPage {
         && (root.splitLockOff !== root.splitLockOffRunning || root.hugePagesOn !== root.hugePagesOnRunning)
 
     function refresh() {
-        root.ready = false;
-        probeProc.running = true;
+        GamingTuning.refreshProbe();
     }
 
     Component.onCompleted: {
         GamingTuning.watch();
-        root.refresh();
+        GamingTuning.ensureProbed();
     }
     Component.onDestruction: GamingTuning.unwatch()
 
-    Process {
-        id: probeProc
-        command: ["sh", "-c",
-            "test -x /usr/local/bin/gaming-tuning && echo helper=1 || echo helper=0; "
-            + "test -x /usr/bin/scx_lavd && echo installed=1 || echo installed=0; "
-            + "test -d /sys/kernel/sched_ext && echo supported=1 || echo supported=0; "
-            + "systemctl is-enabled mainstream-scx-lavd.service >/dev/null 2>&1 && echo enabled=1 || echo enabled=0; "
-            + "systemctl is-active mainstream-scx-lavd.service >/dev/null 2>&1 && echo active=1 || echo active=0; "
-            + "test -f /etc/kernel/cmdline && command -v limine-update >/dev/null 2>&1 && echo kernelopts=1 || echo kernelopts=0; "
-            + "echo \"thp=$(grep -o '\\[[a-z]*\\]' /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null | tr -d '[]')\"; "
-            + "echo \"cmdline=$(cat /etc/kernel/cmdline 2>/dev/null)\"; "
-            + "echo \"running=$(cat /proc/cmdline 2>/dev/null)\""]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const out = this.text;
-                // Each answer is matched on its own line. The command lines
-                // are in this output too, and a kernel parameter ending in
-                // "enabled=1" must not read as the scheduler being on.
-                const flag = k => new RegExp("^" + k + "=1$", "m").test(out);
-                const val = k => {
-                    const m = out.match(new RegExp("^" + k + "=(.*)$", "m"));
-                    return m ? m[1].trim() : "";
-                };
-                root.helperPresent = flag("helper");
-                root.schedulerInstalled = flag("installed");
-                root.schedulerSupported = flag("supported");
-                root.schedulerOn = flag("enabled");
-                root.schedulerActive = flag("active");
-                root.kernelOptsAvailable = flag("kernelopts");
-                root.runningThp = val("thp");
-                root.kernelCmdline = val("cmdline");
-                root.runningCmdline = val("running");
-                root.ready = true;
-                // A refused or canceled authentication changes nothing, so a
-                // switch would otherwise keep showing a change that never happened.
-                schedSwitch.checked = root.schedulerOn;
-                splitSwitch.checked = root.splitLockOff;
-                hugeSwitch.checked = root.hugePagesOn;
-            }
-        }
-    }
-
     Connections {
         target: GamingTuning
-        function onFinished() {
-            root.refresh();
+        function onProbed() {
+            // A refused or canceled authentication changes nothing, so a
+            // switch would otherwise keep showing a change that never happened.
+            schedSwitch.checked = Qt.binding(() => root.schedulerOn);
+            splitSwitch.checked = Qt.binding(() => root.splitLockOff);
+            hugeSwitch.checked = Qt.binding(() => root.hugePagesOn);
         }
     }
 
