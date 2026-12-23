@@ -355,6 +355,9 @@ ContentPage {
                 ? atOrigin.name
                 : (parsed.length > 0 ? parsed[0].name : "");
         }
+        // Drop the sections first: with pendingChanges empty, a live one's
+        // offset box falls to 0 and stores that as its display's only entry.
+        displayConfigPage.monitors = [];
         // Populate pendingChanges before assigning monitors so each
         // monitor section mounts with its real enabled/settings state
         // instead of falling back to defaults and animating afterward.
