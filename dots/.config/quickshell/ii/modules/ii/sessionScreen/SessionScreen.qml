@@ -181,8 +181,9 @@ Scope {
                 GridLayout {
                     id: fullGrid
                     columns: 4
-                    columnSpacing: 15
-                    rowSpacing: 15
+                    // Shrinks with the buttons, so a smaller menu keeps the proportions it has at 100%.
+                    columnSpacing: Math.round(15 * Math.min(1, sessionRoot.menuScale))
+                    rowSpacing: columnSpacing
                     readonly property real buttonSize: Math.max(1, Math.floor(Math.min(120 * sessionRoot.menuScale,
                         (sessionRoot.menuWidthLimit - columnSpacing * 3) / 4,
                         (sessionRoot.menuHeightLimit - rowSpacing) / 2)))

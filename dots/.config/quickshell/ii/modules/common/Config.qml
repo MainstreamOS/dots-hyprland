@@ -240,15 +240,6 @@ Singleton {
         return true
     }
 
-    // Files from before simpleMenu keep the full session menu their owner knows.
-    // Fresh installs write the key with the other defaults and never get here.
-    function keepFullSessionMenu(stored) {
-        stored = root._parseStoredConfig(stored)
-        if (!stored || stored.session?.simpleMenu !== undefined) return false
-        root.options.session.simpleMenu = false
-        return true
-    }
-
     function reloadFromFile() {
         root._reloading = true
         configFileView.reload()
@@ -390,10 +381,9 @@ Singleton {
             const seeded = stored !== null && root.seedBarLayoutFromLegacySwitches(stored)
             const scrubbed = root.scrubRetiredBarModules()
             const united = stored !== null && root.migrateWeatherUnits(stored)
-            const kept = stored !== null && root.keepFullSessionMenu(stored)
             const launcher = stored !== null && root.migrateDockLauncher(stored)
             const phoneWidget = stored !== null && root.seedPhoneWidget(stored)
-            if (seeded || scrubbed || united || kept || launcher || phoneWidget) fileWriteTimer.restart()
+            if (seeded || scrubbed || united || launcher || phoneWidget) fileWriteTimer.restart()
         }
         onLoadFailed: error => {
             if (error == FileViewError.FileNotFound) {
