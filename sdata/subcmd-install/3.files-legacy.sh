@@ -23,6 +23,10 @@ case "${SKIP_MISCCONF}" in
     done
     install_dir "dots/.local/share/konsole" "${XDG_DATA_HOME}"/konsole
     install_dir "dots/.local/share/applications" "${XDG_DATA_HOME}"/applications
+    # install_file adds to a person's own file for the same app; install_dir would replace it.
+    for i in dots/.local/share/flatpak/overrides/*; do
+      install_file "$i" "${XDG_DATA_HOME}/flatpak/overrides/${i##*/}"
+    done
     ;;
 esac
 

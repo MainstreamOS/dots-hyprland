@@ -132,6 +132,17 @@ migrate_gaming_nvidia_env() {
 }
 migrate_gaming_nvidia_env
 
+# The update that brings single-setting.sh in is run by an exp-update that doesn't know it and would
+# replace a person's own file, so it is put around that runner here, before anything is copied.
+if declare -F handle_file_conflict >/dev/null 2>&1 \
+   && ! declare -F add_single_setting >/dev/null 2>&1 \
+   && [[ -r "${REPO_ROOT:-}/sdata/lib/single-setting.sh" ]]; then
+  # shellcheck source=/dev/null
+  if source "${REPO_ROOT}/sdata/lib/single-setting.sh"; then
+    single_setting_wrap_older_runner || true
+  fi
+fi
+
 # The update that brings the Decorations carry in is run by the exp-update from
 # before it, which read its own script before the pull. That runner sources
 # this file after the pull and before it copies anything, which makes this the

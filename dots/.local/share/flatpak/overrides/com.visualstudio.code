@@ -1,0 +1,3 @@
+# Electron only picks a password storage on desktops it knows, so this makes it take Hyprland for GNOME.
+[Environment]
+GNOME_DESKTOP_SESSION_ID=this-is-deprecated

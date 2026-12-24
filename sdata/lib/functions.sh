@@ -3,6 +3,9 @@
 
 # shellcheck shell=bash
 
+# shellcheck source=sdata/lib/single-setting.sh
+source "$(dirname "${BASH_SOURCE[0]}")/single-setting.sh"
+
 function try { "$@" || true; }
 function v(){
   echo -e "####################################################"

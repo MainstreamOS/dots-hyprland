@@ -1376,12 +1376,25 @@ exp_discard_staged() {
   return 0
 }
 
+exp_clear_progress() {
+  if [[ "$VERBOSE" == false ]] && command -v tput &>/dev/null 2>&1 && [[ ${total_files:-0} -gt 0 ]]; then
+    printf "\r%*s\r" "80" "" >&2
+  fi
+}
+
 # One file of the release onto its home copy: created when it is missing, and
 # settled through handle_file_conflict when the two differ.
 apply_repo_file() {
   local repo_file="$1" home_file="$2" label="${3:-$2}" merged=""
   ensure_directory "$(dirname "$home_file")" || return 0
   if [[ -f "$home_file" ]]; then
+    # Before the camera merge, whose result holds more. A copy nobody edited is replaced below.
+    if single_setting_name "$repo_file" >/dev/null && ! cmp -s "$repo_file" "$home_file" \
+       && ! exp_home_is_stock "$home_file" "${repo_file#"$REPO_ROOT"/}"; then
+      exp_clear_progress
+      add_single_setting "$repo_file" "$home_file"
+      return 0
+    fi
     if [[ "$home_file" == *-flags.conf ]] && merged=$(flags_with_camera "$repo_file" "$home_file"); then
       repo_file="$merged"
     fi
@@ -1389,10 +1402,7 @@ apply_repo_file() {
       [[ -z "$merged" ]] || rm -f "$merged"
       return 0
     fi
-    # Clear progress line if showing
-    if [[ "$VERBOSE" == false ]] && command -v tput &>/dev/null 2>&1 && [[ ${total_files:-0} -gt 0 ]]; then
-      printf "\r%*s\r" "80" "" >&2
-    fi
+    exp_clear_progress
     log_info "Found difference in: $label"
     if [[ "$DRY_RUN" == true ]]; then
       log_warning "[DRY-RUN] Conflict detected (would prompt): $home_file"
