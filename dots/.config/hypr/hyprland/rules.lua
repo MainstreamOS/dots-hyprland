@@ -339,6 +339,26 @@ for button = 272, 276 do
     hl.bind("mouse:" .. button, settleOnClick, { non_consuming = true, ignore_mods = true, dont_inhibit = true, submap_universal = true })
 end
 
+-- A double click opens a file while the button is still down. When its window is on the
+-- scratchpad, moving the mouse before letting go focused the clicked window and closed it again.
+local leftHeld, refocusPaused = false, false
+hl.on("workspace.special_active", function(workspace)
+    if workspace and leftHeld and hl.get_config("input:mouse_refocus") then
+        refocusPaused = true
+        hl.config({ input = { mouse_refocus = false } })
+    end
+end)
+hl.bind("mouse:272", function()
+    leftHeld = true
+end, { non_consuming = true, ignore_mods = true, dont_inhibit = true, submap_universal = true })
+hl.bind("mouse:272", function()
+    leftHeld = false
+    if refocusPaused then
+        refocusPaused = false
+        hl.config({ input = { mouse_refocus = true } })
+    end
+end, { release = true, non_consuming = true, ignore_mods = true, dont_inhibit = true, submap_universal = true })
+
 -- The dock's raise can cover a float shown over a fullscreen one, so it settles after.
 function MainstreamRaiseFloat(selector)
     settleSoon()
