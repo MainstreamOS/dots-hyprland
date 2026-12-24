@@ -1,0 +1,12 @@
+[Unit]
+Description=Note which apps ask for the login keyring as they open at login
+PartOf=graphical-session.target
+# The session is up without waiting for this.
+After=hyprland-session.target
+
+[Service]
+Type=exec
+Slice=background.slice
+# Automatic login leaves the keyring locked. Otherwise there is nothing to note.
+ExecCondition=/usr/bin/sh -c '! "$HOME/.config/quickshell/ii/scripts/keyring/is_unlocked.sh" 2>/dev/null'
+ExecStart=/usr/bin/python3 -IB %h/.config/quickshell/ii/scripts/keyring/startup.py watch

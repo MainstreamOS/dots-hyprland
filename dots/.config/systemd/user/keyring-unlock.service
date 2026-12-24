@@ -1,0 +1,12 @@
+[Unit]
+Description=Ask for the login keyring password before the apps that need it open
+PartOf=graphical-session.target
+After=graphical-session.target gnome-keyring-daemon.service
+# The same login entries open in any other desktop this home is used with.
+ConditionEnvironment=XDG_CURRENT_DESKTOP=Hyprland
+
+[Service]
+Type=oneshot
+# Asks once per session, even if the prompt is closed without a password.
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -IB %h/.config/quickshell/ii/scripts/keyring/startup.py unlock

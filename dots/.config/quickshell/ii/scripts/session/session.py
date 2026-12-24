@@ -57,6 +57,11 @@ LOG_PATH = STATE_DIR / "session.log"
 LOCK_PATH = STATE_DIR / "watch.lock"
 # Names of the network tunnels this user's sessions have had up, one per line.
 TUNNELS_PATH = STATE_DIR / "tunnels"
+# Programs that asked for the login keyring as they opened, each with the units
+# that open it at login. Written by keyring/startup.py.
+KEYRING_PATH = STATE_DIR / "keyring.json"
+# Windows that restore is keeping back for the keyring. Locked while it does.
+HELD_PATH = STATE_DIR / "held.json"
 NET_SYS = Path("/sys/class/net")
 CONFIG_PATH = Path.home() / ".config/illogical-impulse/config.json"
 
@@ -237,6 +242,24 @@ def read_cmdline(pid: int) -> list[str]:
     return [a for a in argv if a not in SERVICE_MODE_FLAGS]
 
 
+_RUNTIME_RE = re.compile(r"(electron\d*|python[\d.]*|node|java|gjs|perl|ruby|sh|bash)$")
+
+
+def program_name(cmdline: list[str]) -> str:
+    """The app a saved command starts, the same across updates that move it."""
+    if cmdline[:2] == ["flatpak", "run"]:
+        return cmdline[2] if len(cmdline) > 2 else ""
+    name = os.path.basename(cmdline[0]) if cmdline else ""
+    if _RUNTIME_RE.match(name):
+        # Shared by many apps, so the script or app folder it was given names this one.
+        name = next((a for a in cmdline[1:] if not a.startswith("-")), "")
+    return name
+
+
+def process_program(pid: int) -> str:
+    return flatpak_app_id(pid) or program_name(read_cmdline(pid))
+
+
 def workspace_selector(ws: dict) -> str:
     """The workspace as a rule string. Numbered workspaces go by id, special
     ones by their special:name, and named ones need the name: prefix — without
@@ -287,6 +310,9 @@ def capture_windows() -> list[dict] | None:
         if not cmdline:
             log("snapshot", f"skip {cls} — no launch command for pid {pid}")
             continue
+        # The keyring's password prompt, which can be up for as long as it likes.
+        if os.path.basename(cmdline[0]) == "gcr-prompter":
+            continue
 
         name = mon_name.get(c.get("monitor"), "")
         at = list(c.get("at") or [])
@@ -315,6 +341,70 @@ def capture_windows() -> list[dict] | None:
     return windows
 
 
+def replace_file(path: Path, text: str) -> None:
+    """Readers see the old text or the new, never half of it."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def session_ending(since: float = 0) -> bool:
+    """Whether a log out or power off asked for after this time is still under way.
+    Bounded by age, in case the request died midway."""
+    try:
+        asked = ENDING_PATH.stat().st_mtime
+    except OSError:
+        return False
+    return asked > since and time.time() - asked < ENDING_MAX_AGE_S
+
+
+def hold_windows(windows: list[dict]):
+    """Keep these in every snapshot until the returned file is closed."""
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        f = HELD_PATH.open("w")
+        json.dump(windows, f)
+        f.flush()
+        # A snapshot looks at the lock for a moment. Anything longer isn't worth
+        # keeping every other window waiting for.
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise
+            time.sleep(0.05)
+    except OSError as e:
+        log("restore", f"held windows not noted: {e}")
+        return None
+
+
+def held_windows(mapped: list[dict]) -> list[dict]:
+    """Windows that restore has yet to open, and that are as much a part of this
+    session as the ones on screen."""
+    try:
+        with HELD_PATH.open() as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return []
+            except BlockingIOError:
+                held = json.load(f)
+    except (OSError, ValueError):
+        return []
+    # One opened by hand in the meantime stands for one of them.
+    opened = [(g[0]["class"], program_name(g[0]["cmdline"])) for g in group_windows(mapped)]
+    waiting = []
+    for group in group_windows(held):
+        key = (group[0]["class"], program_name(group[0]["cmdline"]))
+        if key in opened:
+            opened.remove(key)
+        else:
+            waiting += group
+    return waiting
+
+
 def write_snapshot(windows: list[dict], allow_empty: bool = False) -> bool:
     if not windows and not allow_empty and SNAPSHOT_PATH.is_file():
         try:
@@ -331,13 +421,11 @@ def write_snapshot(windows: list[dict], allow_empty: bool = False) -> bool:
     payload = {
         "version": SNAPSHOT_VERSION,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "windows": windows,
+        "windows": windows + held_windows(windows),
     }
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = SNAPSHOT_PATH.with_name(SNAPSHOT_PATH.name + ".tmp")
     try:
-        tmp.write_text(json.dumps(payload, indent=2))
-        os.replace(tmp, SNAPSHOT_PATH)
+        replace_file(SNAPSHOT_PATH, json.dumps(payload, indent=2))
     except OSError as e:
         log("snapshot", f"write failed: {e}")
         return False
@@ -403,12 +491,9 @@ def cmd_watch(args: argparse.Namespace) -> int:
         nonlocal saves
         # Apps closing one by one before the session ends would each be saved
         # as a smaller desktop, over the snapshot taken just before they were
-        # asked to close. Bounded by age, in case the request died midway.
-        try:
-            if time.time() - ENDING_PATH.stat().st_mtime < ENDING_MAX_AGE_S:
-                return
-        except OSError:
-            pass
+        # asked to close.
+        if session_ending():
+            return
         windows = capture_windows()
         if windows is None:
             return
@@ -619,10 +704,8 @@ def saved_tunnels() -> set[str]:
 
 
 def write_tunnels(names: set[str]) -> None:
-    tmp = TUNNELS_PATH.with_name(TUNNELS_PATH.name + ".tmp")
     try:
-        tmp.write_text("".join(f"{name}\n" for name in sorted(names)))
-        os.replace(tmp, TUNNELS_PATH)
+        replace_file(TUNNELS_PATH, "".join(f"{name}\n" for name in sorted(names)))
     except OSError as e:
         log("tunnels", f"write failed: {e}")
 
@@ -690,6 +773,74 @@ def wait_for_tunnels() -> str:
         return f"network still changing after {TUNNEL_TIMEOUT_S:.0f}s"
     write_tunnels(expected - missing)
     return f"gave up after {TUNNEL_TIMEOUT_S:.0f}s, forgot {' '.join(sorted(missing))}"
+
+
+def keyring_apps() -> dict[str, dict]:
+    try:
+        return json.loads(KEYRING_PATH.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def show_units(pattern: str, *names: str) -> list[dict[str, str]]:
+    out = subprocess.run(["systemctl", "--user", "show", *(f"-p{n}" for n in names), "--", pattern],
+                         capture_output=True, text=True).stdout
+    return [dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            for block in out.strip().split("\n\n") if block]
+
+
+def unit_properties(unit: str, *names: str) -> dict[str, str]:
+    """Empty when the user manager can't be reached."""
+    return next(iter(show_units(unit, *names)), {})
+
+
+def wait_for_keyring() -> bool:
+    """Block until the login keyring is open or its prompt has been closed. There
+    is no time limit, as these apps lose their sign-in when they open too early.
+    False means the session ended first."""
+    unit = "keyring-unlock.service"
+    start = time.monotonic()
+    while True:
+        res = subprocess.run(["systemctl", "--user", "start", unit], capture_output=True, text=True)
+        if res.returncode == 0:
+            log("restore", f"keyring wait: done after {time.monotonic() - start:.1f}s")
+            return True
+        log("restore", f"keyring wait: {res.stderr.strip()}")
+        # An update to systemd restarts the user manager, which cuts this short
+        # with the prompt still up, and leaves it unreachable for a while.
+        desktop: dict[str, str] = {}
+        deadline = time.monotonic() + 60
+        while not desktop:
+            if time.monotonic() > deadline:
+                return True
+            time.sleep(0.25)
+            # After a crash, the next login's targets say nothing about this one.
+            if hypr_json("monitors", quiet=True) is None:
+                return False
+            desktop = unit_properties("graphical-session.target", "ActiveState", "Job")
+        if desktop.get("ActiveState") != "active" or desktop.get("Job"):
+            return False
+        prompt = unit_properties(unit, "ActiveState", "Job")
+        if prompt.get("ActiveState") != "activating" and not prompt.get("Job"):
+            return True
+
+
+def wait_for_login_entries(groups: list[list[dict]], apps: dict[str, dict]) -> None:
+    """A login entry that waited for the keyring opens with it. Its window has to
+    be there before restore decides whether that app still needs launching."""
+    due: dict[str, float] = {}
+    for group in groups:
+        for unit in apps.get(program_name(group[0]["cmdline"]), {}).get("units", ()):
+            # By when it started, as the unit is over already if all it ran was a
+            # launcher and the app has moved out.
+            state = unit_properties(unit, "Job", "ExecMainStartTimestampMonotonic")
+            started = int(state.get("ExecMainStartTimestampMonotonic") or 0) / 1e6
+            due[group[0]["class"]] = (time.monotonic() if state.get("Job") else started) + GROUP_SETTLE_S
+    while due:
+        mapped = {c.get("class") for c in hypr_json("clients", quiet=True) or []}
+        due = {cls: end for cls, end in due.items() if cls not in mapped and time.monotonic() < end}
+        if due:
+            time.sleep(GROUP_POLL_MS / 1000.0)
 
 
 def group_windows(windows: list[dict]) -> list[list[dict]]:
@@ -794,6 +945,26 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if not args.dry_run:
         log("restore", f"tunnel wait: {wait_for_tunnels()}")
 
+    apps = keyring_apps()
+    groups = group_windows(saved)
+    # By class, because that is how launch_groups tells what is already open.
+    waiting = {g[0]["class"] for g in groups if program_name(g[0]["cmdline"]) in apps}
+    if args.dry_run or not waiting:
+        launch_groups(groups, args.dry_run)
+        return 0
+
+    held = [g for g in groups if g[0]["class"] in waiting]
+    keep = hold_windows([w for group in held for w in group])
+    launch_groups([g for g in groups if g[0]["class"] not in waiting], False)
+    if wait_for_keyring():
+        wait_for_login_entries(held, apps)
+        launch_groups(held, False)
+    if keep:
+        keep.close()
+    return 0
+
+
+def launch_groups(groups: list[list[dict]], dry_run: bool) -> None:
     # Count what's already running AFTER the wait, so apps the user (or an
     # autostart) launched during the gate aren't double-spawned, and remember
     # the windows that predate the restore so group placement only touches new
@@ -810,7 +981,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
             baseline.add(addr)
 
     pending: list[list[dict]] = []
-    for group in group_windows(saved):
+    for group in groups:
         cls = group[0]["class"]
         have = running.get(cls, 0)
         if have > 0:
@@ -822,7 +993,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
 
     if not pending:
         log("restore", "nothing to restore")
-        return 0
+        return
 
     total = sum(len(g) for g in pending)
     log("restore", f"restoring {total} windows from {len(pending)} process(es)")
@@ -830,7 +1001,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
     for i, group in enumerate(pending):
         lead = group[0]
         expr = build_expr(lead)
-        if args.dry_run:
+        if dry_run:
             extra = f"   -- plus {len(group) - 1} placed after mapping" if len(group) > 1 else ""
             print(expr + extra)
             continue
@@ -846,9 +1017,8 @@ def cmd_restore(args: argparse.Namespace) -> int:
         if i + 1 < len(pending):
             time.sleep(STAGGER_MS / 1000.0)
 
-    if not args.dry_run:
+    if not dry_run:
         log("restore", f"restore complete: {launched}/{len(pending)} launched")
-    return 0
 
 
 def main() -> int:
