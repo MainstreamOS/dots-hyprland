@@ -8,14 +8,19 @@
 case "${SKIP_MISCCONF}" in
   true) true;;
   *)
-    for i in $(find dots/.config/ -mindepth 1 -maxdepth 1 ! -name 'quickshell' ! -name 'fish' ! -name 'hypr' ! -name 'fontconfig' ! -name 'mainstream' -exec basename {} \;); do
+    for i in $(find dots/.config/ -mindepth 1 -maxdepth 1 ! -name 'quickshell' ! -name 'fish' ! -name 'hypr' ! -name 'fontconfig' -exec basename {} \;); do
 #      i="dots/.config/$i"
       echo "[$0]: Found target: dots/.config/$i"
-      if [ -d "dots/.config/$i" ];then install_dir__sync "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
-      elif [ -f "dots/.config/$i" ];then install_file "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
-      fi
+      case "$i" in
+        # The user's own files live in these too, such as services they enabled,
+        # so nothing is deleted.
+        mainstream|systemd) install_dir "dots/.config/$i" "$XDG_CONFIG_HOME/$i";;
+        *)
+          if [ -d "dots/.config/$i" ];then install_dir__sync "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
+          elif [ -f "dots/.config/$i" ];then install_file "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
+          fi;;
+      esac
     done
-    install_dir "dots/.config/mainstream" "$XDG_CONFIG_HOME/mainstream"
     install_dir "dots/.local/share/konsole" "${XDG_DATA_HOME}"/konsole
     install_dir "dots/.local/share/applications" "${XDG_DATA_HOME}"/applications
     ;;
