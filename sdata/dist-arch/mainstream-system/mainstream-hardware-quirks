@@ -52,6 +52,10 @@ is_apple() {
     [[ "$SYS_VENDOR" =~ ^Apple || "$PRODUCT_NAME" =~ MacBook ]]
 }
 
+is_surface() {
+    [[ "$SYS_VENDOR" == "Microsoft Corporation" && "$PRODUCT_NAME" == Surface* ]]
+}
+
 is_intel_laptop() {
     [[ "$CPU_VENDOR" == GenuineIntel ]] && battery_present
 }
@@ -64,6 +68,13 @@ is_intel_hybrid_laptop() {
 # Macs get this driver through mac-config.sh, with its own kernel handling.
 needs_broadcom_wl() {
     [[ ! "$SYS_VENDOR" =~ ^Apple ]] && pci_has 14e4:43a0 14e4:4331
+}
+
+# The touch controllers the kernel's ithc driver takes, 11th to 13th Gen Intel. It hands iptsd raw
+# touch data to turn into fingers and a pen.
+needs_iptsd() {
+    is_surface && pci_has 8086:98d0 8086:98d1 8086:a0d0 8086:a0d1 8086:43d0 8086:43d1 8086:7ad8 8086:7ad9 \
+        8086:51d0 8086:51d1 8086:54d0 8086:54d1 8086:7a58 8086:7a59 && available iptsd
 }
 
 # HP's TAS2783 amps pick their own channel, and Linux 7.3 sends each amp only one, which
@@ -148,6 +159,7 @@ print_packages() {
     is_intel_hybrid_laptop && packages+=(intel-lpmd)
     needs_broadcom_wl && mapfile -t -O "${#packages[@]}" packages < <(dkms_packages broadcom-wl-dkms)
     needs_tas2783_stereo_fix && mapfile -t -O "${#packages[@]}" packages < <(dkms_packages mainstream-tas2783-dkms)
+    needs_iptsd && packages+=(iptsd)
     if has_mipi_camera; then
         available pipewire-libcamera && packages+=(pipewire-libcamera)
         available gst-plugin-pipewire && packages+=(gst-plugin-pipewire)
