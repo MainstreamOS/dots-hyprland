@@ -71,6 +71,33 @@ migrate_rust_connect_session_target() {
 }
 migrate_rust_connect_session_target "${REPO_ROOT:-}"
 
+# Installs from ./setup lost the link that starts ydotool, which types for the on-screen keyboard and
+# clipboard paste. Done once, so it stays off for someone who turns it off; the ISO never lost it.
+migrate_ydotool_enable() {
+    local checked="${XDG_STATE_HOME:-$HOME/.local/state}/mainstream/ydotool-checked"
+    [[ ! -e "$checked" ]] || return 0
+    case "$(systemctl --user is-enabled ydotool.service 2>/dev/null)" in
+        enabled*|masked*) ;;
+        disabled)
+            if [[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/installed_true" ]]; then
+                if [[ "${DRY_RUN:-false}" == true ]]; then
+                    echo "[DRY-RUN] Would turn ydotool back on so the on-screen keyboard and clipboard paste work again"
+                    return 0
+                fi
+                if ! systemctl --user enable ydotool.service >/dev/null 2>&1; then
+                    echo "Couldn't turn ydotool back on, so the on-screen keyboard and clipboard paste may not be able to type. The next update will try again." >&2
+                    return 0
+                fi
+                systemctl --user start ydotool.service >/dev/null 2>&1 || true
+                echo "Turned the ydotool service back on so the on-screen keyboard and clipboard paste can type again. An earlier setup had turned it off."
+            fi ;;
+        *) return 0 ;;
+    esac
+    [[ "${DRY_RUN:-false}" == true ]] || { mkdir -p "${checked%/*}" && : > "$checked"; } || true
+    return 0
+}
+migrate_ydotool_enable
+
 # Earlier releases exported LIBVA_DRIVER_NAME=nvidia, GBM_BACKEND=nvidia-drm,
 # NVD_BACKEND=direct, and (pre-Jun-2026) __GLX_VENDOR_LIBRARY_NAME=nvidia
 # session-wide in custom/env.lua. Exporting them globally corrupts
