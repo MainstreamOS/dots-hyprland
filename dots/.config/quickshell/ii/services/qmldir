@@ -61,6 +61,7 @@ singleton SystemInfo 1.0 SystemInfo.qml
 singleton TaskbarApps 1.0 TaskbarApps.qml
 singleton TimerService 1.0 TimerService.qml
 singleton Todo 1.0 Todo.qml
+singleton TouchTyping 1.0 TouchTyping.qml
 singleton TouchpadAutoDisable 1.0 TouchpadAutoDisable.qml
 singleton TrayIconCapture 1.0 TrayIconCapture.qml
 singleton TrayService 1.0 TrayService.qml

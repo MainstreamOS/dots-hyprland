@@ -96,6 +96,8 @@ fi
 BRIDGE_SRC="$(dirname "$GREETER_SRC")/pixie-sddm-keyboard-bridge.sh"
 if [[ -f "$BRIDGE_SRC" ]]; then
     install -m755 "$BRIDGE_SRC" /usr/local/bin/pixie-sddm-keyboard-bridge.sh
+    install -m755 "$(dirname "$GREETER_SRC")/../../dots/.config/quickshell/ii/scripts/keyboard/touch-keyboard.py" /usr/local/bin/mainstream-touch-keyboard \
+        || warn "Touch keyboard helper not installed; the login screen won't offer a touch keyboard"
     # The bridge and the greeter meet in a directory under /run that root
     # creates at boot; created now as well so the next login does not wait
     # for a reboot.

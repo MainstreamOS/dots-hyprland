@@ -164,6 +164,10 @@ Singleton {
     }
     property bool regionSelectorOpen: false
     property bool screenLocked: false
+    // The monitor whose lock screen has the touch keyboard open, and how much of its bottom
+    // that and the password box take, so the clock behind them can move up.
+    property string lockKeyboardScreen: ""
+    property real lockKeyboardSpace: 0
     // Any locker holding the session, including hyprlock, which useHyprlock and
     // hypridle start without screenLocked. Kept current only while watched.
     readonly property bool sessionLocked: root.screenLocked || root._compositorLocked

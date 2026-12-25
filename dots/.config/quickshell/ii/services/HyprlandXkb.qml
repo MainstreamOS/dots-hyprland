@@ -24,6 +24,8 @@ Singleton {
     // keyboard. Every other device is kept on its index.
     property string mainKeyboardName: ""
     property int mainLayoutIndex: 0
+    // Its layouts|variants|options as Hyprland spells them, for the lock screen's keyboard.
+    property string mainKeymap: ""
     // What the previous devices query found in effect. The event path updates
     // currentLayoutName ahead of the query, so a switch is judged against this.
     property string fetchedLayoutName: ""
@@ -129,6 +131,7 @@ Singleton {
                     root.mainKeyboardName = main["name"] || "";
                     root.mainLayoutIndex = main["active_layout_index"] || 0;
                     root.layoutCodes = (main["layout"] || "").split(",").filter(Boolean);
+                    root.mainKeymap = [main["layout"], main["variant"], main["options"]].map(s => s || "").join("|");
                     root.currentLayoutName = main["active_keymap"];
                     // The layout you switch to leads the list: a fetch that finds
                     // the real keyboard on a different layout than last time is

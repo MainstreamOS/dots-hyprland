@@ -23,6 +23,32 @@ MouseArea {
     property bool showInputField: active || context.currentText.length > 0
     readonly property bool requirePasswordToPower: Config.options.lock.security.requirePasswordToPower
 
+    // The touch keyboard, open on one monitor at a time
+    readonly property bool keyboardOpen: Screen.name !== "" && GlobalStates.lockKeyboardScreen === Screen.name
+    readonly property bool keyboardOffered: TouchTyping.offered || GlobalStates.oskOpen
+    readonly property real keyHeight: Math.min(54 * Appearance.font.uiTextScale, (root.height * 0.45 - 16) / 5)
+    readonly property real keyboardHeight: root.keyHeight * 5 + 16
+    function openKeyboard() {
+        GlobalStates.lockKeyboardScreen = Screen.name;
+        // The button took the focus, and a real keyboard has to go on working.
+        root.forceFieldFocus();
+    }
+    function closeKeyboard() {
+        GlobalStates.lockKeyboardScreen = "";
+    }
+    Binding {
+        when: root.keyboardOpen
+        target: GlobalStates
+        property: "lockKeyboardSpace"
+        value: root.keyboardHeight + mainIsland.height + 12 * 2
+        restoreMode: Binding.RestoreNone
+    }
+    // The power buttons act on one touch, too close to the number row to leave there.
+    property real sideOpacity: root.keyboardOpen ? 0 : 1
+    Behavior on sideOpacity {
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+    }
+
     // Force focus on entry
     function forceFieldFocus() {
         passwordBox.forceActiveFocus();
@@ -264,8 +290,8 @@ MouseArea {
         }
         width: Math.min(Appearance.sizes.mediaControlsWidth, parent.width * 0.85)
         height: root.hasActivePlayer ? Appearance.sizes.mediaControlsHeight : 0
-        visible: root.hasActivePlayer && root.activePlayer !== null
-        opacity: root.hasActivePlayer && root.activePlayer !== null ? 1 : 0
+        visible: opacity > 0
+        opacity: root.hasActivePlayer && root.activePlayer !== null && !root.keyboardOpen ? 1 : 0
         
         Behavior on anchors.verticalCenterOffset {
             NumberAnimation {
@@ -317,7 +343,7 @@ MouseArea {
         anchors {
             horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom
-            bottomMargin: 20
+            bottomMargin: root.keyboardOpen ? root.keyboardHeight + 12 : 20
         }
         Behavior on anchors.bottomMargin {
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
@@ -504,8 +530,11 @@ MouseArea {
 
             Keys.onPressed: event => {
                 root.context.resetClearTimer();
+                // Only a real keyboard gets here: the touch one writes into the box itself.
+                if (event.text >= " ")
+                    root.closeKeyboard();
             }
-            
+
             layer.enabled: true
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
@@ -584,13 +613,22 @@ MouseArea {
             rightMargin: 10
         }
         scale: root.toolbarScale
-        opacity: root.toolbarOpacity
+        opacity: root.toolbarOpacity * root.sideOpacity
+        enabled: !root.keyboardOpen
 
         // Username
         IconAndTextPair {
             Layout.leftMargin: 8
             icon: "account_circle"
             text: SystemInfo.username
+        }
+
+        // Opens the touch keyboard, in place of the keyboard icon beside the layout
+        IconToolbarButton {
+            visible: root.keyboardOffered
+            text: "keyboard"
+            Accessible.name: Translation.tr("On-screen keyboard")
+            onClicked: root.openKeyboard()
         }
 
         // Keyboard layout (Xkb)
@@ -606,6 +644,7 @@ MouseArea {
 
                 MaterialSymbol {
                     id: keyboardIcon
+                    visible: !root.keyboardOffered
                     anchors.verticalCenter: parent.verticalCenter
                     fill: 1
                     text: "keyboard_alt"
@@ -645,7 +684,8 @@ MouseArea {
         }
 
         scale: root.toolbarScale
-        opacity: root.toolbarOpacity
+        opacity: root.toolbarOpacity * root.sideOpacity
+        enabled: !root.keyboardOpen
 
         IconAndTextPair {
             visible: Battery.available
@@ -670,6 +710,78 @@ MouseArea {
             id: rebootButton
             text: "restart_alt"
             targetAction: LockContext.ActionEnum.Reboot
+        }
+    }
+
+    Loader {
+        // How far it has slid in; it stays loaded until it's back out.
+        property real shown: root.keyboardOpen ? 1 : 0
+        Behavior on shown {
+            animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
+        }
+        active: shown > 0
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            bottom: parent.bottom
+            bottomMargin: -(1 - shown) * height
+        }
+        width: Math.min(root.width, 13 * 84 + 16)
+        height: root.keyboardHeight
+        sourceComponent: LockKeyboard {}
+    }
+
+    component LockKeyboard: Rectangle {
+        color: Appearance.m3colors.m3surfaceContainer
+        topLeftRadius: RoundedCorners.on ? Appearance.rounding.windowRounding : 0
+        topRightRadius: RoundedCorners.on ? Appearance.rounding.windowRounding : 0
+
+        Process {
+            id: keysProc
+            command: ["python3", "-I", TouchTyping.scriptPath, "keys", ...HyprlandXkb.mainKeymap.split("|")]
+            running: true
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        keys.layouts = JSON.parse(text);
+                    } catch (e) {
+                        // Stays on US, which it starts with.
+                    }
+                }
+            }
+        }
+        Connections {
+            target: HyprlandXkb
+            function onMainKeymapChanged() {
+                keysProc.running = false;
+                keysProc.running = true;
+            }
+        }
+
+        TouchKeyboard {
+            id: keys
+            field: passwordBox
+            anchors.fill: parent
+            anchors.margins: 8
+            enabled: !root.context.unlockInProgress
+            layoutIndex: HyprlandXkb.mainLayoutIndex
+            keyHeight: root.keyHeight
+            radius: Appearance.rounding.small
+            textSize: Math.min(Appearance.font.pixelSize.huge, root.keyHeight * 0.45)
+            hintSize: Appearance.font.pixelSize.smaller
+            fontFamily: Appearance.font.family.main
+            iconFamily: Appearance.font.family.iconMaterial
+            icons: ({ shift: "shift", caps: "shift_lock", backspace: "backspace", enter: "arrow_right_alt", left: "chevron_left", right: "chevron_right", layout: "language", hide: "keyboard_hide" })
+            keyColor: Appearance.m3colors.m3surfaceContainerHighest
+            actionColor: Appearance.colors.colSecondaryContainer
+            downColor: Appearance.colors.colPrimaryContainerActive
+            activeColor: Appearance.colors.colPrimary
+            textColor: Appearance.m3colors.m3onSurface
+            activeTextColor: Appearance.colors.colOnPrimary
+            hintColor: Appearance.m3colors.m3onSurfaceVariant
+
+            onTouched: root.context.resetClearTimer()
+            onAccepted: root.context.tryUnlock()
+            onDismissed: root.closeKeyboard()
         }
     }
 

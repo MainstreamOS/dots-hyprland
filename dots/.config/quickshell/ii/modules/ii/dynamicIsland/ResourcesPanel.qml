@@ -17,7 +17,7 @@ ColumnLayout {
     readonly property bool showUtilButtons: Config.options.bar.utilButtons.showScreenSnip
         || Config.options.bar.utilButtons.showScreenRecord
         || Config.options.bar.utilButtons.showColorPicker
-        || Config.options.bar.utilButtons.showKeyboardToggle
+        || TouchTyping.onBar
         || Config.options.bar.utilButtons.showMicToggle
         || Config.options.bar.utilButtons.showDarkModeToggle
         || Config.options.bar.utilButtons.showPerformanceProfileToggle

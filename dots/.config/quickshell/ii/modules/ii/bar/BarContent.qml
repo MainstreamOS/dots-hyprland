@@ -19,6 +19,9 @@ Item { // Bar content region
     property real useShortenedForm: (Appearance.sizes.barHellaShortenScreenWidthThreshold >= screen?.width) ? 2 : (Appearance.sizes.barShortenScreenWidthThreshold >= screen?.width) ? 1 : 0
     readonly property int centerSideModuleWidth: (useShortenedForm == 2) ? Appearance.sizes.barCenterSideModuleWidthHellaShortened : (useShortenedForm == 1) ? Appearance.sizes.barCenterSideModuleWidthShortened : Appearance.sizes.barCenterSideModuleWidth
 
+    // Where these don't fit, the keyboard's is still shown when it's called for.
+    readonly property bool utilButtonsFit: Config.options.bar.verbose && root.useShortenedForm === 0
+
     // Modules that render without a surrounding pill (they carry their own
     // background or fill the available width).
     readonly property var chromelessModules: ["activeWindow", "timers", "releaseUpdates"]
@@ -38,7 +41,7 @@ Item { // Bar content region
         case "media": return comp_media;
         case "workspaces": return comp_workspaces;
         case "clock": return comp_clock;
-        case "utilButtons": return comp_utilButtons;
+        case "utilButtons": return root.utilButtonsFit ? comp_utilButtons : comp_keyboardButton;
         case "battery": return comp_battery;
         case "indicators": return comp_indicators;
         case "volume": return comp_volume;
@@ -65,7 +68,7 @@ Item { // Bar content region
         case "media": return root.useShortenedForm < 2;
         case "network": return root.useShortenedForm < 2;
         case "phone": return root.useShortenedForm < 2 && Phone.device !== null && Config.options.bar.island.phoneIntegration;
-        case "utilButtons": return Config.options.bar.verbose && root.useShortenedForm === 0;
+        case "utilButtons": return root.utilButtonsFit || TouchTyping.onBar;
         case "battery": return root.useShortenedForm < 2 && Battery.available;
         case "volume": return root.useShortenedForm === 0;
         case "weather": return root.useShortenedForm === 0;
@@ -410,6 +413,13 @@ Item { // Bar content region
     Component {
         id: comp_utilButtons
         UtilButtons {
+            Layout.alignment: Qt.AlignVCenter
+        }
+    }
+
+    Component {
+        id: comp_keyboardButton
+        KeyboardUtilButton {
             Layout.alignment: Qt.AlignVCenter
         }
     }

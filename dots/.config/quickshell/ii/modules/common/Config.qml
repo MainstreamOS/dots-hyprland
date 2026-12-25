@@ -847,6 +847,7 @@ Singleton {
                     property bool showColorPicker: false
                     property bool showMicToggle: true
                     property bool showKeyboardToggle: false
+                    property bool autoKeyboardToggle: true // Show it on its own with a touchscreen or no keyboard
                     property bool showDarkModeToggle: false
                     property bool showPerformanceProfileToggle: false
                     property bool showScreenRecord: true

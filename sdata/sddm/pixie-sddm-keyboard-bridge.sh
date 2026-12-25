@@ -11,7 +11,8 @@
 # It does two things, forever:
 #
 #   - publishes the keyboard layout Hyprland is currently typing in to $STATE,
-#     which the greeter polls;
+#     which the greeter polls. Along with it goes whether this machine calls for
+#     a touch keyboard, and if so $KEYS holds what its keys type;
 #   - watches $REQUEST for a layout the user picked, and applies it.
 #
 # Applying goes through hyprctl eval, because the config is Lua and hyprctl
@@ -30,6 +31,9 @@ RUN_DIR="${PIXIE_KB_DIR:-/run/mainstream-greeter}"
 STATE="$RUN_DIR/state"
 REQUEST="$RUN_DIR/request"
 PICK="$RUN_DIR/pick"
+KEYS="$RUN_DIR/keys"
+DEVICES="${PIXIE_DEVICES:-/proc/bus/input/devices}"
+TOUCH_TOOL="${PIXIE_TOUCH_TOOL:-/usr/local/bin/mainstream-touch-keyboard}"
 
 if [[ ! -d "$RUN_DIR" ]] && ! mkdir -p "$RUN_DIR" 2>/dev/null; then
     printf '[pixie-kb-bridge] %s does not exist and cannot be created; is the tmpfiles entry installed?\n' "$RUN_DIR" >&2
@@ -54,6 +58,18 @@ compositor_alive() {
 compositor_alive || exit 0
 
 LAST_PUBLISHED=""
+LAST_DEVICES=""
+TOUCH=0
+
+# The answer only changes as devices come and go, so it's only asked for again then.
+check_touch() {
+    local devices
+    devices=$(< "$DEVICES") 2>/dev/null
+    [[ "$devices" != "$LAST_DEVICES" ]] || return 0
+    LAST_DEVICES="$devices"
+    TOUCH=$(python3 -I "$TOUCH_TOOL" offered "$DEVICES" 2>/dev/null)
+    [[ "$TOUCH" == 1 ]] || TOUCH=0
+}
 
 # Written as one whole file rather than appended to, so a reader that catches it
 # mid-write sees either the old snapshot or the new one, never half of each.
@@ -79,13 +95,18 @@ publish_state() {
     active_layout="${layout_list[$index]:-${layout_list[0]:-us}}"
     active_variant="${variant_list[$index]:-}"
 
-    current="$active_layout|$active_variant"
+    check_touch
+    current="$active_layout|$active_variant|$TOUCH"
     if [[ "$current" == "$LAST_PUBLISHED" && -f "$STATE" ]]; then
         return 0
     fi
 
+    if [[ "$TOUCH" == 1 ]]; then
+        python3 -I "$TOUCH_TOOL" keys "$layouts" "$variants" > "$KEYS.tmp" 2>/dev/null \
+            && mv -f "$KEYS.tmp" "$KEYS"
+    fi
     tmp=$(mktemp "$RUN_DIR/.state.XXXXXX") || return 1
-    printf 'activeLayout = %s\nactiveVariant = %s\n' "$active_layout" "$active_variant" > "$tmp"
+    printf 'activeLayout = %s\nactiveVariant = %s\ntouchKeyboard = %s\n' "$active_layout" "$active_variant" "$TOUCH" > "$tmp"
     chmod 644 "$tmp"
     mv -f "$tmp" "$STATE"
     LAST_PUBLISHED="$current"
@@ -117,14 +138,14 @@ apply_request() {
     : > "$REQUEST"
 }
 
-trap 'rm -f "$STATE" "$REQUEST"; exit 0' TERM INT HUP
+trap 'rm -f "$STATE" "$REQUEST" "$KEYS"; exit 0' TERM INT HUP
 
 # A poll rather than an inotify watch: inotify-tools is not something the
 # greeter image is guaranteed to carry, and half a second is well inside what
 # reads as instant for someone clicking a menu. Publishing every tick also
 # catches a layout changed by anything other than the picker.
 while :; do
-    compositor_alive || { rm -f "$STATE" "$REQUEST"; exit 0; }
+    compositor_alive || { rm -f "$STATE" "$REQUEST" "$KEYS"; exit 0; }
     [[ -s "$REQUEST" ]] && apply_request
     publish_state
     sleep 0.5

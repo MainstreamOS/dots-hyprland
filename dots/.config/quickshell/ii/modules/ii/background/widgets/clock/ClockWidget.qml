@@ -20,10 +20,13 @@ AbstractBackgroundWidget {
     readonly property bool forceCenter: (GlobalStates.screenLocked && Config.options.lock.centerClock)
     readonly property bool shouldShow: (!Config.options.background.widgets.clock.showOnlyWhenLocked || GlobalStates.screenLocked)
     property bool hasActiveMusic: false
-    readonly property real musicOffset: hasActiveMusic ? -90 : 0 // Move up by 90px to center with music box (which is 180px below center)
+    // What the lock screen's touch keyboard leaves free above it. The music box is gone then.
+    readonly property bool keyboardOpen: GlobalStates.screenLocked && GlobalStates.lockKeyboardScreen === Screen.name
+    readonly property real freeHeight: root.screenHeight - (keyboardOpen ? GlobalStates.lockKeyboardSpace : 0)
+    readonly property real musicOffset: hasActiveMusic && !keyboardOpen ? -90 : 0 // Move up by 90px to center with music box (which is 180px below center)
     needsColText: clockStyle === "digital"
     x: forceCenter ? ((root.screenWidth - root.width) / 2) : placeX
-    y: forceCenter ? ((root.screenHeight - root.height) / 2 + musicOffset) : placeY
+    y: forceCenter ? ((root.freeHeight - root.height) / 2 + musicOffset) : keyboardOpen ? Math.min(placeY, Math.max(0, root.freeHeight - root.height)) : placeY
     visibleWhenLocked: true
     
     Behavior on y {

@@ -768,6 +768,18 @@ ContentPage {
                     Config.options.bar.utilButtons.showScreenRecord = checked;
                 }
             }
+            ConfigSwitch {
+                buttonIcon: "keyboard_external_input"
+                text: Translation.tr("Automatic keyboard toggle")
+                enabled: !Config.options.bar.utilButtons.showKeyboardToggle
+                checked: Config.options.bar.utilButtons.autoKeyboardToggle
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.autoKeyboardToggle = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.")
+                }
+            }
         }
     }
 

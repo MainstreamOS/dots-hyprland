@@ -41,7 +41,7 @@ Item {
     // written back is normalized to id + enabled.
     readonly property var retiredModules: Config.retiredBarModules
     // Widgets with no vertical rendering: dimmed in the lists and left out of the pills while the bar is vertical.
-    readonly property var verticalUnsupported: ["activeWindow", "activeWindowPill", "utilButtons", "weather", "timers", "releaseUpdates"]
+    readonly property var verticalUnsupported: ["activeWindow", "activeWindowPill", "weather", "timers", "releaseUpdates"]
 
     property var dragInfo: null   // { section, gi, wi, id }
     property var dragMeta: null

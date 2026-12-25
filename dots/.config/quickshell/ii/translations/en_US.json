@@ -4012,5 +4012,8 @@
   "They don't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once they're ready, they'll be back the next time you log in.": "They don't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once they're ready, they'll be back the next time you log in.",
   "It doesn't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once it's ready, it'll be back the next time you log in.": "It doesn't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once it's ready, it'll be back the next time you log in.",
   "They now work with the new version of Hyprland.": "They now work with the new version of Hyprland.",
-  "It now works with the new version of Hyprland.": "It now works with the new version of Hyprland."
+  "It now works with the new version of Hyprland.": "It now works with the new version of Hyprland.",
+  "Automatic keyboard toggle": "Automatic keyboard toggle",
+  "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.": "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.",
+  "Touch keyboard for the login screen": "Touch keyboard for the login screen"
 }

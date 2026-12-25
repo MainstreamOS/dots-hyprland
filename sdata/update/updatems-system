@@ -503,6 +503,13 @@ if getent passwd sddm >/dev/null 2>&1; then
         /usr/local/bin/pixie-sddm-keyboard-bridge.sh \
         "$(t "SDDM keyboard bridge")"
 
+    # Tells the bridge when the login screen should offer a touch keyboard, and
+    # what its keys type. The lock screen runs the shell's own copy.
+    _install_file 0755 \
+        "$REPO_DIR/dots/.config/quickshell/ii/scripts/keyboard/touch-keyboard.py" \
+        /usr/local/bin/mainstream-touch-keyboard \
+        "$(t "Touch keyboard for the login screen")"
+
     # The bridge and the greeter meet in a directory under /run that root
     # creates at boot; created now as well so the next login does not wait
     # for a reboot.

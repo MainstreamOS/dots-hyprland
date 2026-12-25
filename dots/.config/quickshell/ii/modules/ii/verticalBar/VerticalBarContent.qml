@@ -19,8 +19,8 @@ Item { // Bar content region
     property var brightnessMonitor: Brightness.getMonitorForScreen(screen)
 
     // Widgets that have a vertical rendering. Inherently horizontal widgets
-    // (activeWindow, utilButtons, weather, timers) have no vertical form and
-    // are skipped on the vertical bar.
+    // (activeWindow, weather, timers) have no vertical form and are skipped on
+    // the vertical bar. Of the utility buttons only the keyboard's is there.
     // The bar's visible body is inset from the window by the floating gap,
     // matching barBackground's margins. The section columns consume it so
     // their pills stay the width of the bar they sit on, which is also the
@@ -127,6 +127,7 @@ Item { // Bar content region
         case "clock": return comp_clock;
         case "battery": return comp_battery;
         case "tray": return comp_tray;
+        case "utilButtons": return comp_keyboardButton;
         case "volume": return comp_volume;
         case "indicators": return comp_indicators;
         default: return null;
@@ -148,6 +149,7 @@ Item { // Bar content region
     function moduleVisible(name) {
         switch (name) {
         case "battery": return Battery.available;
+        case "utilButtons": return TouchTyping.onBar;
         case "phone": return Phone.device !== null && Config.options.bar.island.phoneIntegration;
         default: return true;
         }
@@ -279,6 +281,13 @@ Item { // Bar content region
             Layout.fillWidth: true
             Layout.fillHeight: false
             invertSide: Config?.options.bar.bottom
+        }
+    }
+
+    Component {
+        id: comp_keyboardButton
+        Bar.KeyboardUtilButton {
+            Layout.alignment: Qt.AlignHCenter
         }
     }
 

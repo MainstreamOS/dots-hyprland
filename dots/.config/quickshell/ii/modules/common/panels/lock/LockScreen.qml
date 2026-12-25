@@ -53,6 +53,8 @@ Scope {
             function onScreenLockedChanged() {
                 if (GlobalStates.screenLocked) {
                     lockContext.reset();
+                    // Whoever types on the desktop's keyboard needs one here as well.
+                    GlobalStates.lockKeyboardScreen = GlobalStates.oskOpen ? (Hyprland.focusedMonitor?.name ?? "") : "";
                     lockContext.refreshFingerprintCheck();
                     lockContext.tryFingerUnlock();
                 }
