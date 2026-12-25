@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that a Hyprland plugin built for another version is never left where anything can load it:
-the login check, the hot corner, the rebuild scripts, and the load line older installers wrote into
-custom/general.lua. Requires Lua; runs against stubs, so it never contacts the compositor.
+the login check, the hot corner, the rebuild scripts, account repair, and the load line older
+installers wrote into custom/general.lua. Requires Lua; runs against stubs, so it never contacts the compositor.
 """
 from pathlib import Path
 import re
@@ -209,6 +209,49 @@ _hyprland_stamp_version() {{ echo 0.58.0-1; }}
                 (self.plugins / file).write_text('built earlier\n')
                 out = subprocess.run(['bash', '-c', script], env=self.env, capture_output=True)
                 self.assertEqual(out.returncode == 0, kept, out.stderr)
+
+    def test_account_repair(self):
+        source = (ROOT / 'sdata/lib/provision-user.sh').read_text()
+        text = function(source, '_pu_copy_as') + function(source, 'provision_plugins')
+        text = text.replace('/var/lib/hyprland-plugins', f'{self.home}/state').replace('/home/*', f'{self.home}/others/*')
+        log, donor = self.home / 'log', self.home / 'others/admin/.local/share/hyprland/plugins'
+        # Every change has to go through _pu_as, which cannot open a /dev/stdin that belongs to root.
+        # AFTER_COPY is what happens between a new build and its stamp.
+        stubs = f'''set -euo pipefail
+_pu_as() {{ shift; [[ " $* " != *" /dev/stdin "* ]] || return 1; OWNER=1 "$@"; [[ "$*" != *"/hyprbars.so 755" ]] || eval "$AFTER_COPY"; }}
+mv() {{ [[ -v OWNER ]] || exit 9; command mv "$@"; }}; rm() {{ [[ -v OWNER ]] || exit 9; command rm "$@"; }}
+_pu_home() {{ echo "{self.home}"; }}; _pu_log() {{ :; }}; _pu_warn() {{ :; }}; _pu_trusted_dir() {{ :; }}
+id() {{ return 1; }}; provision_home_of() {{ :; }}; pacman() {{ return 1; }}; systemctl() {{ echo "$*" >> "{log}"; }}
+'''
+        reload = f'command mv "{self.plugins}/hyprbars.so" "{self.plugins}/hyprbars.so.stale"'
+        self.installed('0.58.0-1')
+        donor.mkdir(parents=True)
+        # What the account ends up with, whether a rebuild is asked for, and what the next login loads. The
+        # rebuild only sees accounts that still have the plugin or the one set aside.
+        for has_donor, after_copy, left, asked, loads in [(False, '', 'so.stale', 1, []),
+                                                          (True, '', 'so', 0, ['load hyprbars.so']),
+                                                          (True, reload, 'so.stale', 0, ['load hyprbars.so']),
+                                                          (True, 'return 1', 'so.stale', 1, [])]:
+            for start in [('so',), ('so.stale',), ('so', 'so.stale')]:
+                for built_for in ['0.57.2-5', '']:
+                    with self.subTest(has_donor=has_donor, after_copy=after_copy, start=start, built_for=built_for):
+                        self.clear()
+                        log.write_text('')
+                        self.plugin('hyprbars', built_for)
+                        for suffix in start:
+                            (self.plugins / f'hyprbars.{suffix}').write_text('old\n')
+                        if 'so' not in start:
+                            (self.plugins / 'hyprbars.so').unlink()
+                        if has_donor:
+                            (donor / 'hyprbars.so').write_text('new\n')
+                            (donor / 'hyprbars.so.builtfor').write_text('0.58.0-1\n')
+                        subprocess.run(['bash', '-c', stubs + text + 'if ! provision_plugins sam; then exit 1; fi'], check=True,
+                                       env=self.env | {'AFTER_COPY': after_copy}, capture_output=True)
+                        self.assertEqual(self.files(), [f'hyprbars.{left}'])
+                        self.assertEqual(log.read_text().count('start --no-block hyprbars-rebuild.service'), asked)
+                        self.assertEqual(self.start('0.58.0'), loads)
+                        if loads:
+                            self.assertEqual((self.plugins / 'hyprbars.so').read_text(), 'new\n')
 
     def migrate(self, text, dry_run='false'):
         target = self.custom / 'general.lua'

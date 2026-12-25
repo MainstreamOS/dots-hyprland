@@ -91,6 +91,12 @@ _pu_as() {  # $1 = user, rest = command
     setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups -- "$@"
 }
 
+# Copies a file its new owner may not be able to reach. cat reads it, since a
+# command running as the owner cannot open a /dev/stdin that belongs to root.
+_pu_copy_as() {  # $1 = user  $2 = source  $3 = destination  $4 = mode
+    _pu_as "$1" sh -c 'rm -f -- "$1" && cat > "$1" && chmod "$2" -- "$1"' sh "$3" "$4" < "$2"
+}
+
 # Whether a Lua file already sets something up. The shipped custom files carry
 # the same lines commented out as examples, and those must not count.
 _pu_lua_has() {  # $1 = user  $2 = text  $3 = file
@@ -390,7 +396,7 @@ provision_first_run() {  # $1 = user
 # to the login screen with nothing to read.
 #
 # A matching pair is copied from an account that already has one. Where none
-# exists the plugin is removed rather than left in place: a desktop without
+# exists the plugin is set aside rather than left in place: a desktop without
 # title bars is a far better outcome than an account nobody can log in to.
 provision_plugins() {  # $1 = user
     local u="$1" home want dir so stamp src found unit
@@ -416,8 +422,13 @@ provision_plugins() {  # $1 = user
     fi
     _pu_log "hyprland is $want"
 
-    for so in "$dir"/*.so; do
+    local -A seen=()
+    for so in "$dir"/*.so "$dir"/*.so.stale; do
         [[ -e "$so" ]] || continue
+        # The login check or a failed rebuild may have set it aside already.
+        so="${so%.stale}"
+        [[ -z "${seen["$so"]:-}" ]] || continue
+        seen["$so"]=1
         # Read as the owner, since the stamp is theirs to point at anything and
         # its first line goes into the log.
         stamp="$(_pu_as "$u" head -n1 -- "$so.builtfor" 2>/dev/null || true)"
@@ -426,6 +437,8 @@ provision_plugins() {  # $1 = user
             continue
         fi
         _pu_log "$(basename "$so"): stamp is ${stamp:-absent}, wanted $want"
+        # Kept under this name, since a rebuild only looks at accounts that have one or the other.
+        [[ ! -e "$so" ]] || _pu_as "$u" mv -fT -- "$so" "$so.stale"
         found=""
         local caller caller_home
         caller="$(id -un "${PKEXEC_UID:-}" 2>/dev/null || true)"
@@ -445,29 +458,26 @@ provision_plugins() {  # $1 = user
             found="$src"; break
         done
         if [[ -n "$found" ]]; then
-            # Root reads the build, which sits in a home the owner cannot
-            # enter, and the owner writes the copy from a pipe.
-            if cat -- "$found" | _pu_as "$u" install -m755 /dev/stdin "$so" \
-               && cat -- "$found.builtfor" | _pu_as "$u" install -m644 /dev/stdin "$so.builtfor"; then
+            if _pu_copy_as "$u" "$found" "$so" 755 && _pu_copy_as "$u" "$found.builtfor" "$so.builtfor" 644; then
+                # Gone means the login check set the new build aside before its stamp was written.
+                [[ ! -e "$so" ]] || _pu_as "$u" rm -f -- "$so.stale"
                 _pu_log "$(basename "$so"): replaced from $found"
-            else
-                _pu_as "$u" rm -f -- "$so" "$so.builtfor"
-                _pu_warn "$(basename "$so"): could not be replaced from $found, removed so the session can start"
+                continue
             fi
-        else
             _pu_as "$u" rm -f -- "$so" "$so.builtfor"
-            _pu_log "$(basename "$so"): no matching build anywhere, removed so the session can start"
-            # Nobody on this machine has a usable copy, so ask the rebuild that
-            # owns this plugin to run now rather than leaving the account
-            # without it until the timer's next daily tick. Started without
-            # blocking, because that rebuild clones and compiles and an account
-            # should not be held open for minutes waiting on it.
-            unit="$(basename "$so" .so)-rebuild.service"
-            if command -v systemctl >/dev/null 2>&1 && systemctl cat "$unit" >/dev/null 2>&1; then
-                systemctl start --no-block "$unit" 2>/dev/null \
-                    && _pu_log "$unit asked to rebuild it" \
-                    || _pu_warn "could not ask $unit to run"
-            fi
+            _pu_warn "$(basename "$so"): could not be replaced from $found, removed so the session can start"
+        else
+            _pu_log "$(basename "$so"): no matching build anywhere, set aside so the session can start"
+        fi
+        # Ask the rebuild that owns this plugin to run now rather than leaving
+        # the account without it until the timer's next daily tick. Started
+        # without blocking, because that rebuild clones and compiles and an
+        # account should not be held open for minutes waiting on it.
+        unit="$(basename "$so" .so)-rebuild.service"
+        if command -v systemctl >/dev/null 2>&1 && systemctl cat "$unit" >/dev/null 2>&1; then
+            systemctl start --no-block "$unit" 2>/dev/null \
+                && _pu_log "$unit asked to rebuild it" \
+                || _pu_warn "could not ask $unit to run"
         fi
     done
 }
@@ -826,8 +836,8 @@ provision_user_home() {  # $1 = user  $2 = "fresh" when the account was just cre
     done
     _pu_log "root-owned paths left in home: $(find "$home" ! -user "$u" -printf . 2>/dev/null | wc -c)"
     local so
-    for so in "$home"/.local/share/hyprland/plugins/*.so; do
-        [[ -e "$so" ]] && _pu_log "plugin   $(basename "$so") builtfor=$(_pu_as "$u" head -n1 -- "$so.builtfor" 2>/dev/null || echo NONE)"
+    for so in "$home"/.local/share/hyprland/plugins/*.so{,.stale}; do
+        [[ -e "$so" ]] && _pu_log "plugin   $(basename "$so") builtfor=$(_pu_as "$u" head -n1 -- "${so%.stale}.builtfor" 2>/dev/null || echo NONE)"
     done
     # The caller decides what to do about a half-built home, and it can only
     # decide if it is told. Until this said so, a provision that failed
