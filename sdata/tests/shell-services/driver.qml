@@ -194,6 +194,39 @@ ShellRoot {
         }});
     }
 
+    function noticesCase() {
+        const failed = version => `state=failed\nhyprland_version=${version}\nlast_attempt=now\n`;
+        const recovered = "state=recovered\nrecovered_from=1.0.0-1\nhyprland_version=1.0.0-1\n";
+        // set: files to write before a look; expected: every title shown so far.
+        const look = (what, set, expected) => {
+            t.step({ after: 50, then: () => {
+                for (const name in set) t.writeCtl(name, set[name]);
+                PluginNotices.check();
+            }});
+            t.step({ after: 700, then: () => {
+                t.eq(t.calls("notify-send").map(line => line.slice(12)).sort(), expected.slice().sort(), what);
+            }});
+        };
+        const bars = "Title bars aren't available right now", overview = "The scrolling overview isn't available right now";
+        const said = [];
+        PluginNotices.statusDir = t.ctl;
+        t.step({ until: () => Config.ready, then: () => {} });
+        look("nothing while Hyprland can't be asked", { "hyprbars/status": failed("1.0.0-1") }, said);
+        look("nothing while the old plugin still runs after an update", { "plugins": "hyprbars scrolloverview" }, said);
+        look("title bars are missing", { "plugins": "scrolloverview" }, [bars]);
+        look("not said twice for one version", {}, [bars]);
+        look("the overview is missing too", { "plugins": "", "scrolloverview/status": failed("1.0.0-1") }, [bars, overview]);
+        look("fixed, but not loaded before the next login", { "hyprbars/status": recovered }, [bars, overview]);
+        look("back", { "plugins": "hyprbars" }, [bars, overview, "Title bars are working again"]);
+        look("back is said once", {}, [bars, overview, "Title bars are working again"]);
+        look("the next version breaks it again", { "plugins": "", "hyprbars/status": failed("1.1.0-1") },
+            [bars, overview, "Title bars are working again", bars]);
+        look("title bars switched off by choice", { "../config/hypr/custom/titlebars.enabled": "0", "hyprbars/status": failed("1.2.0-1") },
+            [bars, overview, "Title bars are working again", bars]);
+        look("and on again once they work", { "../config/hypr/custom/titlebars.enabled": "1", "plugins": "hyprbars" },
+            [bars, overview, "Title bars are working again", bars]);
+    }
+
     function phoneCase() {
         t.step({ until: () => Config.ready, then: () => { PhoneCalls.alertsWanted = true; } });
         t.step({ until: () => PhoneCalls.probeCompleted, then: () => {
@@ -291,6 +324,7 @@ ShellRoot {
             "disk": t.diskCase,
             "phone": t.phoneCase,
             "gpu": t.gpuCase,
+            "notices": t.noticesCase,
         };
         if (!cases[t.caseName]) {
             t.fail(`no case named "${t.caseName}"`);

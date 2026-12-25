@@ -1,7 +1,7 @@
 #!/bin/bash
 # Stands in for hyprctl: logs each call and answers from canned JSON. The test switches
 # activeworkspace to "unsafe state" (as with no monitor focused) and moves the bar's
-# reserved space through files in $SVC_CTL.
+# reserved space through files in $SVC_CTL, and names the loaded plugins in $SVC_CTL/plugins.
 echo "hyprctl $*" >> "$SVC_CTL/calls.log"
 reserved=40
 [[ -r "$SVC_CTL/reserved" ]] && reserved=$(<"$SVC_CTL/reserved")
@@ -25,6 +25,15 @@ if [[ "$1" == "--batch" ]]; then
     answer "${part#j/}"
   done
   echo
+elif [[ "$*" == "plugin list -j" ]]; then
+  [[ -e "$SVC_CTL/plugins" ]] || exit 1
+  separator=
+  printf '['
+  for name in $(<"$SVC_CTL/plugins"); do
+    printf '%s\n{\n    "name": "%s",\n    "description": "A plugin, not scrolloverview or hyprbars"\n}' "$separator" "$name"
+    separator=,
+  done
+  printf ']\n'
 elif [[ "$1" == "-j" ]]; then
   answer "$2"
   echo

@@ -47,6 +47,7 @@ singleton Notifications 1.0 Notifications.qml
 singleton Phone 1.0 Phone.qml
 singleton PhoneCalls 1.0 PhoneCalls.qml
 singleton PhoneIntroduction 1.0 PhoneIntroduction.qml
+singleton PluginNotices 1.0 PluginNotices.qml
 singleton PolkitService 1.0 PolkitService.qml
 singleton Privacy 1.0 Privacy.qml
 singleton RecentApps 1.0 RecentApps.qml

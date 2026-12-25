@@ -1,0 +1,3 @@
+#!/bin/bash
+# Stands in for notify-send: logs the title.
+echo "notify-send ${*: -2:1}" >> "$SVC_CTL/calls.log"

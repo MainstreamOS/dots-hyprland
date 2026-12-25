@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Shell services that poll or start processes (HyprlandData, TimerService, DateTime,
-ResourceUsage, PhoneCalls, GpuUsage) run only as often as what they show needs.
+ResourceUsage, PhoneCalls, GpuUsage) run only as often as what they show needs, and PluginNotices
+says once that a plugin is missing and once that it's back.
 
 The cases in shell-services/driver.qml run against the real services in Quickshell, started
 offscreen with an empty environment, a home of its own, no session or system bus, and a PATH that
-holds nothing but stand-ins and a few plain tools. hyprctl, df and python3 are stand-ins that log
-their calls. Skipped when qs is not installed.
+holds nothing but stand-ins and a few plain tools. hyprctl, df, python3 and notify-send are
+stand-ins that log their calls. Skipped when qs is not installed.
 
 On a desktop in use, give it a memory cap:
     systemd-run --user --scope -q -p MemoryMax=4G python3 sdata/tests/shell-services.test.py
@@ -23,14 +24,14 @@ import qs_harness
 from qs_harness import QS, REAL
 
 KIT = Path(__file__).resolve().parent / 'shell-services'
-PLAYED = ['hyprctl', 'df', 'python3']
-QUIET = ['sudo', 'pkexec', 'run0', 'pacman', 'systemctl', 'quickshell', 'qs', 'notify-send', 'nmcli',
+PLAYED = ['hyprctl', 'df', 'python3', 'notify-send']
+QUIET = ['sudo', 'pkexec', 'run0', 'pacman', 'systemctl', 'quickshell', 'qs', 'nmcli',
          'curl', 'xdg-open', 'pacman-conf', 'which', 'fc-list', 'jq', 'upower', 'busctl', 'gsettings',
          'git', 'pidof', 'cava', 'lscpu', 'ddcutil', 'brightnessctl', 'nvidia-smi', 'lspci',
          'intel_gpu_top', 'pw-play', 'paplay', 'ffplay', 'wpctl', 'pactl', 'setxkbmap', 'id',
          'pkill', 'pgrep', 'loginctl', 'flock', 'setsid', 'systemd-inhibit', 'checkupdates']
-CASES = ['hyprland', 'stopwatch', 'uptime', 'disk', 'phone', 'gpu']
-WATCHED = re.compile(r'svctest|HyprlandData|TimerService|DateTime|ResourceUsage|PhoneCalls|GpuUsage|Cava')
+CASES = ['hyprland', 'stopwatch', 'uptime', 'disk', 'phone', 'gpu', 'notices']
+WATCHED = re.compile(r'svctest|HyprlandData|TimerService|DateTime|ResourceUsage|PhoneCalls|GpuUsage|Cava|PluginNotices')
 
 
 class Bench:
@@ -49,7 +50,8 @@ class Bench:
 
     def run_case(self, case):
         place = self.base / case
-        for name in ('home', 'config/illogical-impulse', 'state', 'cache', 'data', 'run', 'ctl'):
+        for name in ('home', 'config/illogical-impulse', 'config/hypr/custom', 'state', 'cache', 'data', 'run',
+                     'ctl/hyprbars', 'ctl/scrolloverview'):
             (place / name).mkdir(parents=True)
         (place / 'run').chmod(0o700)
         (place / 'ctl/calls.log').touch()

@@ -56,8 +56,8 @@
 #              keeps retrying every 24h until upstream catches up.
 #
 # Status file (/var/lib/scrolloverview/status):
-#   Written on state transitions, read by /usr/local/bin/scrolloverview-status-notify
-#   from the user's Hyprland session to show friendly desktop notifications.
+#   Written on state transitions, read by the shell's
+#   PluginNotices service, which shows the desktop notifications.
 #     state=failed     - last attempt failed; overview currently off
 #     state=recovered  - succeeded after a prior failure (one-shot, cleared
 #                        on next successful build)
@@ -70,9 +70,8 @@ CONFIG_FILE=/etc/scrolloverview.conf
 SRC_DIR=/var/cache/scrolloverview/src
 LAST_GOOD_FILE=/var/cache/scrolloverview/last-good-ref
 BUILD_LOG=/var/cache/scrolloverview/last-build.log
-# State file (read by scrolloverview-status-notify on Hyprland startup to
-# surface friendly desktop notifications). /var/lib instead of /var/cache
-# because this is state, not regenerable cache.
+# State file, read by the shell's PluginNotices service. /var/lib instead of
+# /var/cache because this is state, not regenerable cache.
 STATUS_DIR=/var/lib/scrolloverview
 STATUS_FILE="$STATUS_DIR/status"
 LOG_PFX="[scrolloverview-rebuild]"
@@ -225,7 +224,7 @@ auto_detect_refs() {
 }
 
 # ------------------------------------------------------------------
-# Status-file helpers (read by /usr/local/bin/scrolloverview-status-notify)
+# Status-file helpers
 # ------------------------------------------------------------------
 # A stale plugin built for an older Hyprland segfaults the compositor at
 # dlopen — a missing one only produces a load-error banner. When a rebuild
@@ -259,8 +258,7 @@ EOF
 #   * no prior status     -> nothing to do (file stays absent)
 #   * prior state=failed  -> write state=recovered (one-shot user notification)
 #   * prior state=recovered (or anything unrecognized) -> remove the file so
-#     the next run is a clean slate and the user-side notify script doesn't
-#     re-show stale "is back" messages.
+#     the next run is a clean slate.
 clear_or_recovered_status() {
     local hypr_ver="$1"
     [[ -f "$STATUS_FILE" ]] || return 0

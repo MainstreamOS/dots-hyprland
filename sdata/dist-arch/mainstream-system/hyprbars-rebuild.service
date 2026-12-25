@@ -20,10 +20,9 @@ IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 ExecStart=/usr/lib/mainstream/hyprbars/rebuild.sh
 # rebuild.sh handles its own signaling (writes /var/lib/hyprbars/status
-# on transitions; read by hyprbars-status-notify from the user session).
-# We don't want to flood `systemctl --failed` when upstream hasn't
-# shipped a compatible commit yet — that's reported via the status file
-# and a desktop notification, not as a unit failure.
+# on transitions; read by the shell's PluginNotices service). We don't
+# want to flood `systemctl --failed` when upstream hasn't shipped a
+# compatible commit yet: that's a desktop notification, not a unit failure.
 StandardOutput=journal
 StandardError=journal
 # Cap runtime so a runaway clone doesn't pile up, with room for a build

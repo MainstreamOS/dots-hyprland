@@ -4004,5 +4004,13 @@
   "Mainstream kept the remaining linux-t2 packages installed because %s still needs them.": "Mainstream kept the remaining linux-t2 packages installed because %s still needs them.",
   "Mainstream kept the remaining linux-t2 packages installed because %s still needs them, and left the [arch-mact2] repository enabled.": "Mainstream kept the remaining linux-t2 packages installed because %s still needs them, and left the [arch-mact2] repository enabled.",
   "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup until the Mainstream kernel has started twice.": "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup until the Mainstream kernel has started twice.",
-  "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup.": "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup."
+  "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup.": "Your Mac is already running the Mainstream kernel. linux-t2 stays in the boot menu as a backup.",
+  "Title bars aren't available right now": "Title bars aren't available right now",
+  "The scrolling overview isn't available right now": "The scrolling overview isn't available right now",
+  "Title bars are working again": "Title bars are working again",
+  "The scrolling overview is working again": "The scrolling overview is working again",
+  "They don't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once they're ready, they'll be back the next time you log in.": "They don't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once they're ready, they'll be back the next time you log in.",
+  "It doesn't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once it's ready, it'll be back the next time you log in.": "It doesn't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once it's ready, it'll be back the next time you log in.",
+  "They now work with the new version of Hyprland.": "They now work with the new version of Hyprland.",
+  "It now works with the new version of Hyprland.": "It now works with the new version of Hyprland."
 }

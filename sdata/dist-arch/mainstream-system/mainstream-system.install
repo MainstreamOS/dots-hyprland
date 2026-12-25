@@ -228,12 +228,7 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     rm -rf /usr/local/lib/hyprbars /usr/local/lib/scrolloverview
     rm -f /usr/local/bin/limine-restore-auto
     ln -sf /usr/bin/limine-restore-auto /usr/local/bin/limine-restore-auto
-    for n in hyprbars scrolloverview; do
-        if [ -f "/usr/local/bin/$n-status-notify" ] && [ ! -L "/usr/local/bin/$n-status-notify" ]; then
-            rm -f "/usr/local/bin/$n-status-notify"
-        fi
-        [ -e "/usr/local/bin/$n-status-notify" ] || ln -sf "/usr/bin/$n-status-notify" "/usr/local/bin/$n-status-notify"
-    done
+    rm -f /usr/local/bin/hyprbars-status-notify /usr/local/bin/scrolloverview-status-notify
     _fix_plugin_configs
     # The file manager tries ntfs-3g first for NTFS drives. Once, by the release
     # that brings it, and never over a file of the owner's, so removing it sticks.

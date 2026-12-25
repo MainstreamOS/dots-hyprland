@@ -387,37 +387,11 @@ _remove_legacy_plugin_timer(){
   try sudo systemctl disable --now "$name-rebuild.timer" 2>/dev/null
   try sudo rm -f "/etc/systemd/system/$name-rebuild.timer" "/etc/systemd/system/$name-rebuild.service"
 }
-_wire_plugin_status_notify(){
-  local name="$1"
-  local execs_lua="$2"
-  local notify_comment="$3"
-  local _notify_src="$REPO_ROOT/sdata/$name/$name-status-notify.sh"
-  local _notify_bin="/usr/local/bin/$name-status-notify"
-  if [[ -f "$_notify_src" ]]; then
-    echo -e "${STY_CYAN}[$0]: Installing $name status notifier...${STY_RST}"
-    try sudo install -Dm755 "$_notify_src" "$_notify_bin"
-    if [[ -f "$execs_lua" ]]; then
-      if ! grep -q "$name-status-notify" "$execs_lua"; then
-        {
-          echo ""
-          printf '%s\n' "$notify_comment"
-          echo "hl.on(\"hyprland.start\", function() hl.exec_cmd(\"$_notify_bin\") end)"
-        } >> "$execs_lua"
-        echo -e "${STY_BLUE}[$0]: Added $name-status-notify hl.on subscription to $execs_lua${STY_RST}"
-      else
-        echo -e "${STY_BLUE}[$0]: $execs_lua already runs $name-status-notify; skipping.${STY_RST}"
-      fi
-    else
-      mkdir -p "$(dirname "$execs_lua")"
-      {
-        echo "-- Hyprland custom start-up commands (managed by dots-hyprland)"
-        echo ""
-        printf '%s\n' "$notify_comment"
-        echo "hl.on(\"hyprland.start\", function() hl.exec_cmd(\"$_notify_bin\") end)"
-      } > "$execs_lua"
-      echo -e "${STY_BLUE}[$0]: Created $execs_lua with $name-status-notify entry${STY_RST}"
-    fi
-  fi
+# The shell shows these notices itself (services/PluginNotices.qml).
+_drop_plugin_status_notify(){
+  local execs_lua="$HOME/.config/hypr/custom/execs.lua"
+  try sudo rm -f "/usr/local/bin/$1-status-notify"
+  [[ ! -f "$execs_lua" ]] || try sed -i "/hl\.exec_cmd(\"\/usr\/local\/bin\/$1-status-notify\")/d" "$execs_lua"
 }
 
 function setup_hyprland_plugins(){
@@ -493,19 +467,7 @@ function setup_hyprland_plugins(){
   # matching the archiso path. Disable + remove any copy left from an earlier run.
   _remove_legacy_plugin_timer "hyprbars"
 
-  # ---------------------------------------------------------------------------
-  # Install the user-side notification script and wire it into Hyprland's
-  # exec-once. Reads /var/lib/hyprbars/status (written by rebuild.sh on state
-  # transitions) and surfaces friendly desktop notifications:
-  #   * after a failed rebuild  -> "Title bars are off for now"
-  #   * after recovery          -> "Title bars are back"
-  # Wording deliberately avoids version numbers, "rebuild", or "plugin" so the
-  # user just sees a status update, not a build report.
-  # ---------------------------------------------------------------------------
-  _wire_plugin_status_notify "hyprbars" "$EXECS_LUA" \
-"-- Surface friendly desktop notifications when title bars are temporarily
--- off (after a Hyprland update) or come back. Reads /var/lib/hyprbars/status
--- written by the system-side hyprbars-rebuild service."
+  _drop_plugin_status_notify "hyprbars"
 }
 
 function setup_scrolloverview_plugin(){
@@ -560,20 +522,7 @@ function setup_scrolloverview_plugin(){
   # matching the archiso path. Disable + remove any copy left from an earlier run.
   _remove_legacy_plugin_timer "scrolloverview"
 
-  # ---------------------------------------------------------------------------
-  # Install the user-side notification script and wire it into Hyprland's
-  # exec-once. Reads /var/lib/scrolloverview/status (written by rebuild.sh on
-  # state transitions) and surfaces friendly desktop notifications:
-  #   * after a failed rebuild  -> "Workspace overview is off for now"
-  #   * after recovery          -> "Workspace overview is back"
-  # Wording deliberately avoids version numbers, "rebuild", or "plugin" so
-  # the user just sees a status update, not a build report.
-  # ---------------------------------------------------------------------------
-  _wire_plugin_status_notify "scrolloverview" "$HOME/.config/hypr/custom/execs.lua" \
-"-- Surface friendly desktop notifications when the workspace overview is
--- temporarily off (after a Hyprland update) or comes back. Reads
--- /var/lib/scrolloverview/status written by the system-side
--- scrolloverview-rebuild service."
+  _drop_plugin_status_notify "scrolloverview"
 }
 
 function install_google_sans_flex(){
