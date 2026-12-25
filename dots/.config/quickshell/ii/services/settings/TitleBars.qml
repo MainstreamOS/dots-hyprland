@@ -11,11 +11,11 @@ import Quickshell.Io
  * TitleBars — single source of truth for the hyprbars (Hyprland window
  * title bars) plugin toggle.
  *
- * The plugin is ALWAYS loaded (general.lua loads it unconditionally) and is
- * never unloaded at runtime: a runtime `hyprctl plugin unload` leaves a
- * dangling mouse-move hook that segfaults the compositor. On/off is instead a
- * flag file — ~/.config/hypr/custom/titlebars.enabled ("1"/"0", absent = on)
- * — which general.lua reads on every reload to set plugin:hyprbars:enabled,
+ * hyprland/plugins.lua loads the plugin whenever it matches the installed
+ * Hyprland, on or off, and it is never unloaded at runtime: a runtime
+ * `hyprctl plugin unload` leaves a dangling mouse-move hook that segfaults the
+ * compositor. On/off is instead a flag file — ~/.config/hypr/custom/titlebars.enabled ("1"/"0", absent = on)
+ * — which plugins.lua reads on every reload to set plugin:hyprbars:enabled,
  * bar_height, and the buttons. setEnabled() writes the flag and runs
  * `hyprctl reload` (which keeps the .so loaded, so no dangling hook).
  *
@@ -25,7 +25,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // On/off persists in this flag file ("1"/"0", absent = on); general.lua
+    // On/off persists in this flag file ("1"/"0", absent = on); plugins.lua
     // reads it on every reload to drive plugin:hyprbars:enabled.
     readonly property string flagPath: `${FileUtils.trimFileProtocol(Directories.config)}/hypr/custom/titlebars.enabled`
 
@@ -50,7 +50,7 @@ Singleton {
     }
 
     // Flip the title-bars plugin on or off. Persists the flag, then reloads
-    // Hyprland — general.lua re-reads the flag and applies enabled/height/
+    // Hyprland — plugins.lua re-reads the flag and applies enabled/height/
     // buttons. The plugin is NEVER unloaded (reload keeps the .so loaded), so
     // there is no dangling mouse hook and no compositor crash.
     function setEnabled(value) {

@@ -7,12 +7,11 @@ temporary HOME, so it never touches the live desktop or compositor.
 import importlib.util
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / 'dots/.config'
+from lua_harness import CONFIG, lua
+
 SCRIPT = CONFIG / 'quickshell/ii/scripts/hyprland/windowrules.py'
 
 spec = importlib.util.spec_from_file_location('windowrules', SCRIPT)
@@ -26,16 +25,10 @@ def run_lua(home, source, hyprbars_loaded=True):
         if hyprbars_loaded else
         'hl.plugin = { load = function() end }'
     )
-    stub = f'''
-package.path = "{CONFIG}/hypr/?.lua;" .. package.path
-local function anything()
-    local t = {{}}
-    return setmetatable(t, {{ __index = function() return t end, __call = function() return t end }})
-end
+    record = f'''
 rules = {{}}
 configs = {{}}
 buttons = {{}}
-hl = anything()
 hl.window_rule = function(r)
     if not {str(hyprbars_loaded).lower()} and r["hyprbars:no_bar"] ~= nil then
         error("hl.window_rule: unknown field 'hyprbars:no_bar'")
@@ -44,19 +37,9 @@ hl.window_rule = function(r)
     return r
 end
 hl.config = function(c) configs[#configs + 1] = c end
-hl.get_config = function() return 1, nil end
 {plugin_stub}
 '''
-    proc = subprocess.run(
-        ['lua', '-'],
-        input=stub + source,
-        text=True,
-        capture_output=True,
-        env={'HOME': str(home), 'PATH': '/usr/bin:/bin'},
-    )
-    if proc.returncode != 0:
-        raise AssertionError(f'lua exited {proc.returncode}:\n{proc.stderr}')
-    return proc.stdout
+    return lua(home, record + source)
 
 
 class WindowRulesTitleBarTests(unittest.TestCase):

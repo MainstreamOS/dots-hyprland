@@ -2087,6 +2087,13 @@ else
 fi
 
 # Step 3: Update configuration files
+# Held before the repairs too: they edit files Hyprland watches, and it would reload the old config.
+if [[ "$DRY_RUN" == true ]]; then
+  log_info "[DRY-RUN] Would hold Hyprland's autoreload and the shell's reloading until the new files are all in place"
+else
+  exp_take_holds
+fi
+
 # Repairs to the machine's own files, before anything is compared against the
 # repository. The install path runs them too, but the old state they repair is
 # carried by the people who update.
@@ -2094,12 +2101,7 @@ if [[ -r "${REPO_ROOT}/sdata/lib/migrations.sh" ]]; then
   # shellcheck source=/dev/null
   source "${REPO_ROOT}/sdata/lib/migrations.sh"
   migrate_custom_general_plugin_block "${REPO_ROOT}"
-fi
-
-if [[ "$DRY_RUN" == true ]]; then
-  log_info "[DRY-RUN] Would hold Hyprland's autoreload and the shell's reloading until the new files are all in place"
-else
-  exp_take_holds
+  migrate_custom_general_plugin_load
 fi
 
 log_header "Updating Configuration Files"

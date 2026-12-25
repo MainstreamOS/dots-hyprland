@@ -42,6 +42,22 @@ migrate_custom_general_plugin_block() {
     fi
 }
 
+# Installers also wrote a load line of their own into custom/general.lua, which runs without the
+# version check in hyprland/plugins.lua. Only their own lines go; anything the person wrote stays.
+migrate_custom_general_plugin_load() {
+    local target="$HOME/.config/hypr/custom/general.lua" drop
+    [[ -f "$target" ]] || return 0
+    drop=':next; s#(^|\n)-- (hyprbars|scrolloverview) plugin (— built from source at install time|load directive( \(built from source at install time\))?)'
+    drop+='(\n-- TitleBars\.qml toggles the comment prefix on this exact line\.)?'
+    drop+='\nhl\.plugin\.load\("[^"\n]*/\.local/share/hyprland/plugins/\2\.so"\)\n\n?#\1#; t next'
+    sed -zE "$drop" "$target" | cmp -s - "$target" && return 0
+    if [[ "${DRY_RUN:-false}" == true ]]; then
+        echo "[DRY-RUN] Would remove the plugin line the installer put in custom/general.lua"
+    elif sed -i --follow-symlinks -zE "$drop" "$target"; then
+        echo "Removed the plugin line the installer put in custom/general.lua, since hyprland/plugins.lua now loads the plugin after a version check"
+    fi
+}
+
 # rust-connect moved to hyprland-session.target, so it starts once Wayland is
 # exported. systemd reads [Install] only when enabling, so a machine enabled
 # earlier keeps starting it from default.target until it is enabled again.

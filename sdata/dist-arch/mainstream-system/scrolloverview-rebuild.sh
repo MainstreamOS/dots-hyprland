@@ -433,7 +433,8 @@ for target in "${TARGETS[@]}"; do
     # name rather than writing through a link the user left there.
     printf '%s\n%s\n' "$HYPR_VER" "$BUILT_SHA" > "$STAMP_TMP"
     install -m 644 -o "$user" -g "$group" "$STAMP_TMP" "$target.builtfor"
-    rm -f "$target.stale"
+    # Gone means the login check set the new build aside before its stamp was written.
+    [[ ! -f "$target" ]] || rm -f "$target.stale"
     log "Updated $target (owner: $user)"
 done
 rm -f "$STAMP_TMP"

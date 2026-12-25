@@ -12,7 +12,7 @@ function warning_overwrite(){
 }
 record_installed(){
   mkdir -p "$(dirname "$INSTALLED_LISTFILE")"
-  realpath -se "$1" >> "$INSTALLED_LISTFILE"
+  realpath -sm "$1" >> "$INSTALLED_LISTFILE"
 }
 _rsync_to_listfile(){
   local src=$1 dst=$2; shift 2
@@ -182,7 +182,7 @@ function install_dir__sync_exclude(){
 # because it reports pkgrel and pkg-config does not; a pkgrel-only rebuild
 # changes the plugin ABI while the bare version stays put. Kept identical to
 # the rebuild scripts under sdata/*/rebuild.sh — the guard in
-# dots/.config/hypr/custom/general.lua compares what they write, so a format
+# dots/.config/hypr/hyprland/plugins.lua compares what they write, so a format
 # that drifts between them fails closed.
 function _hyprland_stamp_version(){
   local _v
@@ -295,6 +295,8 @@ function _build_hyprland_plugin_fresh(){
   chmod 755 "$_staged_so"
   mv -f "$_staged_so" "$plugin_dir/$so_filename"
   printf '%s\n' "$(_hyprland_stamp_version)" > "$plugin_dir/$so_filename.builtfor"
+  # Gone means the login check set the new build aside before its stamp was written.
+  [[ ! -f "$plugin_dir/$so_filename" ]] || rm -f "$plugin_dir/$so_filename.stale"
   echo -e "${STY_GREEN}[$0]: $name: built freshly against current hyprland → $plugin_dir/$so_filename${STY_RST}"
   return 0
 }
@@ -307,7 +309,7 @@ function _build_hyprland_plugin_fresh(){
 # works, hard error.
 #
 # Same signature as _build_hyprland_plugin_fresh.
-# Returns 0 if a usable .so is in place, 1 if not.
+# Returns 0 if a .so is in place or set aside for the rebuild hook, 1 if not.
 function _ensure_hyprland_plugin(){
   local name="$1"
   local repo_url="$2"
@@ -318,9 +320,9 @@ function _ensure_hyprland_plugin(){
   local plugin_dir="$HOME/.local/share/hyprland/plugins"
   local plugin_path="$plugin_dir/$so_filename"
   local _had_prebuilt=false
-  [[ -f "$plugin_path" ]] && _had_prebuilt=true
+  [[ -f "$plugin_path" || -f "$plugin_path.stale" ]] && _had_prebuilt=true
 
-  # Record which Hyprland this system runs, so the guard in custom/general.lua
+  # Record which Hyprland this system runs, so the guard in hyprland/plugins.lua
   # has something to compare each .so's stamp against. Written before the build
   # so a failed build still leaves the guard armed.
   local _stamp_ver
@@ -420,11 +422,9 @@ _wire_plugin_status_notify(){
 
 function setup_hyprland_plugins(){
   # Set up hyprbars: the .so lives at
-  # ~/.local/share/hyprland/plugins/hyprbars.so loaded via a
-  # `plugin = ...` directive (commented out by default — enable via
-  # the Title Bars toggle in Settings). No hyprpm, no systemd service,
-  # no sudoers — the .so is owned by the user and Hyprland loads it as
-  # the user.
+  # ~/.local/share/hyprland/plugins/hyprbars.so, loaded by
+  # hyprland/plugins.lua. No hyprpm, no systemd service, no sudoers —
+  # the .so is owned by the user and Hyprland loads it as the user.
   #
   # Bulletproof flow (handled by _ensure_hyprland_plugin):
   #   1. archiso may have shipped a prebuilt hyprbars.so via /etc/skel
@@ -465,32 +465,16 @@ function setup_hyprland_plugins(){
   local plugin_path="$plugin_dir/hyprbars.so"
   record_installed "$plugin_path"
 
-  # The plugin { hyprbars { ... } } settings block already lives in
-  # custom/general.lua (shipped with the dots). We prepend the load directive
-  # to the same file — Hyprland requires the .so to be loaded before its
-  # settings block is parsed, otherwise the config is silently ignored.
-  # hyprbars stays loaded always; the Title Bars toggle flips
-  # plugin:hyprbars:enabled via the titlebars.enabled flag, not this line.
-  # ---------------------------------------------------------------------------
-  # Plugin machinery moved out of custom/general.lua and into the shipped
-  # hyprland/plugins.lua. custom/ is written once at install and never again, so
-  # anything left in the old copy would go on loading the plugins and
-  # registering its own config.reloaded handler beside the shipped one: the
-  # plugins would be configured twice per reload, by two versions of the same
-  # code.
-  #
-  # Only a file that still carries that machinery is touched, and it is moved
-  # aside rather than deleted, because it is the user's file and anything they
-  # added to it is theirs.
-  # ---------------------------------------------------------------------------
+  # Repairs a custom/general.lua left by an earlier install; migrations.sh explains each one.
   source "${REPO_ROOT}/sdata/lib/migrations.sh"
   migrate_custom_general_plugin_block "${REPO_ROOT}"
+  migrate_custom_general_plugin_load
 
   # No load directive is written here. hyprland/plugins.lua loads this same
   # path only when the .so was built for the running Hyprland, and a bare
   # load line written beside it would run without that check — which is how
   # a stale plugin takes the compositor down at login.
-  echo -e "${STY_BLUE}[$0]: hyprbars.so ready at ${plugin_path} (loaded by hyprland/plugins.lua once it matches the running Hyprland).${STY_RST}"
+  [[ ! -e "$plugin_path" ]] || echo -e "${STY_BLUE}[$0]: hyprbars.so ready at ${plugin_path} (loaded by hyprland/plugins.lua once it matches the running Hyprland).${STY_RST}"
 
   # ---------------------------------------------------------------------------
   # Install rebuild hook so future `pacman -Syu` keeps hyprbars in sync.
@@ -526,10 +510,9 @@ function setup_hyprland_plugins(){
 
 function setup_scrolloverview_plugin(){
   # Set up hyprland-scroll-overview: the .so lives at
-  # ~/.local/share/hyprland/plugins/scrolloverview.so loaded via a
-  # `plugin = ...` directive. No hyprpm, no systemd service, no
-  # sudoers — the .so is owned by the user and Hyprland loads it as
-  # the user.
+  # ~/.local/share/hyprland/plugins/scrolloverview.so, loaded by
+  # hyprland/plugins.lua. No hyprpm, no systemd service, no sudoers —
+  # the .so is owned by the user and Hyprland loads it as the user.
   #
   # Bulletproof flow (handled by _ensure_hyprland_plugin):
   #   1. archiso may have shipped a prebuilt scrolloverview.so via
@@ -560,7 +543,7 @@ function setup_scrolloverview_plugin(){
   # As with hyprbars, no load directive is written here: hyprland/plugins.lua
   # loads this path behind the same version check, and an unguarded copy of
   # that line is what turns a stale plugin into a failed login.
-  echo -e "${STY_BLUE}[$0]: scrolloverview.so ready at ${plugin_path} (loaded by hyprland/plugins.lua once it matches the running Hyprland).${STY_RST}"
+  [[ ! -e "$plugin_path" ]] || echo -e "${STY_BLUE}[$0]: scrolloverview.so ready at ${plugin_path} (loaded by hyprland/plugins.lua once it matches the running Hyprland).${STY_RST}"
 
   # ---------------------------------------------------------------------------
   # Install rebuild hook so future `pacman -Syu` keeps scrolloverview in sync.

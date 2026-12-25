@@ -331,7 +331,8 @@ for target in "${TARGETS[@]}"; do
     install -m 755 -o "$user" -g "$user" "$BUILT_SO" "$target"
     printf '%s\n' "$HYPR_VER" > "$target.builtfor"
     chown "$user:$user" "$target.builtfor"
-    rm -f "$target.stale"
+    # Gone means the login check set the new build aside before its stamp was written.
+    [[ ! -f "$target" ]] || rm -f "$target.stale"
     log "Updated $target (owner: $user)"
 done
 

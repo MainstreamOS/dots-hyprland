@@ -11,8 +11,7 @@
 
 -- Custom general overrides + plugin loading.
 -- The Title Bars toggle sets plugin:hyprbars:enabled via the titlebars.enabled
--- flag read below; it does NOT rewrite the load line (which stays permanently
--- active). The Lua config manager cannot
+-- flag read below. The Lua config manager cannot
 -- read or write plugin config values for plugins still on the V1 plugin
 -- API (HyprlandAPI::addConfigValue, addConfigKeyword, getConfigValue) —
 -- those calls are hard-gated to CONFIG_LEGACY in Hyprland 0.55
@@ -25,6 +24,7 @@
 --     Settable from Lua via hl.config({ plugin = { hyprbars = { ... } } }).
 
 local HOME = os.getenv("HOME") or ""
+local Readers = require("hyprland.readers")
 local Transparency = require("hyprland.transparency")
 -- Here rather than in rules.lua, which dontLoadDefaultRules skips, so the switch always reaches windows.
 Transparency.registerRule()
@@ -34,61 +34,59 @@ Transparency.registerRule()
 -- Upstream hyprbars registers `hl.plugin.hyprbars.add_button` via
 -- addLuaFunction() inside PLUGIN_INIT. The function only appears in the
 -- hl.plugin.<name>.<fn> table after the plugin's init completes
--- successfully. This is a stronger check than reading the load directive
--- because it captures the runtime truth — `hyprctl plugin load` from
--- TitleBars.qml toggles the runtime even before the conf is edited, and a
--- failed dlopen wouldn't register the function regardless of the directive.
+-- successfully.
 local function hyprbarsActive()
     return hl.plugin
         and hl.plugin.hyprbars
         and hl.plugin.hyprbars.add_button ~= nil
 end
 
--- scrolloverview plugin. The .so lives in ~/.local/share/hyprland/plugins/ —
--- installed by sdata/subcmd-install/3.files.sh or pre-shipped via /etc/skel
--- from archiso. Active by default — the niri-style overview is wired to
--- Super+O and the bar's top-left hot corner. The MainstreamOS fork uses
--- addConfigValueV2 so its keys are settable from this Lua config and
--- switchwall.sh's wallpaper_path rewrite is honored at runtime.
--- Refuse to load a plugin stamped for a different Hyprland than the one
--- this system has installed — a version-mismatched .so segfaults the
--- compositor at dlopen and locks the user out at SDDM.
---
--- /var/lib/hyprland-plugins/hyprland-version records the Hyprland this
--- system has installed; <plugin>.builtfor records the Hyprland each .so was
--- compiled against. Both are pkgver-pkgrel from `pacman -Q hyprland`.
---
--- The system version gates the check. Absent, this is not a system whose
--- plugins we manage (a hand-rolled or upstream install) and the check passes
--- open. Present, every .so must carry a matching stamp — an unstamped .so
--- has unknown provenance, which is the same conclusion quarantine_stale_targets
--- reaches in the rebuild scripts when it moves a stampless plugin aside.
-local function plugin_matches_hyprland(so)
-    local ef = io.open("/var/lib/hyprland-plugins/hyprland-version", "r")
-    if not ef then return true end
-    local expect = ef:read("*l") or ""
-    ef:close()
-    if expect == "" then return true end
-    local sf = io.open(so .. ".builtfor", "r")
-    if not sf then return false end
-    local built = sf:read("*l") or ""
-    sf:close()
-    return built == expect
+-- A plugin built for another Hyprland crashes it while loading, which at login means no session.
+-- <plugin>.so.builtfor and hyprland-version both hold pkgver-pkgrel, or just the version without pacman.
+local PLUGIN_DIR = HOME .. "/.local/share/hyprland/plugins/"
+
+local function firstLine(file)
+    local f = io.open(file, "r")
+    if not f then return nil end
+    local line = f:read("*l")
+    f:close()
+    return line
 end
 
-local scrolloverviewSo = HOME .. "/.local/share/hyprland/plugins/scrolloverview.so"
-if plugin_matches_hyprland(scrolloverviewSo) then
-    hl.plugin.load(scrolloverviewSo)
+-- Global so the hot corner can ask before it loads one into a running session.
+function MainstreamPluginMatches(name)
+    local built = firstLine(PLUGIN_DIR .. name .. ".so.builtfor") or ""
+    -- After an update the session still runs the old Hyprland until the next login.
+    local release = built:match("^(%d+%.%d+%.%d+)%-?[%d.]*$")
+    if release and release ~= hl.version() then return false end
+    -- Not recorded on a hand-rolled install or in an older snapshot, where the release check has to do.
+    local installed = firstLine("/var/lib/hyprland-plugins/hyprland-version") or ""
+    return installed == "" or built == installed
 end
 
--- hyprbars plugin. Same install path. Always loaded — never unloaded at
--- runtime (a runtime unload leaves a dangling mouse-move hook that crashes
--- the compositor). The Title Bars toggle flips plugin:hyprbars:enabled from
--- the titlebars.enabled flag read below, applied on hyprctl reload.
-local hyprbarsSo = HOME .. "/.local/share/hyprland/plugins/hyprbars.so"
-if plugin_matches_hyprland(hyprbarsSo) then
-    hl.plugin.load(hyprbarsSo)
+-- Refused plugins are set aside under the name the rebuild scripts use, so nothing else that loads
+-- them by path can, and put back once they match: an older snapshot shares this home folder.
+local function loadPlugin(name)
+    local so = PLUGIN_DIR .. name .. ".so"
+    -- One that is already running stays listed, since a reload unloads whatever is missing from the list.
+    if not hl.plugin[name] then
+        if not MainstreamPluginMatches(name) then
+            os.rename(so, so .. ".stale")
+            return
+        end
+        -- Without a stamp, nobody knows what the one set aside was built for.
+        if not firstLine(so) and firstLine(so .. ".builtfor") then os.rename(so .. ".stale", so) end
+    end
+    hl.plugin.load(so)
 end
+
+-- The niri-style overview behind Super+O and the bar's top-left hot corner. The MainstreamOS fork
+-- uses addConfigValueV2, so its keys can be set from here and switchwall.sh's wallpaper is honored.
+loadPlugin("scrolloverview")
+
+-- Loaded whether title bars are on or off, and never unloaded at runtime: that leaves a dangling
+-- mouse-move hook that crashes the compositor. The toggle flips plugin:hyprbars:enabled instead.
+loadPlugin("hyprbars")
 
 -- Plugin config — applied DEFERRED via timer (not at parse time).
 --
@@ -115,27 +113,13 @@ local function keyAvailable(name)
     return err == nil
 end
 
--- Title Bars on/off persists in a flag file next to this config
--- ("1"/"0", absent = enabled). Read fresh on every reload so the Settings
--- toggle takes effect via `hyprctl reload` — with NO plugin unload.
-local function titleBarsEnabled()
-    local f = io.open(HOME .. "/.config/hypr/custom/titlebars.enabled", "r")
-    if not f then return true end
-    local v = f:read("*l")
-    f:close()
-    return v ~= "0"
-end
-
 -- One value per file under custom/, saved by the Settings pages and read on
 -- every reload, so a value survives a plugin power-cycle and an update. The
 -- title bar's color and opacity and the overview's layout, gap and scale all
 -- live this way.
 local function readCustomValue(name)
-    local f = io.open(HOME .. "/.config/hypr/custom/" .. name, "r")
-    if not f then return nil end
-    local v = f:read("*l")
-    f:close()
-    if v == nil or v == "" then return nil end
+    local v = firstLine(HOME .. "/.config/hypr/custom/" .. name)
+    if v == "" then return nil end
     return v
 end
 
@@ -363,13 +347,8 @@ end
 -- is refreshed on update, and a path spliced into it would be replaced by the
 -- stock one the next time it was.
 local function overviewWallpaper()
-    local f = io.open(HOME .. "/.config/hypr/custom/overview.wallpaper", "r")
-    if f then
-        local v = f:read("*l")
-        f:close()
-        if v and v ~= "" then return v end
-    end
-    return HOME .. "/.config/quickshell/ii/assets/images/default_wallpaper.webp"
+    return readCustomValue("overview.wallpaper")
+        or HOME .. "/.config/quickshell/ii/assets/images/default_wallpaper.webp"
 end
 
 -- The overview's own numbers, saved by Settings the same way. A file that
@@ -458,7 +437,7 @@ local function applyPluginConfig()
     if hyprbarsActive() and keyAvailable("plugin:hyprbars:bar_height") then
         -- Keep hyprbars active when global Title Bars are off if a user window
         -- rule asks to show one; userrules.lua hides every other window's bar.
-        local tbOn = titleBarsEnabled() or (MainstreamUserRuleWantsTitleBar == true)
+        local tbOn = Readers.customFlag("titlebars") or (MainstreamUserRuleWantsTitleBar == true)
         local mode = colorMode()
         -- Built first so a key that only a newer build knows can be added
         -- below, and left out entirely for an older one.

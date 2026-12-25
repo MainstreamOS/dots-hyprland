@@ -9,20 +9,14 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / 'dots/.config'
+import lua_harness
+from lua_harness import CONFIG
 
-# Any hl.* name is a callable that returns itself, so the whole config runs; the calls a check
-# needs are recorded instead.
-STUB = '''
-local function anything()
-    local t = {}
-    return setmetatable(t, { __index = function() return t end, __call = function() return t end })
-end
+# The calls a check needs are recorded.
+RECORD = '''
 rules = {}
 named = {}
 configs = {}
-hl = anything()
 -- Like Hyprland, a rule given a name that already exists updates that rule.
 hl.window_rule = function(r)
     if r.name and named[r.name] then
@@ -34,15 +28,12 @@ hl.window_rule = function(r)
     return r
 end
 hl.config = function(c) configs[#configs + 1] = c end
-hl.get_config = function() return 1, nil end
 hl.plugin = { load = function() end, hyprbars = { add_button = function() end } }
 '''
 
 
 def lua(home, source):
-    prelude = f'package.path = "{CONFIG}/hypr/?.lua;" .. package.path\n' + STUB
-    return subprocess.run(['lua', '-'], input=prelude + source, text=True, capture_output=True,
-                          check=True, env={'HOME': str(home), 'PATH': '/usr/bin:/bin'}).stdout
+    return lua_harness.lua(home, RECORD + source)
 
 
 class TransparencySwitchTests(unittest.TestCase):

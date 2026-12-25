@@ -82,10 +82,9 @@ Scope {
 
     // Self-healing dispatch for the scrolloverview plugin.
     //
-    // Failure mode: the layer.opened workaround in custom/general.lua
-    // does an `hyprctl plugin unload + 100ms + load` cycle every
-    // time Quickshell's layer surface registers (which happens on
-    // initial Hyprland start AND on every Quickshell reload). The
+    // Failure mode: custom/scripts/scrolloverview-power-cycle.sh
+    // does one `hyprctl plugin unload + 100ms + load` cycle at
+    // login, once Quickshell's first layer surface registers. The
     // cycle is fire-and-forget: if the re-load races with the
     // plugin's previous unload, or hyprctl returns "Cannot load a
     // plugin twice" during a transient state, the plugin can end up
@@ -120,10 +119,7 @@ Scope {
         stdout: SplitParser { onRead: data => dispatchProc.outBuf += data + "\n" }
         stderr: SplitParser { onRead: data => dispatchProc.errBuf += data + "\n" }
         onExited: {
-            // Self-heal: scrolloverview's Lua function is missing
-            // (plugin transiently unloaded by the layer.opened
-            // workaround race in custom/general.lua). Kick a
-            // `hyprctl plugin load` async so the next hover works.
+            // The plugin isn't loaded. Load it in the background so the next hover works.
             const missing = dispatchProc.outBuf.indexOf("'scrolloverview'") >= 0
                           || dispatchProc.errBuf.indexOf("'scrolloverview'") >= 0;
             if (missing) {
@@ -132,16 +128,13 @@ Scope {
             }
         }
     }
-    // Force-reload helper for when the scrolloverview plugin has
-    // gone missing. Tries `plugin load` directly; the prior unload
-    // may or may not have happened cleanly, hence `|| true` so the
-    // pipeline doesn't fail if Hyprland already considers it loaded
-    // (`Cannot load a plugin twice!`).
+    // Asks first: the plugin can also be missing because it was built for another
+    // Hyprland, and loading that one would crash the session.
     Process {
         id: soReloadProc
         command: ["bash", "-c",
-            "hyprctl plugin load " +
-            "\"$HOME/.local/share/hyprland/plugins/scrolloverview.so\" 2>&1 || true"]
+            "hyprctl eval 'assert(MainstreamPluginMatches(\"scrolloverview\"))' && " +
+            "hyprctl plugin load \"$HOME/.local/share/hyprland/plugins/scrolloverview.so\""]
     }
     Timer {
         // Waits for the full ripple cascade before opening the
