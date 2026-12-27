@@ -30,10 +30,18 @@ user="$(getent passwd 2>/dev/null \
 home="$(getent passwd "$user" | cut -d: -f6)"
 [[ -d "$home" ]] || exit 0
 
-# Already have the Deck client (Console-mode seed, a previous run, or a manual
-# gaming launch) — nothing to fetch.
-manifest="$home/.local/share/Steam/package/steam_client_steamdeck_stable_ubuntu12.installed"
-[[ -s "$manifest" ]] && { mark_done; exit 0; }
+# A client of any kind (Console-mode seed, a previous run, or Steam already used
+# by its owner) leaves nothing to fetch.
+manifests="$home/.local/share/Steam/package/steam_client_steamdeck_stable_*.installed"
+compgen -G "$home/.local/share/Steam/package/steam_client_*.installed" >/dev/null && { mark_done; exit 0; }
+
+# Steam runs once per account, so an open one, or a gaming session about to open
+# it, would take the hidden one's place and be closed with it.
+steam_in_use() {
+    pgrep -u "$user" -x steam >/dev/null 2>&1 \
+        || [[ "$(/usr/bin/gaming-mode-switch get boot-target 2>/dev/null)" == gaming ]]
+}
+steam_in_use && exit 0
 
 # Wait for the network; if it never comes up this boot, leave the marker unset so
 # the next boot retries.
@@ -57,7 +65,7 @@ fi
 # Pre-extract the bootstrap (so Steam skips its own and can't clobber the branch
 # marker), then force the Deck branch so the pre-fetch matches what the gamescope
 # session downloads (steam_client_steamdeck_stable_ubuntu12).
-runuser -u "$user" -- bash -lc '
+runuser -u "$user" -- env HOME="$home" bash -lc '
     if [ ! -e ~/.local/share/Steam/steam.sh ] && [ -f /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz ]; then
         mkdir -p ~/.local/share/Steam
         tar -xf /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz -C ~/.local/share/Steam 2>/dev/null
@@ -68,21 +76,25 @@ runuser -u "$user" -- bash -lc '
 
 # Launch Steam headless; it reads package/beta and downloads the Deck client.
 # Poll for the manifest, then stop Steam. Bounded so a stall can't run forever.
-runuser -u "$user" -- bash -lc 'setsid xvfb-run -a steam -silent </dev/null >/dev/null 2>&1 &' \
-    >/dev/null 2>&1 || exit 0
+# In a unit of its own, so stopping it reaches nothing its owner has open.
+unit=mainstream-steam-preload-client.service
+if ! steam_in_use; then
+    systemd-run --quiet --collect --unit="$unit" --uid="$user" --working-directory="$home" \
+        --setenv=HOME="$home" --setenv=USER="$user" --setenv=LOGNAME="$user" \
+        --property=TimeoutStopSec=20 --property=RuntimeMaxSec=1000 \
+        --property=IOSchedulingClass=idle --nice=19 \
+        xvfb-run -a steam -silent >/dev/null 2>&1
 
-for _ in $(seq 1 180); do
-    [[ -s "$manifest" ]] && break
-    sleep 5
-done
-
-runuser -u "$user" -- steam -shutdown >/dev/null 2>&1 || true
-sleep 3
-pkill -u "$user" -f steam 2>/dev/null || true
-pkill -u "$user" -f Xvfb  2>/dev/null || true
+    for _ in $(seq 1 180); do
+        compgen -G "$manifests" >/dev/null && break
+        systemctl is-active --quiet "$unit" || break
+        sleep 5
+    done
+    systemctl stop "$unit" 2>/dev/null || true
+fi
 if [[ "$pulled_xvfb" -eq 1 ]]; then
     pacman -Rns --noconfirm xorg-server-xvfb >/dev/null 2>&1 || true
 fi
 
-[[ -s "$manifest" ]] && mark_done
+compgen -G "$manifests" >/dev/null && mark_done
 exit 0

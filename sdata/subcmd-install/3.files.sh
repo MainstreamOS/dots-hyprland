@@ -551,9 +551,14 @@ function _console_preload_steam_deck_client(){
   # on any failure the first-boot preload timer (mainstream-gaming) is the
   # fallback. Mirrors the ISO Console install's live download.
   local steam_dir="$HOME/.local/share/Steam"
-  local manifest="$steam_dir/package/steam_client_steamdeck_stable_ubuntu12.installed"
-  if [[ -s "$manifest" ]]; then
-    echo -e "${STY_BLUE}[$0]: Steam Deck client already present — skipping pre-fetch.${STY_RST}"
+  local manifests="$steam_dir/package/steam_client_steamdeck_stable_*.installed"
+  if compgen -G "$steam_dir/package/steam_client_*.installed" >/dev/null; then
+    echo -e "${STY_BLUE}[$0]: The Steam client is already installed. Skipping the pre-download.${STY_RST}"
+    return 0
+  fi
+  # An open Steam would take the hidden one's place and be closed with it.
+  if pgrep -u "$USER" -x steam >/dev/null 2>&1; then
+    echo -e "${STY_BLUE}[$0]: Steam is already running. Skipping the pre-download.${STY_RST}"
     return 0
   fi
   local pulled_xvfb=0
@@ -568,19 +573,23 @@ function _console_preload_steam_deck_client(){
   echo steamdeck_stable > "$steam_dir/package/beta"
   echo -e "${STY_CYAN}[$0]: Pre-fetching the Steam gamescope client (this can take a few minutes)...${STY_RST}"
   setsid xvfb-run -a steam -silent </dev/null >/dev/null 2>&1 &
-  local _i
+  local _i _group=$!
   for _i in $(seq 1 180); do
-    [[ -s "$manifest" ]] && break
+    compgen -G "$manifests" >/dev/null && break
+    kill -0 "$_group" 2>/dev/null || break
     sleep 5
   done
-  steam -shutdown >/dev/null 2>&1 || true
-  sleep 3
-  pkill -u "$USER" -f steam 2>/dev/null || true
-  pkill -u "$USER" -f Xvfb  2>/dev/null || true
+  # Only what was started here, which leads its own process group.
+  kill -TERM -- "-$_group" 2>/dev/null || true
+  for _i in $(seq 1 20); do
+    kill -0 -- "-$_group" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill -KILL -- "-$_group" 2>/dev/null || true
   if [[ "$pulled_xvfb" -eq 1 ]]; then
     sudo pacman -Rns --noconfirm xorg-server-xvfb >/dev/null 2>&1 || true
   fi
-  if [[ -s "$manifest" ]]; then
+  if compgen -G "$manifests" >/dev/null; then
     echo -e "${STY_GREEN}[$0]: Steam gamescope client ready.${STY_RST}"
   else
     echo -e "${STY_YELLOW}[$0]: Client not fully fetched — the first-boot preload will finish it.${STY_RST}"
