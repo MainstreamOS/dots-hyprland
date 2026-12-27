@@ -376,7 +376,7 @@ handle_open() {
     fi
     focus_a_window_in_view
     rm -f "$STATE_FILE"
-  elif ! is_monitor_enabled "$internal"; then
+  elif ! is_monitor_enabled "$internal" && ! has_lit_external "$internal"; then
     # Turned off in Settings, but nothing else is on to look at.
     : > "$RESCUED_FILE"
     set_monitor "output = \"$internal\", disabled = false, mode = \"preferred\", position = \"auto\", scale = \"auto\""
