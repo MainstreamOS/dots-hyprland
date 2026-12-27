@@ -27,6 +27,8 @@ fi
 if [ -z "$SCALE" ] && [ -f "$CFG" ] && command -v jq >/dev/null 2>&1; then
     SCALE=$(jq -r '.appearance.appFontScale | if type == "number" then . else 1 end' "$CFG" 2>/dev/null)
 fi
+# A theme names the fonts, so a name reaches sed as plain text, never as part of its command.
+sed_text() { printf '%s' "$1" | tr '\n' ' ' | sed 's/[\\&|]/\\&/g'; }
 SCALE=$(awk -v s="${SCALE:-1}" 'BEGIN { s += 0; if (s < 0.8) s = 0.8; if (s > 2) s = 2; printf "%.2f", s }')
 
 if command -v gsettings >/dev/null 2>&1; then
@@ -88,9 +90,9 @@ if [ -n "$MAIN" ]; then
             if grep -qxF "gtk-font-name=$GTKFONT" "$f"; then
                 :
             elif grep -q '^gtk-font-name=' "$f"; then
-                sed -i "s|^gtk-font-name=.*|gtk-font-name=$GTKFONT|" "$f"
+                sed -i "s|^gtk-font-name=.*|gtk-font-name=$(sed_text "$GTKFONT")|" "$f"
             else
-                sed -i "/^\[Settings\]/a gtk-font-name=$GTKFONT" "$f"
+                sed -i "s|^\[Settings\].*|&\ngtk-font-name=$(sed_text "$GTKFONT")|" "$f"
             fi
         else
             printf '[Settings]\ngtk-font-name=%s\n' "$GTKFONT" > "$f"
@@ -102,10 +104,10 @@ update_hyprtoolkit_fonts() {
     local file="$1"
     [ -f "$file" ] || return 0
     if [ -n "$MAIN" ] && ! grep -qxF "font_family = $MAIN" "$file"; then
-        sed -i "s|^font_family =.*|font_family = $MAIN|" "$file"
+        sed -i "s|^font_family =.*|font_family = $(sed_text "$MAIN")|" "$file"
     fi
     if [ -n "$MONO" ] && ! grep -qxF "font_family_monospace = $MONO" "$file"; then
-        sed -i "s|^font_family_monospace =.*|font_family_monospace = $MONO|" "$file"
+        sed -i "s|^font_family_monospace =.*|font_family_monospace = $(sed_text "$MONO")|" "$file"
     fi
 }
 
