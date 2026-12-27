@@ -1081,7 +1081,7 @@ archive, themes_dir, live_config = sys.argv[1], sys.argv[2], sys.argv[3]
 EXACT = {"meta.json", "config.json", "interface.json", "decorations.json", "windowrules.json", "preview.png"}
 
 def wanted(n):
-    return n in EXACT or (n.startswith("wallpaper.") and len(n) > len("wallpaper."))
+    return n in EXACT or bool(re.fullmatch(r"wallpaper\\.[A-Za-z0-9]+", n))
 
 # A bundle can carry the pictures its rotation draws from. They are the only
 # members allowed to sit in a subdirectory, and even then only the basename is
