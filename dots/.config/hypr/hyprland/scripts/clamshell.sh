@@ -6,6 +6,7 @@ set -euo pipefail
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mainstream"
 STATE_FILE="$STATE_DIR/clamshell-internal-monitor"
+RESCUED_FILE="$STATE_DIR/clamshell-panel-rescued"
 UNIT="mainstream-lid-inhibit.service"
 # The connector types of a laptop's built-in panel.
 INTERNAL_CONNECTOR_RE='^(eDP|LVDS|DSI)-'
@@ -79,19 +80,19 @@ get_internal_monitor() {
   printf '%s\n' "$mon"
 }
 
+# Returns 0 if Hyprland shows the desktop on another screen than $1, the internal one
+has_lit_external() {
+  hyprctl monitors -j 2>/dev/null \
+    | jq -e --arg int "$1" 'any(.[]; .name != $int and .name != "HEADLESS-1" and .name != "FALLBACK" and .disabled != true)' >/dev/null 2>&1
+}
+
 # Returns 0 if an external monitor is connected
 has_external_monitor() {
   local internal="${1:-}"
   [ -n "$internal" ] || internal=$(get_internal_monitor)
 
   # 1. Check Hyprland active monitors
-  if command -v hyprctl >/dev/null 2>&1; then
-    local ext_hypr
-    ext_hypr=$(hyprctl monitors -j 2>/dev/null | jq -r --arg int "$internal" '[.[] | select(.name != $int and .name != "HEADLESS-1" and .name != "FALLBACK" and .disabled != true)] | length' 2>/dev/null || echo "0")
-    if [ "$ext_hypr" -gt 0 ]; then
-      return 0
-    fi
-  fi
+  has_lit_external "$internal" && return 0
 
   # 2. Check sysfs DRM connection status (including USB-C and Unknown dock connectors)
   local status connector state
@@ -376,6 +377,8 @@ handle_open() {
     focus_a_window_in_view
     rm -f "$STATE_FILE"
   elif ! is_monitor_enabled "$internal"; then
+    # Turned off in Settings, but nothing else is on to look at.
+    : > "$RESCUED_FILE"
     set_monitor "output = \"$internal\", disabled = false, mode = \"preferred\", position = \"auto\", scale = \"auto\""
   fi
 }
@@ -397,16 +400,25 @@ handle_check() {
   fi
 }
 
+# A dock or a screen switched over can be gone for a few seconds, and only one that stays
+# away is an undock: about 7 s with the lid shut, 2 s with someone looking at a dark panel.
+still_without_screen() {
+  if is_lid_closed; then
+    [ "$2" -lt 28 ] && ! has_external_monitor "$1"
+  else
+    [ "$2" -lt 8 ] && ! has_lit_external "$1" && ! is_monitor_enabled "$1"
+  fi
+}
+
 # A monitor came or went, which has no lid event. Undocked with the lid shut, this is a lid close.
 handle_monitors_changed() {
   local internal
   internal=$(get_internal_monitor)
   [ -n "$internal" ] || exit 0
 
-  # A dock or a screen switched over can be gone for a few seconds, and only one that
-  # stays away is an undock. The lid switch is still held off meanwhile.
+  # The lid switch is still held off meanwhile.
   local tries=0
-  while [ "$tries" -lt 28 ] && is_lid_closed && ! has_external_monitor "$internal"; do
+  while still_without_screen "$internal" "$tries"; do
     sleep 0.25
     tries=$((tries + 1))
   done
@@ -418,6 +430,15 @@ handle_monitors_changed() {
     else
       handle_close
     fi
+  elif has_lit_external "$internal"; then
+    # Another screen is back, so the panel goes by what Settings saved again.
+    if [ -e "$RESCUED_FILE" ]; then
+      rm -f "$RESCUED_FILE"
+      hyprctl reload >/dev/null 2>&1 || true
+    fi
+  elif ! is_monitor_enabled "$internal"; then
+    # The last other screen went away with the panel saved as off, which would leave nothing to look at.
+    handle_open
   fi
 }
 

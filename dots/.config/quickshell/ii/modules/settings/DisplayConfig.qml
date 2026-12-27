@@ -384,6 +384,7 @@ ContentPage {
         // monitor section mounts with its real enabled/settings state
         // instead of falling back to defaults and animating afterward.
         displayConfigPage.pendingChanges = ({});
+        lidClosedPanelView.reload();
         parsed.forEach(m => displayConfigPage.initPending(m));
         displayConfigPage.pendingChanges = Object.assign({}, displayConfigPage.pendingChanges);
         displayConfigPage.monitors = displayConfigPage.defaultFirst(parsed);
@@ -537,6 +538,18 @@ print(json.dumps(result))
         }
     }
 
+    // Named while a closed lid is what turned the built-in screen off, which clamshell.sh undoes
+    // when it opens, so the page never saves that as a choice.
+    FileView {
+        id: lidClosedPanelView
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/mainstream/clamshell-internal-monitor"
+        printErrors: false
+        blockAllReads: true
+    }
+    function offForLid(name) {
+        return /^(eDP|LVDS|DSI)-/.test(name) && lidClosedPanelView.text().trim().length > 0;
+    }
+
     // Read hyprland/general.lua via FileView to get cursor.default_monitor.
     FileView {
         id: generalConfView
@@ -685,6 +698,9 @@ print(json.dumps(result))
             return source === "" || pendingChanges[source]?.enabled === false;
         });
         const steps = [[lidScript, "detach"].concat(standalone)];
+        // Turned off here by choice, so opening the lid mustn't turn it back on.
+        if (monitors.some(mon => pendingChanges[mon.name]?.enabled === false && offForLid(mon.name)))
+            steps.push(["rm", "-f", lidClosedPanelView.path]);
         // Reloading with an output newly off and others still set to duplicate it, or newly on
         // together with its duplicates, leaves clients without any screen for a moment. Such an
         // output is turned off or on before the reload, here and in a revert.
@@ -804,7 +820,7 @@ print(json.dumps(result))
                 // scale to 2 decimals, which corrupts 1.875 and friends.
                 scale: c.scale ?? monitor.scale,
                 transform: monitor.transform,
-                enabled: !monitor.disabled,
+                enabled: !monitor.disabled || offForLid(name),
                 bitdepth: c.bitdepth ?? 8,
                 vrr: c.vrr ?? 0,
                 mirror: c.mirror ?? "",
