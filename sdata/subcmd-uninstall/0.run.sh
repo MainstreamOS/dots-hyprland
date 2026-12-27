@@ -44,6 +44,10 @@ function delete_targets(){
     if [[ ! -e "$path" ]]; then
       printf "${STY_YELLOW}Target \"$path\" inexists, skipping...${STY_RST}\n"
       continue
+    # Lists from older installs name the Steam folder, which holds the games and saves.
+    elif [[ "$(realpath -sm -- "$path")/" == "$(realpath -sm -- "$HOME/.local/share/Steam")/"* ]]; then
+      printf "${STY_YELLOW}Keeping \"$path\", where your Steam games and saves are stored.${STY_RST}\n"
+      continue
     elif [[ "$path" == "$HOME"* ]]; then
       if [[ -d "$path" ]]; then
 		x rm -r -- "$path"

@@ -582,7 +582,6 @@ function _console_preload_steam_deck_client(){
   fi
   if [[ -s "$manifest" ]]; then
     echo -e "${STY_GREEN}[$0]: Steam gamescope client ready.${STY_RST}"
-    record_installed "$steam_dir" || true
   else
     echo -e "${STY_YELLOW}[$0]: Client not fully fetched — the first-boot preload will finish it.${STY_RST}"
   fi
