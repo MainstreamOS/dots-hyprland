@@ -611,7 +611,8 @@ x() {
     printf '%s  e = Exit now\n' "$pad"
     printf '%s  i = Ignore this error and continue (your setup might not work correctly)\n' "$pad"
     printf '%s [R/e/i]: ' "$pad"
-    local p; read -r p
+    # With nobody to answer, as when Settings runs this, repeating would never end.
+    local p; read -r p || { printf '\n'; break; }
     case $p in
       [iI]) printf '%s\e[34mAlright, ignore and continue...\e[0m\n' "$pad"; cmdstatus=2;;
       [eE]) printf '%s\e[34mAlright, will exit.\e[0m\n' "$pad"; break;;
