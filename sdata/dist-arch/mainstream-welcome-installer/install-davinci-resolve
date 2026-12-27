@@ -346,7 +346,8 @@ rocm_ignore_add() {
 rocm_pin() {
   local ver=$1 dir f url name files=() p
   info "Pinning the ROCm OpenCL stack to ${c_b}${ver}${c_0} (last Resolve-compatible line)…"
-  dir=$(mktemp -d "$HOME/.cache/rocm-pin.XXXXXX")
+  mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+  dir=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/rocm-pin.XXXXXX")
   for p in "${ROCM_PKGS[@]}"; do
     f=$(rocm_archive_filename "$p" "$ver")
     [[ -n $f ]] || { rm -rf "$dir"; die "no ${ver} build of ${p} in the Arch archive — check --rocm-version."; }

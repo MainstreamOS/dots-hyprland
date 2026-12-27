@@ -35,8 +35,10 @@ RHOME=$(getent passwd "$RUID" | cut -d: -f6)
 # zz- so this NOPASSWD grant sorts AFTER 10-installer's "%wheel ... ALL" — sudoers is
 # last-match-wins, so an earlier (00-) file would be overridden by the wheel password rule.
 SUDOERS_TMP=/etc/sudoers.d/zz-mainstream-welcome-resolve
-cleanup() { rm -f "$SUDOERS_TMP"; }
+granted=0
+cleanup() { (( ! granted )) || rm -f "$SUDOERS_TMP"; }
 trap cleanup EXIT
+RESOLVE_LOCK=/run/lock/mainstream-resolve-build.lock
 
 LOGFILE=/var/log/mainstream-welcome-install.log
 { : >>"$LOGFILE"; } 2>/dev/null || LOGFILE="${TMPDIR:-/tmp}/mainstream-welcome-install.log"
@@ -49,7 +51,7 @@ as_user() {  # command...
     HOME="$RHOME" USER="$RUSER" LOGNAME="$RUSER" \
     XDG_RUNTIME_DIR="/run/user/$RUID" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$RUID/bus" \
-    "$@"
+    "$@" 7>&-
 }
 
 # Fire a notification in the caller's session bus.
@@ -57,13 +59,84 @@ notify() {  # title  body  [urgency]
   as_user notify-send -a "Mainstream" -u "${3:-normal}" "$1" "${2:-}" 2>/dev/null || true
 }
 
-# Locate install-davinci-resolve (system path first, then the caller's ~/.local/bin).
+# The packaged installer only: a copy in the caller's home could be changed by
+# anything running there, and it builds with root within reach.
 resolve_bin() {
-  if command -v install-davinci-resolve >/dev/null 2>&1; then
-    command -v install-davinci-resolve
-  elif [[ -x "$RHOME/.local/bin/install-davinci-resolve" ]]; then
-    echo "$RHOME/.local/bin/install-davinci-resolve"
+  [[ ! -x /usr/bin/install-davinci-resolve ]] || echo /usr/bin/install-davinci-resolve
+}
+
+# Resolve is built as an account only root can start, as in an automatic update, so the
+# caller's own account never holds a sudo rule that every program in their session could use.
+BUILD_USER=mainstream-build
+BUILD_HOME=/var/lib/mainstream/build
+# Beside the homes: they have the room for a 50 GB build, and the root snapshots,
+# which would keep all of it on the disk, leave them out.
+BUILD_CACHE=/home/.mainstream-build
+BUILD_KEPT=$BUILD_CACHE/mainstream-resolve/packages
+RESOLVE_KEPT=.cache/mainstream-resolve/packages
+# Checksums of the packages built here, so a kept one is only reused unchanged.
+RESOLVE_SUMS=/var/lib/mainstream/resolve-packages.sha256
+
+ensure_build_account() {
+  local uid
+  if ! uid=$(id -u "$BUILD_USER" 2>/dev/null); then
+    systemd-sysusers --inline "u $BUILD_USER - \"Mainstream update builds\" $BUILD_HOME /usr/bin/nologin" >/dev/null 2>&1
+    uid=$(id -u "$BUILD_USER" 2>/dev/null) || return 1
   fi
+  (( uid > 0 && uid < 1000 )) || return 1
+  build_folder "$BUILD_HOME" "$uid"
+}
+
+# A folder only the build account can open.
+build_folder() {  # path  uid
+  printf 'd %s 0700 %s %s -\n' "$1" "$BUILD_USER" "$BUILD_USER" | systemd-tmpfiles --create - >/dev/null 2>&1
+  [[ -d $1 && ! -L $1 && "$(stat -c '%u %a' "$1" 2>/dev/null)" == "$2 700" ]]
+}
+
+as_build() {  # command...
+  runuser -u "$BUILD_USER" -- env -i HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" SHELL=/bin/bash \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" XDG_CACHE_HOME="$BUILD_CACHE" \
+    /bin/bash -c 'cd -- "$HOME" || exit 1; exec "$@"' build "$@" 7>&-
+}
+
+# The package about to be installed, when the caller kept it, for a reinstall without
+# the download. It is read as the caller, and stays only if it is the file built here.
+lend_kept_resolve() {  # installer  pkgname  [installer flags]
+  local bin=$1 pkg=$2 latest name sum; shift 2
+  [[ -s $RESOLVE_SUMS ]] || return 0
+  latest=$(as_build timeout 60 /usr/bin/bash "$bin" "$@" --check --json 2>/dev/null \
+    | jq -r --arg pkg "$pkg" 'select(.package != $pkg or .installed != "\(.latest)-1") | .latest // empty' 2>/dev/null)
+  [[ $latest =~ ^[0-9.]+$ ]] || return 0
+  name="$pkg-$latest-1-x86_64.pkg.tar.zst"
+  as_user test -f "$RHOME/$RESOLVE_KEPT/$name" || return 0
+  if ! grep -qF "  $name" "$RESOLVE_SUMS"; then
+    log "the kept $name was not built by $BUILD_USER, so it is built again"; return 0
+  fi
+  as_user cat -- "$RHOME/$RESOLVE_KEPT/$name" 2>/dev/null \
+    | as_build /bin/bash -c 'mkdir -p -- "$1" && cat > "$1/$2"' _ "$BUILD_KEPT" "$name"
+  sum=$(as_build sha256sum -- "$BUILD_KEPT/$name" | cut -d' ' -f1)
+  grep -qxF "$sum  $name" "$RESOLVE_SUMS" || as_build rm -f -- "$BUILD_KEPT/$name"
+}
+
+# The new package goes where Settings > Storage lists it, read as the build account
+# and written as the caller, so neither can point root at another file.
+hand_over_resolve() {
+  local name sum sums
+  name=$(as_build find "$BUILD_KEPT" -maxdepth 1 -type f -name '*.pkg.tar.zst' -printf '%T@ %f\n' 2>/dev/null \
+    | sort -rn | head -n1 | cut -d' ' -f2-)
+  [[ -n $name ]] || return 0
+  sum=$(as_build sha256sum -- "$BUILD_KEPT/$name" | cut -d' ' -f1)
+  # One the caller lent is still in their folder.
+  grep -qxF "$sum  $name" "$RESOLVE_SUMS" 2>/dev/null && return 0
+  sums=$({ grep -vF "  $name" "$RESOLVE_SUMS" 2>/dev/null; printf '%s  %s\n' "$sum" "$name"; } | tail -n 4)
+  printf '%s\n' "$sums" > "$RESOLVE_SUMS"
+  as_build cat -- "$BUILD_KEPT/$name" \
+    | as_user /bin/bash -c 'mkdir -p -- "$1" && rm -f -- "$1"/.*.part && cat > "$1/.$2.part" \
+        && mv -f -- "$1/.$2.part" "$1/$2" || { rm -f -- "$1/.$2.part"; exit 1; }' \
+      _ "$RHOME/$RESOLVE_KEPT" "$name" || return 1
+  # Two generations, as the installer keeps them.
+  as_user /bin/bash -c 'find "$1" -maxdepth 1 -type f -name "*.pkg.tar.zst" -printf "%T@ %p\0" \
+    | sort -zrn | tail -zn +3 | cut -zd" " -f2- | xargs -0r rm -f --' _ "$RHOME/$RESOLVE_KEPT"
 }
 
 # The [mainstream] repo is put in place during the first boot, and for the
@@ -315,24 +388,53 @@ install_resolve() {  # "" | --studio   [install|update]
   if [[ $mode == update ]]; then ing="Updating"; done_="updated"; failed="update failed"; fi
   local bin; bin=$(resolve_bin)
   if [[ -z $bin ]]; then
-    log "install-davinci-resolve NOT FOUND (checked PATH and $RHOME/.local/bin)"
+    log "install-davinci-resolve NOT FOUND"
     notify "$name unavailable" "install-davinci-resolve not found." critical; return
   fi
   wait_for_pacman_lock || { log "could not get the pacman lock"; return 1; }
-  log "installer: $bin   args: ${flag:-<none>} -y --anon   (running as $RUSER, mode=$mode)"
+  log "installer: $bin   args: ${flag:-<none>} -y --anon   (running as $BUILD_USER, mode=$mode)"
   notify "$ing $name…" "Large download — it keeps running in the background."
-  printf '%s ALL=(root) NOPASSWD: ALL\n' "$RUSER" > "$SUDOERS_TMP"
+  if ! ensure_build_account; then
+    log "could not set up the $BUILD_USER account"
+    notify "$name $failed" "See the log: $LOGFILE" critical; return 1
+  fi
+  # An automatic update builds in the same folder.
+  exec 7>>"$RESOLVE_LOCK"
+  if ! flock -n 7; then
+    log "another Resolve install is running; waiting for it"
+    notify "Waiting to install $name" "Another DaVinci Resolve install is still running. This one will start once it finishes."
+    flock 7
+  fi
+  if ! build_folder "$BUILD_CACHE" "$(id -u "$BUILD_USER")"; then
+    exec 7>&-
+    log "could not set up $BUILD_CACHE"
+    notify "$name $failed" "See the log: $LOGFILE" critical; return 1
+  fi
+  granted=1
+  printf 'Defaults:%s verifypw = any\n%s ALL=(root) NOPASSWD: ALL\n' "$BUILD_USER" "$BUILD_USER" > "$SUDOERS_TMP"
   chmod 0440 "$SUDOERS_TMP"
-  log "granted temporary NOPASSWD sudo to $RUSER for the build"
-  local rc=0
-  local flags=()
+  log "granted temporary NOPASSWD sudo to $BUILD_USER for the build"
+  local rc=0 flags=() pkg=davinci-resolve
   [[ -n $flag ]] && flags+=("$flag")
-  as_user /usr/bin/bash "$bin" "${flags[@]}" -y --anon || rc=$?
-  rm -f "$SUDOERS_TMP"
+  [[ $flag == --studio ]] && pkg=davinci-resolve-studio
+  lend_kept_resolve "$bin" "$pkg" "${flags[@]}"
+  as_build env MAINSTREAM_RESOLVE_OWNER="$RUSER" /usr/bin/bash "$bin" "${flags[@]}" -y --anon || rc=$?
+  rm -f "$SUDOERS_TMP"; granted=0
+  (( rc != 0 )) || hand_over_resolve || log "could not keep a copy of the package in $RHOME/$RESOLVE_KEPT"
+  # Settings > Storage cannot show this folder. After a failure the download stays for
+  # another try, and mainstream-build.conf clears it a few days later.
+  if (( rc == 0 || rc == 28 )); then
+    as_build rm -rf -- "$BUILD_CACHE/mainstream-resolve"
+    rmdir "$BUILD_CACHE" 2>/dev/null
+  else
+    as_build find "$BUILD_CACHE/mainstream-resolve" -mindepth 1 -maxdepth 1 \
+      ! -name 'DaVinci_Resolve*_Linux.zip' -exec rm -rf -- {} + 2>/dev/null
+  fi
+  exec 7>&-
   log "$name installer exited: $rc"
   if (( rc == 0 )); then notify "$name $done_" "Launch it from your apps."
   elif (( rc == 28 )); then
-    notify "$name $failed" "There is not enough free disk space to build it. Free some space in your home folder, then try again." critical; return 1
+    notify "$name $failed" "Not enough disk space to build it. Free up some space and try again." critical; return 1
   else notify "$name $failed" "See the log: $LOGFILE" critical; return 1; fi
 }
 
@@ -343,7 +445,7 @@ install_resolve() {  # "" | --studio   [install|update]
 update_resolve() {
   local bin; bin=$(resolve_bin)
   if [[ -z $bin ]]; then
-    log "install-davinci-resolve NOT FOUND (checked PATH and $RHOME/.local/bin)"
+    log "install-davinci-resolve NOT FOUND"
     notify "DaVinci Resolve unavailable" "install-davinci-resolve not found." critical; return
   fi
   local out pkg=""

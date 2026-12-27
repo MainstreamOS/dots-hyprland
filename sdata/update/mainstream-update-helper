@@ -493,6 +493,9 @@ done
 # own sudo rule lasts as long as this run.
 BUILD_USER=mainstream-build
 BUILD_HOME=/var/lib/mainstream/build
+# For DaVinci Resolve. Beside the homes: they have the room for a 50 GB build, and the
+# root snapshots, which would keep all of it on the disk, leave them out.
+BUILD_CACHE=/home/.mainstream-build
 BUILD_ENV=(env -i HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" SHELL=/bin/bash
     PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" SUDO_ASKPASS=/bin/false SUDO_PROMPT=)
 BUILD_AS_ACCOUNT=0
@@ -509,9 +512,13 @@ ensure_build_account() {
         uid=$(id -u "$BUILD_USER" 2>/dev/null) || return 1
     fi
     (( uid > 0 && uid < 1000 )) || return 1
-    printf 'd %s 0700 %s %s -\n' "$BUILD_HOME" "$BUILD_USER" "$BUILD_USER" \
-        | systemd-tmpfiles --create - >/dev/null 2>&1
-    [[ -d "$BUILD_HOME" && ! -L "$BUILD_HOME" && "$(stat -c '%u %a' "$BUILD_HOME" 2>/dev/null)" == "$uid 700" ]]
+    build_folder "$BUILD_HOME" "$uid"
+}
+
+# A folder only the build account can open: its path and the account's uid.
+build_folder() {
+    printf 'd %s 0700 %s %s -\n' "$1" "$BUILD_USER" "$BUILD_USER" | systemd-tmpfiles --create - >/dev/null 2>&1
+    [[ -d "$1" && ! -L "$1" && "$(stat -c '%u %a' "$1" 2>/dev/null)" == "$2 700" ]]
 }
 
 # A command as the build account, from its home and in an environment of its own.
@@ -1045,12 +1052,18 @@ fi
 # keep theirs, so Settings > Storage lists it and a reinstall finds it. It is read as the
 # build account and written as the person, so neither can point root at another file.
 hand_over_resolve_package() {
-    local kept dest="$ORIG_HOME/.cache/mainstream-resolve/packages"
-    kept=$(as_build /bin/bash -c 'find .cache/mainstream-resolve/packages -maxdepth 1 -type f -name "*.pkg.tar.zst" \
-        -printf "%T@ %f\n" 2>/dev/null | sort -rn | head -n1 | cut -d" " -f2-')
+    local kept sum sums from="$BUILD_CACHE/mainstream-resolve/packages" dest="$ORIG_HOME/.cache/mainstream-resolve/packages"
+    local record=/var/lib/mainstream/resolve-packages.sha256
+    kept=$(as_build /bin/bash -c 'find "$1" -maxdepth 1 -type f -name "*.pkg.tar.zst" \
+        -printf "%T@ %f\n" 2>/dev/null | sort -rn | head -n1 | cut -d" " -f2-' _ "$from")
     [[ -n "$kept" && "$kept" != */* ]] || return 0
-    as_build cat -- ".cache/mainstream-resolve/packages/$kept" \
-        | runuser -u "$ORIG_USER" -- /bin/bash -c 'mkdir -p -- "$1" && cat > "$1/.$2.part" && mv -f -- "$1/.$2.part" "$1/$2"' \
+    # The Welcome installer reuses a kept package only if it is still the one recorded here.
+    sum=$(as_build sha256sum -- "$from/$kept" | cut -d' ' -f1)
+    sums=$({ grep -vF "  $kept" "$record" 2>/dev/null; printf '%s  %s\n' "$sum" "$kept"; } | tail -n 4)
+    printf '%s\n' "$sums" > "$record"
+    as_build cat -- "$from/$kept" \
+        | runuser -u "$ORIG_USER" -- /bin/bash -c 'mkdir -p -- "$1" && rm -f -- "$1"/.*.part && cat > "$1/.$2.part" \
+            && mv -f -- "$1/.$2.part" "$1/$2" || { rm -f -- "$1/.$2.part"; exit 1; }' \
             _ "$dest" "$kept" 8>&- 9>&- || return 1
     # Two generations, as the installer keeps them.
     runuser -u "$ORIG_USER" -- /bin/bash -c 'find "$1" -maxdepth 1 -type f -name "*.pkg.tar.zst" -printf "%T@ %p\0" \
@@ -1098,12 +1111,28 @@ else
         [[ "$RESOLVE_PKG" == davinci-resolve-studio ]] && _rs_args=(--studio "${_rs_args[@]}")
         BOOT_TOUCHED=1
         if (( BUILD_AS_ACCOUNT )); then
-            # Resolve's runtime folders belong to the person who runs it, not the builder.
-            build_step 0 env MAINSTREAM_RESOLVE_OWNER="$ORIG_USER" "$RESOLVE_BIN" "${_rs_args[@]}"
-            RESOLVE_RC=$?
-            (( RESOLVE_RC == 0 )) && hand_over_resolve_package
-            # Nothing of it may stay where Settings > Storage cannot show it.
-            as_build rm -rf -- .cache/mainstream-resolve
+            # The Welcome installer builds in the same folder, and this must not hold up the update.
+            exec 7>>/run/lock/mainstream-resolve-build.lock
+            if flock -n 7; then
+                # Resolve's runtime folders belong to the person who runs it, not the builder.
+                build_folder "$BUILD_CACHE" "$(id -u "$BUILD_USER")" && build_step 0 env XDG_CACHE_HOME="$BUILD_CACHE" MAINSTREAM_RESOLVE_OWNER="$ORIG_USER" \
+                    "$RESOLVE_BIN" "${_rs_args[@]}" 7>&-
+                RESOLVE_RC=$?
+                (( RESOLVE_RC == 0 )) && hand_over_resolve_package 7>&-
+                # Settings > Storage cannot show this folder. After a failure the download stays for
+                # another try, and mainstream-build.conf clears it a few days later.
+                if (( RESOLVE_RC == 0 || RESOLVE_RC == 28 )); then
+                    as_build rm -rf -- "$BUILD_CACHE/mainstream-resolve" 7>&-
+                    rmdir "$BUILD_CACHE" 2>/dev/null
+                else
+                    as_build find "$BUILD_CACHE/mainstream-resolve" -mindepth 1 -maxdepth 1 \
+                        ! -name 'DaVinci_Resolve*_Linux.zip' -exec rm -rf -- {} + 2>/dev/null 7>&-
+                fi
+            else
+                echo "── $(t "DaVinci Resolve is already installing, so this update is skipping it.")"
+                RESOLVE_NOTE=busy
+            fi
+            exec 7>&-
         else
             user_step 0 env HOME="$ORIG_HOME" "$RESOLVE_BIN" "${_rs_args[@]}"
             RESOLVE_RC=$?
@@ -1427,6 +1456,8 @@ status_for() {
         echo "$(t "waiting for the system packages")"
     elif [[ "$note" == nospace ]]; then
         echo "$(t "not enough free disk space")"
+    elif [[ "$note" == busy ]]; then
+        echo "$(t "already installing")"
     elif [[ "$note" == unchecked ]]; then
         echo "$(t "could not check for a new version")"
     elif [[ "$rc" -eq 0 ]]; then

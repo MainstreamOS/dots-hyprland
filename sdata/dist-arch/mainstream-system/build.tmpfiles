@@ -1,1 +1,3 @@
 d /var/lib/mainstream/build 0700 mainstream-build mainstream-build -
+# Where DaVinci Resolve is built. What a failed build leaves for another try goes after four days.
+e /home/.mainstream-build 0700 mainstream-build mainstream-build 4d
