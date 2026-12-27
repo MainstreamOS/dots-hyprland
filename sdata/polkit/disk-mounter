@@ -280,10 +280,9 @@ mount_block() {
 }
 
 # Refuse to act on anything that holds real data: not mounted, no child
-# partitions, no recognized filesystem, and not part of the running system
-# disk. Residual signatures on an otherwise-blank disk (an empty partition
-# table, a stale superblock left from a previous format) are cleared by the
-# format step rather than refused here. This is the hard gate the format flow
+# partitions, no filesystem signature, and not part of the running system
+# disk. An empty partition table is cleared by the format step rather than
+# refused here. This is the hard gate the format flow
 # relies on — it never trusts the caller's claim that a device is blank.
 ensure_device_blank() {  # $1=device
     local dev="$1"
@@ -298,6 +297,14 @@ ensure_device_blank() {  # $1=device
     local existing
     existing="$(blkid -p -s TYPE -o value "$dev" 2>/dev/null || true)"
     [[ -n "$existing" ]] && die "$dev already holds a $existing filesystem — refusing to format"
+
+    # blkid names nothing when it finds two filesystems, as on a drive formatted
+    # twice, so the signatures themselves are read as well.
+    local signatures
+    signatures="$(wipefs --noheadings -O TYPE "$dev" 2>/dev/null)" \
+        || die "Couldn't check if $dev already has data on it, so formatting was canceled"
+    existing="$(awk '$1 != "" && $1 !~ /^(dos|gpt|PMBR)$/ && !seen[$1]++ { printf "%s%s", sep, $1; sep = ", " }' <<<"$signatures")"
+    [[ -n "$existing" ]] && die "$dev may still have files on it ($existing), so formatting was canceled"
 
     local mp src disk
     for mp in / /boot /boot/efi /efi; do
