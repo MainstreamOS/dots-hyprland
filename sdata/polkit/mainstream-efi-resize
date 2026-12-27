@@ -1115,8 +1115,10 @@ finish_cutover() {
     ESP_MNT="$mp"
     ESP_DEV="$dev"
     # A Windows entry in the menu still names the partition Limine starts from, which changed here.
-    if command -v mainstream-limine-windows >/dev/null 2>&1 && [[ -f "$mp/limine.conf" ]]; then
-        mainstream-limine-windows >/dev/null 2>&1 || true
+    # Named in full, since pkexec leaves /usr/local/bin out of the search path.
+    if [[ -x /usr/local/bin/mainstream-limine-windows && -f "$mp/limine.conf" ]]; then
+        MAINSTREAM_BOOT_LOCK="/run/lock/efi-resize-inner.lock" \
+            /usr/local/bin/mainstream-limine-windows >/dev/null 2>&1 || true
     fi
     if [[ "${1:-}" == report_recovery ]]; then
         emit_progress "done" 100 "The interrupted EFI resize was completed."
