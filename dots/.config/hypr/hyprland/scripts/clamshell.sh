@@ -87,7 +87,7 @@ has_external_monitor() {
   # 1. Check Hyprland active monitors
   if command -v hyprctl >/dev/null 2>&1; then
     local ext_hypr
-    ext_hypr=$(hyprctl monitors -j 2>/dev/null | jq -r --arg int "$internal" '[.[] | select(.name != $int and .name != "HEADLESS-1" and .disabled != true)] | length' 2>/dev/null || echo "0")
+    ext_hypr=$(hyprctl monitors -j 2>/dev/null | jq -r --arg int "$internal" '[.[] | select(.name != $int and .name != "HEADLESS-1" and .name != "FALLBACK" and .disabled != true)] | length' 2>/dev/null || echo "0")
     if [ "$ext_hypr" -gt 0 ]; then
       return 0
     fi
@@ -402,6 +402,14 @@ handle_monitors_changed() {
   local internal
   internal=$(get_internal_monitor)
   [ -n "$internal" ] || exit 0
+
+  # A dock or a screen switched over can be gone for a few seconds, and only one that
+  # stays away is an undock. The lid switch is still held off meanwhile.
+  local tries=0
+  while [ "$tries" -lt 28 ] && is_lid_closed && ! has_external_monitor "$internal"; do
+    sleep 0.25
+    tries=$((tries + 1))
+  done
 
   reconcile_inhibitor
   if is_lid_closed; then
