@@ -3,3 +3,4 @@
 r! /etc/sudoers.d/99-mainstream-update-active
 r! /etc/sudoers.d/00-mainstream-update-active
 r! /etc/sudoers.d/99-mainstream-update-build
+r! /etc/sudoers.d/zz-mainstream-welcome-resolve

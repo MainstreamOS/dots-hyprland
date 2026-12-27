@@ -39,6 +39,8 @@ granted=0
 cleanup() { (( ! granted )) || rm -f "$SUDOERS_TMP"; }
 trap cleanup EXIT
 RESOLVE_LOCK=/run/lock/mainstream-resolve-build.lock
+# A rule left by a run that was cut off, such as by a power cut, goes with the next one.
+( flock -n 7 && rm -f "$SUDOERS_TMP" ) 7>>"$RESOLVE_LOCK"
 
 LOGFILE=/var/log/mainstream-welcome-install.log
 { : >>"$LOGFILE"; } 2>/dev/null || LOGFILE="${TMPDIR:-/tmp}/mainstream-welcome-install.log"
