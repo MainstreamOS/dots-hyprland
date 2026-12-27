@@ -212,6 +212,15 @@ _align_snapshot_limits() {
     fi
 }
 
+# 8 boot entries hold less than a day of hourly snapshots, so the one from before an update drops out of the menu.
+# LIMIT_USAGE_PERCENT still keeps the boot partition from filling up. A number set by hand stays.
+_widen_snapshot_menu() {
+    for f in /etc/limine-snapper-sync.conf /etc/default/limine; do
+        [ -f "$f" ] || continue
+        sed -i -E 's/^MAX_SNAPSHOT_ENTRIES="?8"?[[:space:]]*$/MAX_SNAPSHOT_ENTRIES=auto/' "$f"
+    done
+}
+
 # On an install, or an upgrade from before release $2.
 _before() {  # $1 = the version upgraded from, or nothing on an install
     [ -z "$1" ] || [ "$(vercmp "$1" "$2")" -lt 0 ]
@@ -242,6 +251,9 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     fi
     if _upgraded_from_before "$1" 1.0-50; then
         _align_snapshot_limits
+    fi
+    if _upgraded_from_before "$1" 1.0-66; then
+        _widen_snapshot_menu
     fi
     # Settings spots keys a BIOS update reset by the signing certificate's fingerprint,
     # which the helper records from now on; a setup from before this release gets it here.
