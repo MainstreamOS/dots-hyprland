@@ -624,6 +624,7 @@ ColumnLayout {
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.fillWidth: true
                                 color: wifiItem.itemColText
+                                textFormat: Text.PlainText
                                 text: wifiItem.modelData?.ssid || Translation.tr("Hidden Network")
                                 elide: Text.ElideRight
                                 verticalAlignment: Text.AlignVCenter

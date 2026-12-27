@@ -142,6 +142,7 @@ Rectangle {
                 spacing: 4
                 
                 StyledText {
+                    textFormat: Text.PlainText
                     text: root.wifiNetwork?.ssid ?? Translation.tr("Unknown")
                     elide: Text.ElideRight
                     font.pixelSize: Appearance.font.pixelSize.normal

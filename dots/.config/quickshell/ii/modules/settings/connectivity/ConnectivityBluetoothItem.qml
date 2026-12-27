@@ -93,6 +93,7 @@ Rectangle {
                 
                 StyledText {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: root.device?.name ?? Translation.tr("Unknown device")
                     elide: Text.ElideRight
                     font.pixelSize: Appearance.font.pixelSize.normal

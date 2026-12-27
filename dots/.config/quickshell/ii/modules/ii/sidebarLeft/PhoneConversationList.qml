@@ -336,6 +336,7 @@ Item {
                             spacing: 8
                             StyledText {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: row.title
                                 elide: Text.ElideRight
                                 font.pixelSize: Appearance.font.pixelSize.normal
@@ -355,6 +356,7 @@ Item {
                             spacing: 8
                             StyledText {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: !Config.options.sidebar.phone.privacy.showMessage
                                     ? Translation.tr("Message contents hidden")
                                     : (Phone.isOutgoing(row.modelData) ? Translation.tr("You: ") : "") + Phone.previewText(row.modelData)

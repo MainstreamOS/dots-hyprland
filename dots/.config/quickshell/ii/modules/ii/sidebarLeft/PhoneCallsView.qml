@@ -129,6 +129,7 @@ ColumnLayout {
                     spacing: 0
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.title(row.modelData)
                         elide: Text.ElideRight
                         font.weight: Font.Medium

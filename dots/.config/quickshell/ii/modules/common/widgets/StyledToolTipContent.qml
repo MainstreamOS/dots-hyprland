@@ -46,6 +46,7 @@ Item {
 
         StyledText {
             id: tooltipTextObject
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             width: root.maximumTextWidth > 0 ? Math.min(implicitWidth, root.maximumTextWidth) : implicitWidth
             text: root.text

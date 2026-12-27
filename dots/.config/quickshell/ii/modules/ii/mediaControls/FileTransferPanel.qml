@@ -259,6 +259,7 @@ Item {
                                         }
                                         StyledText {
                                             Layout.fillWidth: true
+                                            textFormat: Text.PlainText
                                             text: deviceBtn.modelData.alias || deviceBtn.modelData.address
                                             elide: Text.ElideRight
                                             font.pixelSize: root.fontSizes.small * root.uiScale

@@ -159,6 +159,7 @@ Popup {
         StyledText {
             Layout.fillWidth: true
             Layout.maximumWidth: 300
+            textFormat: Text.PlainText
             text: root.ssid
             font.pixelSize: Appearance.font.pixelSize.larger
             font.weight: Font.Medium

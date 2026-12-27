@@ -555,6 +555,7 @@ Item {
                     id: titleText
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    textFormat: Text.PlainText
                     text: volRow.streamTitle
                     horizontalAlignment: Text.AlignLeft
                     font.pixelSize: Appearance.font.basePixelSize.smaller

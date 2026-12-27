@@ -62,6 +62,7 @@ Rectangle {
                 StyledText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: Translation.tr("%1 wants to pair").arg(root.shownRequest?.name ?? "")
                     font.pixelSize: Appearance.font.pixelSize.normal
                     font.weight: Font.DemiBold

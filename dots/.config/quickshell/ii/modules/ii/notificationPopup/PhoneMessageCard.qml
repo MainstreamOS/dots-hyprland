@@ -166,6 +166,7 @@ Item {
                     spacing: 0
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.contactName
                         elide: Text.ElideRight
                         font.weight: Font.Medium
@@ -173,6 +174,7 @@ Item {
                     }
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.preview
                         wrapMode: Text.Wrap
                         maximumLineCount: 4

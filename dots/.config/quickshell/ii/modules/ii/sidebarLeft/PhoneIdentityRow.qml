@@ -43,6 +43,7 @@ RowLayout {
         spacing: 1
         StyledText {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: root.name
             font.pixelSize: Appearance.font.pixelSize.normal
             font.weight: Font.DemiBold

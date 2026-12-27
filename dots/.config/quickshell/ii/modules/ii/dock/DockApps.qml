@@ -542,6 +542,7 @@ Item {
                                             Layout.margins: 5
                                             Layout.fillWidth: true
                                             font.pixelSize: Appearance.font.basePixelSize.small
+                                            textFormat: Text.PlainText
                                             text: windowButton.modelData?.title
                                             elide: Text.ElideRight
                                             color: Appearance.m3colors.m3onSurface

@@ -163,6 +163,7 @@ Item { // Notification item area
                     font.pixelSize: root.fontSize
                     color: Appearance.colors.colOnLayer3
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: root.notificationObject.summary || ""
                 }
                 StyledText {

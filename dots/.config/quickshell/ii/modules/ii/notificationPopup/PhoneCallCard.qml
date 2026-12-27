@@ -89,6 +89,7 @@ Item {
                     spacing: 0
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.contactName
                         elide: Text.ElideRight
                         font.pixelSize: Appearance.font.pixelSize.larger

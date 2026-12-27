@@ -1317,6 +1317,7 @@ Item {
                                     }
                                     StyledText {
                                         Layout.fillWidth: true
+                                        textFormat: Text.PlainText
                                         text: Config.options.sidebar.phone.privacy.showContactName ? bubbleRow.quoteAuthorName : Translation.tr("Private contact")
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.DemiBold
@@ -1326,6 +1327,7 @@ Item {
                                 }
                                 StyledText {
                                     Layout.fillWidth: true
+                                    textFormat: Text.PlainText
                                     text: !Config.options.sidebar.phone.privacy.showMessage ? Translation.tr("Message contents hidden") : bubbleRow.quoteSnippetDisplay
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: bubbleRow.outgoing ? Appearance.chatBubble.mineTextFaint : Appearance.chatBubble.theirsTextFaint
@@ -1935,6 +1937,7 @@ Item {
                         spacing: 1
                         StyledText {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: Translation.tr("Replying to %1").arg(replyComposerCap.replyTargetAuthor)
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             font.weight: Font.DemiBold
@@ -1943,6 +1946,7 @@ Item {
                         }
                         StyledText {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: replyComposerCap.showContents ? String(replyComposerCap.quoteSummary?.snippet ?? "") : Translation.tr("Message contents hidden")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: ColorUtils.transparentize(Appearance.colors.colOnSecondaryContainer, 0.3)

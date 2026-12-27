@@ -228,6 +228,7 @@ Item {
                     Item { Layout.fillHeight: true }
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: LocalSend.receiveSender.length > 0
                             ? Translation.tr("Receiving from %1…").arg(LocalSend.receiveSender)
                             : Translation.tr("Receiving…")

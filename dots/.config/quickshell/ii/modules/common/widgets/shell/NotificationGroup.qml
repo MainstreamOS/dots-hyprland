@@ -225,6 +225,7 @@ MouseArea { // Notification group area
                             id: appName
                             elide: Text.ElideRight
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: (topRow.showAppName ?
                                 notificationGroup?.appName :
                                 notificationGroup?.notifications[0]?.summary) || ""

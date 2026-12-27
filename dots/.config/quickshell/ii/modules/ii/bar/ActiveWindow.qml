@@ -84,6 +84,7 @@ Item {
             font.pixelSize: Appearance.font.basePixelSize.smaller * root.uiScale
             color: root.tones.colSubtext
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.workspaceName.length > 0 ? Translation.tr("Workspace %1").arg(root.shownWorkspaceId) :
                 root.focusingThisMonitor && root.activeWindow?.activated && root.biggestWindow ? 
                 root.activeWindow?.appId :
@@ -96,6 +97,7 @@ Item {
             font.pixelSize: Appearance.font.basePixelSize.small * root.uiScale
             color: root.tones.colOnLayer0
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.workspaceName.length > 0 ? root.workspaceName :
                 root.focusingThisMonitor && root.activeWindow?.activated && root.biggestWindow ? 
                 root.activeWindow?.title :
