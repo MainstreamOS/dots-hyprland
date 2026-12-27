@@ -68,6 +68,16 @@ if [[ ! -f "$ESP_PATH/$WINDOWS_LOADER" ]]; then
     ' "$ESP_PATH/limine.conf" 2>/dev/null)
 fi
 
+# The lock every tool that writes the menu takes, held from here to the end. An EFI
+# resize already holds it and names another one.
+boot_lock=${MAINSTREAM_BOOT_LOCK:-/run/lock/boot-partition.lock}
+mkdir -p "${boot_lock%/*}"
+{ exec 9>>"$boot_lock"; } 2>/dev/null && flock -w 120 9 \
+    || { warn "Couldn't check for Windows because another task is updating the boot menu."; exit 0; }
+
+menu_sum() { sha256sum "$ESP_PATH/limine.conf" 2>/dev/null; }
+menu_before=$(menu_sum)
+
 # lsblk's own PATH column would overwrite the shell's command search path the
 # moment its key=value output is eval'd, so the device is rebuilt from KNAME.
 found=0
@@ -122,5 +132,13 @@ while IFS= read -r line; do
         warn "Could not add a boot entry for the Windows install on $KNAME."
     fi
 done < <(lsblk -Pno KNAME,PARTTYPE,FSTYPE,PARTUUID,HOTPLUG,RM,TRAN 2>/dev/null)
+
+# With Secure Boot set up, Limine refuses to start from a menu that changed
+# after its checksum was enrolled, and --no-hooks above skips the enrolling.
+if [[ "$(menu_sum)" != "$menu_before" ]] && command -v limine-enroll-config >/dev/null 2>&1; then
+    limine-enroll-config >/dev/null 2>&1 \
+        && { [[ ! -x /usr/lib/mainstream/limine-signed-copies ]] || /usr/lib/mainstream/limine-signed-copies >/dev/null 2>&1; } \
+        || warn "Couldn't enroll the updated boot menu. If Secure Boot is set up, run limine-enroll-config before restarting."
+fi
 
 exit 0
