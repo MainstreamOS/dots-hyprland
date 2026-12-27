@@ -848,7 +848,10 @@ function setup_default_browser(){
   if command -v xdg-settings >/dev/null 2>&1; then
     # xdg-settings refuses browser changes when an inherited BROWSER is set.
     # Clear it only for this command while writing the desktop's saved default.
-    v env -u BROWSER xdg-settings set default-web-browser "$desktop"
+    # The Flatpak's folder is missing from a login older than Flatpak itself, and
+    # an entry whose program is gone is refused, neither of which should end setup.
+    try env -u BROWSER XDG_DATA_DIRS="/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
+      xdg-settings set default-web-browser "$desktop"
   fi
   local web_types=(
     x-scheme-handler/http x-scheme-handler/https
