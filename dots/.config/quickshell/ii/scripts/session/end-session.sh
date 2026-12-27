@@ -47,23 +47,39 @@ trap 'exit 1' HUP INT TERM
 windows_json="$(hyprctl clients -j 2>/dev/null)" || windows_json="[]"
 want="$(jq -c '[.[].address]' <<<"$windows_json" 2>/dev/null)" || want="[]"
 
-# An app with several windows is asked to quit once, as a whole. Closed one
-# window at a time, a browser takes it as the person closing windows and
-# remembers only the last, while the next login launches it once and counts on
-# it to reopen the rest itself. A quit keeps them all. An app with a single
-# window is closed through Hyprland, so it can ask about unsaved work first.
+# Whether a process is a browser or an Electron app, told by its helper processes.
+is_browser() {
+    local child args comm=""
+    # A mail app on the same engine may hold a message that is still being written.
+    read -r comm 2>/dev/null <"/proc/$1/comm" || true
+    [[ "$comm" == @(thunderbird|betterbird)* ]] && return 1
+    for child in $(pgrep -P "$1" 2>/dev/null); do
+        args="$(tr '\0' ' ' 2>/dev/null <"/proc/$child/cmdline")" || continue
+        [[ " $args" == *" --type="* || " $args" == *" -contentproc"* ]] && return 0
+    done
+    return 1
+}
+
+# Closed one window at a time, a browser remembers only the last, so one with several is asked to
+# quit as a whole. Any other window is closed through Hyprland, so its app can ask about unsaved work.
 quit_pids=()
 rest_pids=()
-while IFS=$'\t' read -r how target pid; do
-    if [[ "$how" == quit ]]; then
-        [[ "$target" =~ ^[0-9]+$ ]] && kill -TERM "$target" 2>/dev/null && quit_pids+=("$target")
-    elif [[ "$target" =~ ^0x[0-9a-fA-F]+$ ]]; then
-        hyprctl dispatch "hl.dsp.window.close({ window = \"address:$target\" })" >/dev/null 2>&1
-        [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && rest_pids+=("$pid")
+declare -A quits=()
+while IFS=$'\t' read -r target pid windows; do
+    [[ "$target" =~ ^0x[0-9a-fA-F]+$ && "$pid" =~ ^-?[0-9]+$ ]] || continue
+    if (( pid > 1 )) && [[ -z "${quits[$pid]:-}" ]]; then
+        quits[$pid]=no
+        if (( windows > 1 )) && is_browser "$pid" && kill -TERM "$pid" 2>/dev/null; then
+            quits[$pid]=yes
+            quit_pids+=("$pid")
+        else
+            rest_pids+=("$pid")
+        fi
     fi
-done < <(jq -r 'group_by(.pid)[]
-    | if .[0].pid > 1 and length > 1 then "quit\t\(.[0].pid)"
-      else .[] | "close\t\(.address)\t\(.pid)" end' <<<"$windows_json" 2>/dev/null)
+    [[ "${quits[$pid]:-no}" == yes ]] \
+        || hyprctl dispatch "hl.dsp.window.close({ window = \"address:$target\" })" >/dev/null 2>&1
+done < <(jq -r 'group_by(.pid)[] | length as $windows
+    | .[] | "\(.address)\t\(.pid)\t\($windows)"' <<<"$windows_json" 2>/dev/null)
 
 # Whether any window asked to close is still open.
 any_open() {
