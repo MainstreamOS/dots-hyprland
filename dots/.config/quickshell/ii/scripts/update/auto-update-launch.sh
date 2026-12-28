@@ -52,8 +52,8 @@ MAINSTREAM_UPDATE_RESULT="$dir/auto-update.result" MAINSTREAM_UPDATE_RESULT_TAG=
 rc=$?
 (( rc == 0 )) || exit "$rc"
 
-# The helper holds sleep off only around pacman. In a session of its own, out of
-# reach of Stop's signal; refused, the run goes on without it.
+# The helper holds sleep off only around pacman. In a session of its own, so the shell
+# going away does not end it; refused, the run goes on without it.
 setsid -f systemd-inhibit --no-ask-password --what=sleep --mode=block --who="Mainstream OS" --why="Installing updates" \
     bash -c '
         live="$1"; pidf="$2"; exitf="$3"; level="$4"

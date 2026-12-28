@@ -258,8 +258,8 @@ ContentPage {
 
     function stopUpdate() {
         if (!isRunning) return;
-        // Marked stopped only once the signal lands: the launcher forks, so the
-        // pid file can appear a moment after the run seems to start.
+        // Marked stopped only once it has been asked for: the launcher forks, so
+        // the pid file can appear a moment after the run seems to start.
         stopProc.running = true;
     }
 
@@ -296,7 +296,8 @@ ContentPage {
         rebootMarkCheck.running = true;
         if (exitCode === 106)
             root.bootBroken = true;
-        const stopped = root.userStopped || exitCode === 143 || exitCode === 130;
+        // A run that ended on its own before the stop reached it says how it went.
+        const stopped = exitCode === 143 || exitCode === 130 || (root.userStopped && exitCode < 0);
         if (stopped || exitCode < 0) {
             root.outputText += "\n\n" + (stopped ? Translation.tr("Update stopped by user.")
                 : Translation.tr("The update did not finish. The record above stops where it stopped."));
@@ -545,25 +546,27 @@ ContentPage {
         stdout: SplitParser { onRead: data => root.takeLine(data) }
     }
 
-    // Signals the session leader's child (sudo, which relays it to the helper);
-    // signaling the leader would only defer it until the helper finished.
+    // The run is root's, which takes no signal from this account, so a stop is asked for
+    // with a file that the helper looks for.
     Process {
         id: stopProc
-        // The live check rejects a stale pid file whose number now names a bystander.
         command: ["bash", "-c",
-            'p=$(bash "$0" "$1") || exit 1; pkill -TERM -P "$p" || exit 1; exit 0',
+            'bash "$0" "$1" >/dev/null || exit 1; : > "${XDG_RUNTIME_DIR:-/run/user/$UID}/mainstream-update-stop" || exit 2',
             root.liveCheck, root.pidPath]
         onExited: (code) => {
-            if (code === 0) {
-                if (!root.userStopped) {
-                    outputBox.flush();
-                    root.outputText += "\n" + Translation.tr("Stopping. AUR builds and developer extras stop right away; any other step finishes first, so nothing is left half installed.");
-                }
-                root.userStopped = true;
-            } else {
-                // Nothing was signaled; say so rather than leave a Stop that seemed to work.
+            if (code === 1) {
                 root.showStopFailed();
+                return;
             }
+            // Said once; pressing Stop again asks again.
+            if (code === 0 && root.userStopped)
+                return;
+            outputBox.flush();
+            root.outputText += "\n" + (code === 0
+                ? Translation.tr("Stopping. AUR builds and developer extras stop right away; any other step finishes first, so nothing is left half installed.")
+                : Translation.tr("The update didn't stop and is still running. Select Stop to try again."));
+            if (code === 0)
+                root.userStopped = true;
         }
     }
 

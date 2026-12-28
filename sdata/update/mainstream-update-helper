@@ -90,7 +90,13 @@ LEGACY_SUDOERS="/etc/sudoers.d/00-mainstream-update-active"
 BUILD_SUDOERS="/etc/sudoers.d/99-mainstream-update-build"
 rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
 
+# The person cannot signal a root process, so the page's Stop is an empty file in their
+# runtime folder. Root only looks whether it is there.
+STOP_REQUEST="/run/user/$(id -u "$ORIG_USER")/mainstream-update-stop"
+STOP_ASKED=0
+STOP_WATCH=""
 cleanup() {
+    [[ -n "$STOP_WATCH" ]] && kill "$STOP_WATCH" 2>/dev/null
     rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
     [[ -n "${TOPGRADE_SHIM:-}" ]] && rm -rf "$TOPGRADE_SHIM"
     # A stopped update can leave pacman's lock behind. Clear it only when nothing
@@ -193,6 +199,7 @@ stop_user_step() {
 # gone. 143 is what the page reads as stopped.
 on_stop() {
     trap '' INT TERM HUP
+    [[ -e "$STOP_REQUEST" ]] && STOP_ASKED=1
     [[ -n "$STEP_TIMER" ]] && kill "$STEP_TIMER" 2>/dev/null
     if [[ -n "$STEP_PID" ]]; then
         stop_user_step "$STEP_PID"
@@ -210,6 +217,20 @@ on_stop() {
     exit 143
 }
 trap on_stop INT TERM HUP
+runuser -u "$ORIG_USER" -- rm -f -- "$STOP_REQUEST" 2>/dev/null 9>&-
+# The signal goes to this shell alone, so a package step in the foreground ends first.
+watch_for_stop() {
+    local asked=0
+    while sleep 1 && kill -0 $$ 2>/dev/null; do
+        if (( ! asked )) && [[ -e "$STOP_REQUEST" ]]; then
+            asked=1
+            kill -TERM $$
+        fi
+    done
+}
+watch_for_stop </dev/null >/dev/null 2>&1 9>&- &
+STOP_WATCH=$!
+disown "$STOP_WATCH"
 # The trap cannot run after SIGKILL or an OOM kill, so a separate unit sweeps
 # the NOPASSWD rule once this process is gone.
 if command -v systemd-run >/dev/null 2>&1; then

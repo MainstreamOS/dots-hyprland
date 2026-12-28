@@ -19,7 +19,7 @@
 #   update.exit  the exit code, present only once the run is over, a run cut
 #                short by a shutdown included
 #   update.pid   the session leader and its start tick while it runs, for
-#                the Stop button and the page's liveness check
+#                the page's liveness check
 #   update.success  when a run last ended well (0 or 100), in epoch seconds
 #
 # Exits 3, with the state dir left exactly as it was, when a run is already
@@ -56,7 +56,7 @@ IFS= read -r pw || { echo "run-detached: no password on stdin" >&2; exit 2; }
 
 # The helper runs in the foreground of the new session, so its stdin is the
 # pipe carrying the password and a TERM aimed at it is not deferred by a
-# waiting shell. The Stop button signals the child of the recorded pid.
+# waiting shell.
 printf '%s\n' "$pw" | setsid -f bash -c '
     log="$1"; exitf="$2"; pidf="$3"; sound="$4"; shift 4
     dir="${log%/*}"
