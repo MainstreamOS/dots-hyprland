@@ -498,7 +498,10 @@ ContentPage {
                     ConfigSwitch {
                         buttonIcon: "wand_stars"
                         text: Translation.tr("Auto styling with Gemini")
-                        tooltipText: Translation.tr("Uses Gemini to categorize the wallpaper then picks a preset based on it.\nYou'll need to set Gemini API key on the left sidebar first.\nImages are downscaled for performance, but just to be safe,\ndo not select wallpapers with sensitive information.")
+                        // Only the Yes policy allows online models; this sends the wallpaper to Gemini.
+                        enabled: Config.options.policies.ai === 1
+                        tooltipText: Config.options.policies.ai === 1 ? Translation.tr("Uses Gemini to categorize the wallpaper then picks a preset based on it.\nYou'll need to set Gemini API key on the left sidebar first.\nImages are downscaled for performance, but just to be safe,\ndo not select wallpapers with sensitive information.")
+                            : Translation.tr("AI is set to No or Local only in Settings > Interface. Switch it to Yes to style the clock with Gemini.")
                         checked: Config.options.background.widgets.clock.cookie.aiStyling
                         onCheckedChanged: {
                             Config.options.background.widgets.clock.cookie.aiStyling = checked;

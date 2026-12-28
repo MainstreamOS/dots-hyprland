@@ -221,26 +221,32 @@ class WallpaperTests(CatalogCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.request = self.root / "request"
-        # The script resizes into a fixed path under /tmp that the running shell
-        # shares, so the tools that would write there do nothing here.
+        # The script resizes into the runtime folder that the running shell shares,
+        # so the tools that would write there do nothing here.
         for name, text in {
-            "secret-tool": "echo '{\"apiKeys\":{\"gemini\":\"test-key\"}}'",
+            "secret-tool": "echo '{\"apiKeys\":{\"gemini\":\"test-key\"}}'; touch \"$REQUEST.keyring\"",
             "mkdir": "exit 0", "magick": "exit 0", "base64": "echo aW1hZ2U=",
             "curl": 'printf \'%s\' "$1" > "$REQUEST"\n'
                     'printf \'%s\' \'{"candidates":[{"content":{"parts":[{"text":"\\"city\\""}]}}]}\'',
         }.items():
             (self.bin / name).write_text(f"#!/bin/sh\n{text}\n")
             (self.bin / name).chmod(0o755)
+        self.config = self.root / "config/illogical-impulse/config.json"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text('{"policies": {"ai": 1}}')
+
+    def run_script(self, *model, catalog=None):
+        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "REQUEST": str(self.request),
+               "XDG_CONFIG_HOME": str(self.root / "config"), "PYTHONDONTWRITEBYTECODE": "1",
+               "MAINSTREAM_AI_CATALOG_PATH": str(catalog or self.root / "absent.json")}
+        env.pop("GEMINI_WALLPAPER_MODEL", None)
+        return subprocess.run(["bash", str(self.script), "wallpaper.png", *model], env=env, cwd="/",
+                              check=True, capture_output=True, text=True).stdout
 
     def categorize(self, *model, catalog=None, loader=True):
         if loader:
             shutil.copy(SCRIPTS / "catalog_loader.py", self.script.parent)
-        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "REQUEST": str(self.request),
-               "PYTHONDONTWRITEBYTECODE": "1", "MAINSTREAM_AI_CATALOG_PATH": str(catalog or self.root / "absent.json")}
-        env.pop("GEMINI_WALLPAPER_MODEL", None)
-        run = subprocess.run(["bash", str(self.script), "wallpaper.png", *model], env=env, cwd="/",
-                             check=True, capture_output=True, text=True)
-        self.assertEqual(run.stdout, "city\n")
+        self.assertEqual(self.run_script(*model, catalog=catalog), "city\n")
         return self.request.read_text().rsplit("/", 1)[1].removesuffix(":generateContent")
 
     def test_the_catalog_names_the_model_unless_one_is_passed_in(self):
@@ -252,6 +258,32 @@ class WallpaperTests(CatalogCase):
         self.assertEqual(self.categorize(), "gemini-3.5-flash-lite")
         (self.script.parent / "catalog_loader.py").unlink()
         self.assertEqual(self.categorize(loader=False), "gemini-3.5-flash-lite")
+
+    def test_nothing_is_sent_or_unlocked_unless_ai_is_set_to_yes(self):
+        for config in ('{"policies": {"ai": 0}}', '{"policies": {"ai": 2}}', '{"policies": {}}', '{"policies": 1}',
+                       '{}', 'not json', None):
+            with self.subTest(config):
+                self.config.write_text(config) if config else self.config.unlink()
+                self.assertEqual(self.run_script(), "")
+                self.assertEqual([path.name for path in self.root.glob("request*")], [])
+
+    def test_a_new_wallpaper_is_categorized_only_when_ai_is_set_to_yes(self):
+        # Only these two pieces run: the whole script stops the video wallpaper on screen.
+        source = (SCRIPTS.parent / "colors/switchwall.sh").read_text()
+        read = source[source.index("    read_config_settings() {"):]
+        gate = source[source.index("    # Start Gemini auto-categorization"):]
+        script = (read[:read.index("\n    }\n") + 7] + "categorize_wallpaper() { echo asked; }\nread_config_settings\n"
+                  + gate[:gate.index("\n    fi\n") + 8] + 'wait\necho "$cfg_palette_type $cfg_term_fg_boost"\n')
+        for styling, policies, expected in ((True, {"ai": 1}, "asked\n"), (False, {"ai": 1}, ""), (True, {"ai": 0}, ""),
+                                            (True, {"ai": 2}, ""), (True, {}, ""), (True, None, ""), (True, "1", "")):
+            with self.subTest(styling=styling, policies=policies):
+                self.config.write_text(json.dumps({
+                    "appearance": {"palette": {"type": "scheme-content"},
+                                   "wallpaperTheming": {"terminalGenerationProps": {"termFgBoost": 0.35}}},
+                    "background": {"widgets": {"clock": {"cookie": {"aiStyling": styling}}}}, "policies": policies}))
+                run = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                     env={"PATH": "/usr/bin", "SHELL_CONFIG_FILE": str(self.config)})
+                self.assertEqual((run.stdout, run.stderr), (expected + "scheme-content 0.35\n", ""))
 
 
 if __name__ == "__main__":

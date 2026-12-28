@@ -12,6 +12,10 @@ SOURCE_IMG_PATH="$1"
 WALLPAPER_NAME="$(basename "$SOURCE_IMG_PATH")"
 PROMPT="${3:-${GEMINI_WALLPAPER_PROMPT:-Categorize the wallpaper. Its file name is $WALLPAPER_NAME}}"
 RESIZED_IMG_PATH="${XDG_RUNTIME_DIR:-/run/user/$UID}/quickshell/ai/wallpaper.jpg"
+SHELL_CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
+
+# Only the Yes policy allows online models. No, Local only and a missing value send nothing.
+[[ "$(jq -r '.policies.ai? // 0' "$SHELL_CONFIG_FILE" 2>/dev/null)" == "1" ]] || exit 0
 
 # Without a key nothing is sent; nothing is cached either, so it asks again once one is set.
 API_KEY=$(secret-tool lookup 'application' 'illogical-impulse' | jq -r '.apiKeys.gemini // empty')

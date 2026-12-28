@@ -642,8 +642,8 @@ switch() {
     # whatever the palette was built from.
     local skip_config_writes="${config_staged_flag:-}"
 
-    # Start Gemini auto-categorization if enabled
-    if [[ "${cfg_ai_styling:-}" == "true" ]]; then
+    # Start Gemini auto-categorization if enabled. Only the Yes policy allows online models.
+    if [[ "${cfg_ai_styling:-}" == "true" && "${cfg_ai_policy:-}" == "1" ]]; then
         categorize_wallpaper "$imgpath" &
     fi
 
@@ -1022,7 +1022,8 @@ main() {
             .appearance.wallpaperTheming.enableAppsAndShell,
             .appearance.wallpaperTheming.terminalGenerationProps.harmony,
             .appearance.wallpaperTheming.terminalGenerationProps.harmonizeThreshold,
-            .appearance.wallpaperTheming.terminalGenerationProps.termFgBoost]
+            .appearance.wallpaperTheming.terminalGenerationProps.termFgBoost,
+            (.policies.ai? // 0)]
             | .[] | tostring | gsub("\n"; " ")' "$SHELL_CONFIG_FILE" 2>/dev/null)
         # Unreadable reads as it did one jq at a time: the type as auto and
         # the rest as unset.
@@ -1034,6 +1035,7 @@ main() {
         cfg_harmony="${cfg[5]:-}"
         cfg_harmonize_threshold="${cfg[6]:-}"
         cfg_term_fg_boost="${cfg[7]:-}"
+        cfg_ai_policy="${cfg[8]:-}"
     }
     set_accent_color() {
         local color="$1"
