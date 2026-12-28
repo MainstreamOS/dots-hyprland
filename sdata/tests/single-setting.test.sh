@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # single-setting.test.sh: a release file that holds one setting for an app never costs a person the
-# rest of their own copy, on an install, an update, and the update that first brings the rule in.
+# rest of their own copy, on an install, an update, and the update that first brings the rule in. An
+# unattended update also keeps an edited copy of the few files people and their apps add to.
 # Run: bash sdata/tests/single-setting.test.sh   (exit 0 = all green)
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,17 +25,18 @@ put() {  # $1 = path under the home, $2 = the home copy or "-" for none, $3 = th
     [[ "$2" == - ]] || printf '%s' "$2" > "$WORK/home/$1"
     printf '%s\n' "$3" > "$WORK/repo/dots/$1"
 }
-run() { env -i PATH="$WORK/bin:$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" XDG_RUNTIME_DIR="$WORK/tmp" REPO_ROOT="$WORK/repo" DRY="${DRY:-false}" RUNNER="${RUNNER:-$WORK/repo}" STOCK="${STOCK:-}" TOTAL="${TOTAL:-0}" ASK="${ASK:-false}" bash -c "$1" bash "$2" >"$WORK/log" 2>&1 || cat "$WORK/log" >&2; cat "$WORK/home/$2" 2>/dev/null; }
+run() { env -i PATH="$WORK/bin:$PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" XDG_RUNTIME_DIR="$WORK/tmp" REPO_ROOT="$WORK/repo" DRY="${DRY:-false}" RUNNER="${RUNNER:-$WORK/repo}" STOCK="${STOCK:-}" TOTAL="${TOTAL:-0}" ASK="${ASK:-false}" AUTO="${AUTO:-true}" ICONS="${ICONS:-}" bash -c "$1" bash "$2" >"$WORK/log" 2>&1 || cat "$WORK/log" >&2; cat "$WORK/home/$2" 2>/dev/null; }
 update() {  # with this tree's updater, or the one in $RUNNER; $STOCK marks the home copy as never edited
     put "$@"
     run '
         FORCE_CHECK=false CHECK_PACKAGES=false DRY_RUN=$DRY VERBOSE=false SKIP_NOTICE=true
-        NON_INTERACTIVE=true DEFAULT_CHOICE=8 SOURCE_ONLY=true
+        NON_INTERACTIVE=$AUTO DEFAULT_CHOICE=8 SOURCE_ONLY=true
         source "$REPO_ROOT/sdata/lib/environment-variables.sh"
         source "$RUNNER/sdata/lib/functions.sh"
         source "$RUNNER/sdata/subcmd-exp-update/0.run.sh"
         source "$REPO_ROOT/sdata/lib/migrations.sh"
         [[ -z "$STOCK" ]] || EXP_BASE_BLOBS["dots/$1"]=" $(git hash-object --no-filters "$HOME/$1")"
+        [[ "$STOCK" != */* ]] || { git -C "$REPO_ROOT" init -q; EXP_BASE_BLOBS["dots/$1"]=" $(git -C "$REPO_ROOT" hash-object -w --no-filters "$STOCK")"; }
         total_files=$TOTAL
         apply_repo_file "$REPO_ROOT/dots/$1" "$HOME/$1"' "$1"
 }
@@ -93,7 +95,52 @@ chk "update: the progress line is cleared before the message" "$(tr '\r' '\n' < 
 chmod_test() { put "$F" "$OWN" "$FLAG"; chmod 600 "$WORK/home/$F"; bash -c 'source "$1/sdata/lib/functions.sh"; add_single_setting "$2" "$3"' bash "$ROOT" "$WORK/repo/dots/$F" "$WORK/home/$F" >/dev/null; stat -c %a "$WORK/home/$F"; }
 chk "the file keeps its permissions" "$(chmod_test)" "600"
 
-echo "=== 3. The update that brings this in, run by the 4.1.2 updater ==="
+echo "=== 3. Files people and their apps add to ==="
+cat > "$WORK/bin/gsettings" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" == "get org.gnome.desktop.interface icon-theme" && -n "$ICONS" ]] && echo "'$ICONS'"
+STUB
+cat > "$WORK/bin/kwriteconfig6" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1 $3 $4 $5 $6" == "--file --group Icons --key Theme" ]] && sed -i "/^\[Icons\]/,/^\[/ s/^Theme=.*/Theme=$7/" "$2"
+STUB
+chmod +x "$WORK/bin/kwriteconfig6"
+C=.config/fish/config.fish E=.config/electron-flags.conf K=.config/kdeglobals
+for file in "$C" "$E" "$K"; do
+    chk "update: an edited $file stays" "$(update "$file" $'theirs\n' $'new\nnew too')" "theirs"
+    chk "update: with no backup of it" "$(backups)" "no"
+    chk "update: and says so" "$(grep -c "Kept $WORK/home/$file: it has changes of your own" "$WORK/log")" "1"
+    chk "update: a copy of $file nobody edited is replaced" "$(STOCK=1 update "$file" $'old\n' $'new\nnew too')" $'new\nnew too'
+    chk "update: a missing $file is created" "$(update "$file" - $'new\nnew too')" $'new\nnew too'
+    chk "update: a dry run leaves $file alone" "$(DRY=true update "$file" $'theirs\n' $'new\nnew too')" "theirs"
+done
+chk "update: a file beside them is still replaced" "$(update .config/fish/other.fish $'theirs\n' $'new\nnew too')" $'new\nnew too'
+chk "update: a run with someone to ask still asks" "$(AUTO=false update "$C" $'theirs\n' $'new\nnew too' >/dev/null </dev/null; grep -c 'Found difference in' "$WORK/log")" "1"
+CAMERA=--enable-features=WebRtcPipeWireCamera
+printf -- '--old\n' > "$WORK/stock"
+chk "update: the camera flag alone isn't an edit" "$(STOCK="$WORK/stock" update "$E" $'--old\n'"$CAMERA"$'\n' $'--new\n--other')" $'--new\n--other\n'"$CAMERA"
+chk "update: the camera flag beside an edit is" "$(STOCK="$WORK/stock" update "$E" $'--old\n--mine\n'"$CAMERA"$'\n' $'--new\n--other')" $'--old\n--mine\n'"$CAMERA"
+theirs() { printf '[General]\nColorScheme=Mine\nTheme=not-this\n\n[Icons]\nTheme=%s\n\n[KDE]\nTheme=nor-this' "$1"; }
+RELEASE=$'[Icons]\nTheme=Papirus-Dark\n\n[KDE]\nSingleClick=false'
+chk "update: a kept kdeglobals leaves breeze-dark for the icons in use" "$(ICONS=Papirus-Light update "$K" "$(theirs breeze-dark)" "$RELEASE")" "$(theirs Papirus-Light)"
+chk "update: or for the release's when they can't be read" "$(update "$K" "$(theirs breeze-dark)" "$RELEASE")" "$(theirs Papirus-Dark)"
+chk "update: icons the person picked stay" "$(ICONS=Papirus-Light update "$K" "$(theirs Tela)" "$RELEASE")" "$(theirs Tela)"
+chk "update: a dry run leaves the icons alone" "$(DRY=true ICONS=Papirus-Light update "$K" "$(theirs breeze-dark)" "$RELEASE")" "$(theirs breeze-dark)"
+kde() { printf '[General]\nColorScheme=%s\n\n[Colors:View]\nBackgroundNormal=%s\n\n[Icons]\nTheme=%s\n' "$@"; }
+kde MaterialYouDark '#111111' breeze-dark > "$WORK/stock"
+KNEW=$(kde MaterialYouDark '#111111' Papirus-Dark)
+chk "update: the wallpaper's colors in kdeglobals aren't an edit, and stay" "$(STOCK="$WORK/stock" update "$K" "$(kde MaterialYouDark '#fafafa' breeze-dark)"$'\n' "$KNEW")" "$(kde MaterialYouDark '#fafafa' Papirus-Dark)"
+chk "update: with no backup of it" "$(backups)" "no"
+NEWCOLOR=$(kde MaterialYouDark '#222222' Papirus-Dark)
+chk "update: also when the release has other colors" "$(STOCK="$WORK/stock" update "$K" "$(kde MaterialYouDark '#fafafa' breeze-dark)"$'\n' "$NEWCOLOR")" "$(kde MaterialYouDark '#fafafa' Papirus-Dark)"
+chk "update: or the file is as it was shipped" "$(STOCK="$WORK/stock" update "$K" "$(cat "$WORK/stock")"$'\n' "$NEWCOLOR")" "$(kde MaterialYouDark '#111111' Papirus-Dark)"
+chk "update: with no backup of that either" "$(backups)" "no"
+chk "update: a release that changed nothing leaves such a file alone" "$(STOCK="$WORK/stock" update "$K" "$(kde MaterialYouDark '#fafafa' breeze-dark)"$'\n' "$(cat "$WORK/stock")"; cat "$WORK/log")" "$(kde MaterialYouDark '#fafafa' breeze-dark)"
+chk "update: an edit beside those colors is one" "$(STOCK="$WORK/stock" update "$K" "$(kde MaterialYouDark '#fafafa' Tela)"$'\n' "$KNEW")" "$(kde MaterialYouDark '#fafafa' Tela)"
+chk "update: so is a scheme picked in KDE's settings" "$(STOCK="$WORK/stock" update "$K" "$(kde Mine '#fafafa' Tela)"$'\n' "$KNEW")" "$(kde Mine '#fafafa' Tela)"
+chk "update: an install keeps those colors too" "$(install "$K" "$(kde MaterialYouDark '#fafafa' breeze-dark)"$'\n' "$KNEW")" "$(kde MaterialYouDark '#fafafa' Papirus-Dark)"
+
+echo "=== 4. The update that brings this in, run by the 4.1.2 updater ==="
 mkdir -p "$WORK/older"
 if git -C "$ROOT" archive 4.1.2 sdata/lib sdata/subcmd-exp-update 2>/dev/null | tar -x -C "$WORK/older" 2>/dev/null \
     && [[ -f "$WORK/older/sdata/subcmd-exp-update/0.run.sh" ]]; then
@@ -106,7 +153,7 @@ else
     echo "  SKIP  the 4.1.2 tag isn't in this clone"
 fi
 
-echo "=== 4. What this release ships ==="
+echo "=== 5. What this release ships ==="
 legacy="$ROOT/sdata/subcmd-install/3.files-legacy.sh"
 mkdir -p "$WORK/data"
 (cd "$ROOT" && XDG_DATA_HOME="$WORK/data" bash -c '

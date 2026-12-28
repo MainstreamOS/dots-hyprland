@@ -1429,6 +1429,36 @@ exp_clear_progress() {
   fi
 }
 
+# Files people and their apps add to. An unattended update keeps an edited copy of these,
+# since the few lines a release changes in them are worth less than what it would replace.
+exp_keeps_own_copy() {  # home file, path in the clone
+  local blob
+  [[ "$NON_INTERACTIVE" == true ]] || return 1
+  case "$1" in
+    "$HOME/.config/fish/config.fish" | "$HOME/.config/kdeglobals" | "$HOME/.config/electron-flags.conf") ;;
+    *) return 1 ;;
+  esac
+  exp_home_is_stock "$1" "$2" && return 1
+  # The line the camera setup added is Mainstream's own.
+  blob=$(grep -vxF -- '--enable-features=WebRtcPipeWireCamera' "$1" | git -C "$REPO_ROOT" hash-object --stdin 2>/dev/null)
+  [[ -z "$blob" || " ${EXP_BASE_BLOBS[$2]:-} " != *" ${blob} "* ]]
+}
+
+_kde_icon_theme() {
+  awk '/^\[/ { icons = ($0 == "[Icons]") } icons && /^Theme=/ { print substr($0, 7); exit }' "$1" 2>/dev/null
+}
+
+# A kept kdeglobals still leaves breeze-dark, the icon theme earlier releases shipped, for the
+# one GTK apps use.
+exp_kdeglobals_icons() {  # release's file, home file
+  local theme="" kwrite
+  [[ "$(_kde_icon_theme "$1")" != breeze-dark && "$(_kde_icon_theme "$2")" == breeze-dark ]] || return 0
+  kwrite=$(command -v kwriteconfig6 || command -v kwriteconfig5) || return 0
+  theme=$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null) || theme=""
+  theme="${theme#\'}" theme="${theme%\'}"
+  "$kwrite" --file "$2" --group Icons --key Theme "${theme:-$(_kde_icon_theme "$1")}" >/dev/null 2>&1 || true
+}
+
 # One file of the release onto its home copy: created when it is missing, and
 # settled through handle_file_conflict when the two differ.
 apply_repo_file() {
@@ -1460,6 +1490,16 @@ apply_repo_file() {
       return 0
     fi
     exp_clear_progress
+    if exp_keeps_own_copy "$home_file" "$rel"; then
+      [[ -z "$merged" ]] || rm -f "$merged"
+      if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Would keep $home_file, which has changes of your own"
+      else
+        [[ "$home_file" != */kdeglobals ]] || exp_kdeglobals_icons "$1" "$home_file"
+        log_info "Kept $home_file: it has changes of your own"
+      fi
+      return 0
+    fi
     log_info "Found difference in: $label"
     if [[ "$DRY_RUN" == true ]]; then
       log_warning "[DRY-RUN] Conflict detected (would prompt): $home_file"

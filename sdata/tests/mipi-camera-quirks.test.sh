@@ -437,10 +437,10 @@ sync_flags() {  # $1 = the file's name, $2 = the home copy, $3 = the release's c
 NEW=$'--password-store=gnome-libsecret\n--enable-wayland-ime'
 LIST=$'--gtk-version=4\n--enable-features=TouchpadOverscrollHistoryNavigation\n--enable-wayland-ime'
 LIST_ON="${LIST/Navigation/Navigation,WebRtcPipeWireCamera}"
-chk "electron-flags.conf keeps the flag when the release has no feature list" \
-    "$(sync_flags electron-flags.conf $'--ozone-platform-hint=wayland\n'"$FLAG"$'\n' "$NEW"$'\n')" "$NEW"$'\n'"$FLAG"
+chk "a flags file keeps the flag when the release has no feature list" \
+    "$(sync_flags brave-flags.conf $'--ozone-platform-hint=wayland\n'"$FLAG"$'\n' "$NEW"$'\n')" "$NEW"$'\n'"$FLAG"
 chk "a release's file without a final newline gets the flag on its own line" \
-    "$(sync_flags electron-flags.conf "$FLAG" "$NEW")" "$NEW"$'\n'"$FLAG"
+    "$(sync_flags brave-flags.conf "$FLAG" "$NEW")" "$NEW"$'\n'"$FLAG"
 chk "chromium-flags.conf gets the flag in the release's feature list" \
     "$(sync_flags chromium-flags.conf $'--enable-features=Old,WebRtcPipeWireCamera # mine\n' "$LIST"$'\n')" "$LIST_ON"
 chk "the choice that keeps an .old copy carries the flag too" \
@@ -448,8 +448,10 @@ chk "the choice that keeps an .old copy carries the flag too" \
 chk "a release that ships the flag doesn't get it twice" \
     "$(sync_flags thorium-flags.conf "$FLAG" "--new $FLAG,Other")" "--new $FLAG,Other"
 chk "a file without the flag gets the release's copy as is" "$(sync_flags code-flags.conf $'--old\n' "$LIST")" "$LIST"
-chk "a flag that is commented out isn't brought back" "$(sync_flags electron-flags.conf "# $FLAG" "$NEW")" "$NEW"
-chk "a feature with a longer name doesn't count" "$(sync_flags electron-flags.conf "${FLAG}Extra" "$NEW")" "$NEW"
+chk "a flag that is commented out isn't brought back" "$(sync_flags brave-flags.conf "# $FLAG" "$NEW")" "$NEW"
+chk "a feature with a longer name doesn't count" "$(sync_flags brave-flags.conf "${FLAG}Extra" "$NEW")" "$NEW"
+chk "an electron-flags.conf with changes of its own is kept" \
+    "$(sync_flags electron-flags.conf $'--mine\n'"$FLAG" "$NEW")" $'--mine\n'"$FLAG"
 install_flags() {  # $1 = the file's name, $2 = the home copy, $3 = the release's copy
     printf '%s' "$2" > "$D/home/.config/$1"
     printf '%s' "$3" > "$D/repo/dots/.config/$1"
