@@ -77,7 +77,7 @@ reload_for_colormode() {
     [[ -n "${colormode_changed:-}" ]] || return 0
     # apply-theme.sh reloads once everything it writes is in place.
     [[ -z "${config_staged_flag:-}" ]] || return 0
-    hyprctl reload >/dev/null 2>&1 9>&- &
+    hyprctl reload >/dev/null 2>&1 5>&- 9>&- &
 }
 
 set_sddm_background() {
@@ -165,13 +165,14 @@ post_process() {
 
     # A theme apply holds its lock on file descriptor 9 and every child inherits
     # it, so anything still running once the apply exits would keep that lock
-    # held and stall the next one. Background work closes it with 9>&-.
+    # held and stall the next one. Background work closes it with 9>&-, and this
+    # run's own turn with 5>&-.
     #
     # Logs rather than the caller's stdout, so a helper that misbehaves leaves
     # something to read instead of scrolling past in whatever launched us.
     local logdir="$STATE_DIR/user/generated"
     mkdir -p "$logdir"
-    "$SCRIPT_DIR/code/material-code-set-color.sh" >"$logdir/material-code.log" 2>&1 9>&- &
+    "$SCRIPT_DIR/code/material-code-set-color.sh" >"$logdir/material-code.log" 2>&1 5>&- 9>&- &
     # Both of these re-encode the wallpaper with ImageMagick, and between them
     # they cost more than everything the desktop actually needs. Neither result
     # is on screen while the wallpaper is being changed — one is the login
@@ -206,12 +207,13 @@ post_process() {
             set_sddm_background "$wallpaper_path"
             set_scrolloverview_wallpaper "$wallpaper_path" "$screen_width" "$screen_height"
         fi
-    ) >/dev/null 2>&1 9>&- &
+    ) >/dev/null 2>&1 5>&- 9>&- &
     # Under apply-theme.sh the widget theme, the icon theme and the interface
     # fonts are all still to come, so the portal is restaged at the end of that
     # run instead.
-    if [[ -z "${noswitch_flag:-}" ]]; then
-        "$SCRIPT_DIR/restage-portals.sh" >/dev/null 2>&1 9>&- &
+    if [[ -z "${noswitch_flag:-}" || ( -z "${for_theme_flag:-}" && -e "$RUN_LOCK.portals" ) ]]; then
+        rm -f "$RUN_LOCK.portals"
+        "$SCRIPT_DIR/restage-portals.sh" >/dev/null 2>&1 5>&- 9>&- &
     fi
 }
 
@@ -449,6 +451,57 @@ config_jq() {
     )
 }
 
+# Palette runs write the same files, so they take turns, and one that finds a later run
+# waiting stops: that one reads the same config. Descriptors 4, 5 and 7 hold the locks.
+RUN_LOCK="${XDG_RUNTIME_DIR:-/tmp}/quickshell-switchwall.${UID:-0}"
+run_number=""
+
+# A pick is recorded and numbered under one lock, so the last pick in the config
+# belongs to the last number.
+begin_recording() {
+    command -v flock >/dev/null 2>&1 || return 0
+    # A theme apply owns config.json until it ends, so a pick made meanwhile
+    # waits for it. It named the mode of the theme before, not the new one's.
+    if [[ -z "$for_theme_flag" ]] && { exec 7>>"${XDG_RUNTIME_DIR:-/tmp}/quickshell-theme-apply.lock"; } 2>/dev/null \
+        && ! flock -n -s 7; then
+        flock -w 60 -s 7
+        [[ -n "$imgpath" && -n "$mode_flag" ]] && mode_flag="$(cat "$XDG_CONFIG_HOME/hypr/custom/colormode" 2>/dev/null)"
+    fi
+    { exec 4>>"$RUN_LOCK.order"; } 2>/dev/null && flock -w 10 4
+    return 0
+}
+
+take_number() {
+    command -v flock >/dev/null 2>&1 || return 0
+    run_number=$(( $(cat "$RUN_LOCK.number" 2>/dev/null) + 1 ))
+    printf '%s' "$run_number" 2>/dev/null > "$RUN_LOCK.number" || run_number=""
+}
+
+end_recording() {
+    exec 4>&- 7>&-
+}
+
+take_turn() {
+    command -v flock >/dev/null 2>&1 && { exec 5>>"$RUN_LOCK.turn"; } 2>/dev/null && flock -w 30 5
+    return 0
+}
+
+# apply-theme.sh checks what its run made, so that one always finishes.
+superseded() {
+    [[ -n "$run_number" && -z "$for_theme_flag" && "$(cat "$RUN_LOCK.number" 2>/dev/null)" != "$run_number" ]]
+}
+
+# Whoever started this run may be waiting for the colors, so it ends once the
+# later run is done rather than straight away.
+step_aside() {
+    reload_for_colormode
+    # The later run may be a light or dark click, which leaves the file dialogs alone.
+    [[ -n "${noswitch_flag:-}" ]] || : > "$RUN_LOCK.portals"
+    exec 5>&-
+    sleep 0.3
+    take_turn
+}
+
 set_wallpaper_path() {
     local path="$1"
     # Ending a rotation rides along in the write that records the picture, so
@@ -599,7 +652,7 @@ picture_only_post_process() {
         local screen_width screen_height
         read -r screen_width screen_height < <(desired_wallpaper_box)
         set_scrolloverview_wallpaper "$wallpaper_path" "$screen_width" "$screen_height" "eval"
-    ) >/dev/null 2>&1 9>&- &
+    ) >/dev/null 2>&1 5>&- 9>&- &
 }
 
 # The category belongs to the picture, so it is asked for once per file rather
@@ -660,6 +713,7 @@ switch() {
     fi
     # A picked accent needs no video for its colours, so it goes ahead.
     if [[ ${#missing_deps[@]} -gt 0 && "$color_flag" != "1" ]]; then
+        end_recording
         echo "Missing deps: ${missing_deps[*]}"
         echo "Arch: sudo pacman -S ${missing_deps[*]}"
         action=$(notify-send \
@@ -677,15 +731,40 @@ switch() {
         exit 0
     fi
 
-    # Set wallpaper path (skip if apply-theme.sh already staged it)
+    # What was picked goes on record before anything below may stop this run for
+    # a later one. The path is skipped if apply-theme.sh already staged it.
+    [[ -z "$picture_only_flag" ]] && take_number
     if [[ -n "$imgpath" && -z "$skip_config_writes" ]]; then
         [[ -n "${clear_accent_color:-}" ]] && set_accent_color ""
         set_wallpaper_path "$imgpath" "${stop_slideshow:-}"
     fi
+    if [[ -z "$picture_only_flag" ]]; then
+        # Determine mode if not set
+        if [[ -z "$mode_flag" ]]; then
+            current_mode=$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'")
+            if [[ "$current_mode" == "prefer-dark" ]]; then
+                mode_flag="dark"
+            else
+                mode_flag="light"
+            fi
+        fi
+        pre_process "$mode_flag"
+    fi
+    end_recording
+
+    take_turn
+    if superseded; then
+        step_aside
+        return 0
+    fi
+    # A rotation tick has no number, so it asks whether its picture still counts.
+    if [[ -n "$picture_only_flag" && "$(jq -r '.background.wallpaperPath' "$SHELL_CONFIG_FILE" 2>/dev/null)" != "$imgpath" ]]; then
+        return 0
+    fi
 
     # Start Gemini auto-categorization if enabled. Only the Yes policy allows online models.
     if [[ "${cfg_ai_styling:-}" == "true" && "${cfg_ai_policy:-}" == "1" ]]; then
-        categorize_wallpaper "$imgpath" &
+        categorize_wallpaper "$imgpath" 5>&- &
     fi
 
     matugen_args=(--source-color-index 0)
@@ -715,7 +794,7 @@ switch() {
             if [[ "$(cat "$MPVPAPER_STATE" 2>/dev/null)" != "$playing" ]] || ! mpvpaper_running; then
                 kill_existing_mpvpaper
                 for monitor in $monitors; do
-                    nohup mpvpaper -p -a FULL -o "$VIDEO_OPTS" "$monitor" "$video_path" >/dev/null 2>&1 &
+                    nohup mpvpaper -p -a FULL -o "$VIDEO_OPTS" "$monitor" "$video_path" >/dev/null 2>&1 5>&- &
                     sleep 0.1
                 done
                 printf '%s' "$playing" > "$MPVPAPER_STATE" 2>/dev/null
@@ -791,16 +870,6 @@ switch() {
         matugen_args+=(image "$palette_src")
     fi
 
-    # Determine mode if not set
-    if [[ -z "$mode_flag" ]]; then
-        current_mode=$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'")
-        if [[ "$current_mode" == "prefer-dark" ]]; then
-            mode_flag="dark"
-        else
-            mode_flag="light"
-        fi
-    fi
-
     # enforce dark mode for terminal
     force_dark_mode=""
     if [[ -n "$mode_flag" ]]; then
@@ -843,8 +912,6 @@ switch() {
     [[ -n "$type_flag" ]] && matugen_args+=(--type "$type_flag") && generate_colors_material_args+=(--scheme "$type_flag")
     generate_colors_material_args+=(--termscheme "$terminalscheme" --blend_bg_fg)
 
-    pre_process "$mode_flag"
-
     # Check if app and shell theming is enabled in config
     if [ -f "$SHELL_CONFIG_FILE" ]; then
         enable_apps_shell="${cfg_enable_apps_shell:-}"
@@ -863,6 +930,11 @@ switch() {
         [[ "$harmony" != "null" && -n "$harmony" ]] && generate_colors_material_args+=(--harmony "$harmony")
         [[ "$harmonize_threshold" != "null" && -n "$harmonize_threshold" ]] && generate_colors_material_args+=(--harmonize_threshold "$harmonize_threshold")
         [[ "$term_fg_boost" != "null" && -n "$term_fg_boost" ]] && generate_colors_material_args+=(--term_fg_boost "$term_fg_boost")
+    fi
+
+    if superseded; then
+        step_aside
+        return 0
     fi
 
     source "$(eval echo $ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate"
@@ -923,7 +995,7 @@ switch() {
     fi
 
     matugen_status=0
-    matugen "${matugen_args[@]}" || matugen_status=$?
+    matugen "${matugen_args[@]}" 5>&- || matugen_status=$?
 
     # matugen records the colour it settled on, so the next apply of this same
     # picture can be handed the answer instead of the picture.
@@ -992,7 +1064,11 @@ switch() {
         return 1
     fi
     deactivate
-    "$SCRIPT_DIR"/applycolor.sh
+    if superseded; then
+        step_aside
+        return 0
+    fi
+    "$SCRIPT_DIR"/applycolor.sh 5>&-
 
     # Pass screen width, height, and wallpaper path to post_process
     read -r max_width_desired max_height_desired < <(desired_wallpaper_box)
@@ -1010,6 +1086,7 @@ main() {
     picture_only_flag=""
     keep_slideshow_flag=""
     stop_slideshow=""
+    for_theme_flag=""
     local accent_given="" accent=""
 
     # Every setting the run goes by, in one pass over config.json rather than a
@@ -1121,6 +1198,12 @@ main() {
                 config_staged_flag="1"
                 shift
                 ;;
+            # Both of apply-theme.sh's runs, the one that puts the old theme's
+            # colours back included. It holds the lock other runs wait for.
+            --for-theme)
+                for_theme_flag="1"
+                shift
+                ;;
             --picture-only)
                 picture_only_flag="1"
                 shift
@@ -1151,6 +1234,7 @@ main() {
         fi
     fi
 
+    begin_recording
     [[ -n "$accent_given" ]] && set_accent_color "$accent"
     if [[ -n "$noswitch_flag" ]]; then
         imgpath=$(jq -r '.background.wallpaperPath // ""' "$SHELL_CONFIG_FILE" 2>/dev/null || echo "")

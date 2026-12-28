@@ -124,9 +124,9 @@ trap on_signal TERM INT
 run_switchwall() {
     SW_RC=0
     if command -v setsid >/dev/null 2>&1; then
-        setsid -w bash "$SWITCHWALL" "$@" 9>&- &
+        setsid -w bash "$SWITCHWALL" --for-theme "$@" 9>&- &
     else
-        bash "$SWITCHWALL" "$@" 9>&- &
+        bash "$SWITCHWALL" --for-theme "$@" 9>&- &
     fi
     CHILD_PID=$!
     wait "$CHILD_PID" || SW_RC=$?
