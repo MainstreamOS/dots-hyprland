@@ -875,6 +875,12 @@ fi
 # T2 boot options get a rebuild of their own further down.
 MAC_LIB_SRC="$REPO_DIR/sdata/lib/mac-config.sh"
 T2_STAMP=/var/lib/mainstream/t2-cmdline-rebuilt
+# What fetches the firmware, and how often it had the recovery image and still failed.
+MAC_FW_FAILURES=/var/cache/mainstream/mac-firmware-image/failures
+_mac_fw_sum() {
+    cat /usr/local/bin/mainstream-mac-firmware /usr/local/lib/mainstream-mac/macrecovery.py \
+        /usr/local/lib/mainstream-mac/asahi_firmware/*.py 2>/dev/null | sha256sum
+}
 _t2_cmdline_sum() { grep -v '^[[:space:]]*#' /etc/kernel/cmdline 2>/dev/null | sha256sum | cut -d' ' -f1; }
 GPU_LIB_SRC="$REPO_DIR/sdata/lib/gpu-config.sh"
 if [[ -r "$MAC_LIB_SRC" && -r "$GPU_LIB_SRC" ]] && [[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" == Apple* ]]; then
@@ -904,6 +910,7 @@ if [[ -r "$MAC_LIB_SRC" && -r "$GPU_LIB_SRC" ]] && [[ "$(cat /sys/class/dmi/id/s
             RC=1
         fi
     fi
+    _mac_fw_before="$(_mac_fw_sum)"
     if mac_needs_apple_firmware; then
         _install_file 0755 "$REPO_DIR/sdata/mac/mainstream-mac-firmware" /usr/local/bin/mainstream-mac-firmware "$(t "Mac firmware fetch")"
         _install_file 0644 "$REPO_DIR/sdata/mac/macrecovery.py" /usr/local/lib/mainstream-mac/macrecovery.py "$(t "macrecovery")"
@@ -928,7 +935,13 @@ if [[ -r "$MAC_LIB_SRC" && -r "$GPU_LIB_SRC" ]] && [[ "$(cat /sys/class/dmi/id/s
         _T2_CMDLINE_PENDING=1
     fi
     systemctl daemon-reload 2>/dev/null || true
-    mac_fetch_firmware_now 2>&1 | sed 's/^/    /' || true
+    # After five failures the fetch has given up, and trying again only downloads the same
+    # recovery image once more. A release that changes the fetch starts the count over.
+    [[ "$(_mac_fw_sum)" == "$_mac_fw_before" ]] || rm -f -- "$MAC_FW_FAILURES"
+    _mac_fw_failed="$(cat "$MAC_FW_FAILURES" 2>/dev/null || true)"
+    if [[ ! "$_mac_fw_failed" =~ ^[0-9]+$ ]] || (( 10#$_mac_fw_failed < 5 )); then
+        mac_fetch_firmware_now 2>&1 | sed 's/^/    /' || true
+    fi
 fi
 
 # ── The Kernel page's helper ───────────────────────────────────────────────

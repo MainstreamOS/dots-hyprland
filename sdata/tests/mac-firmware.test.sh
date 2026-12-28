@@ -137,5 +137,26 @@ run named --from-volume "$T/dev/macos"
 chk named-rc "$RC" 0
 chk named-installed "$(installed)" yes
 
+# 6. An update leaves the fetch alone once it has given up, until a release changes it.
+block="$(sed -n '/^MAC_FW_FAILURES=/,/^}/p; /^    # After five failures/,/^    fi$/p' "$REPO/sdata/update/updatems-system" \
+    | sed "s#/var/cache/mainstream/#$T/update/#; s#/usr/local/#$T/update/#g")"
+update() {  # $1 = failures so far, $2 = changed when the update brought another fetch
+    rm -rf "$T/update"; mkdir -p "$T"/update/{bin,mac-firmware-image,lib/mainstream-mac/asahi_firmware}
+    echo old > "$T/update/bin/mainstream-mac-firmware"
+    [[ -z "$1" ]] || echo "$1" > "$T/update/mac-firmware-image/failures"
+    ( mac_fetch_firmware_now() { echo fetched; }
+      eval "${block%%    # After five*}"
+      _mac_fw_before="$(_mac_fw_sum)"
+      [[ "$2" != changed ]] || echo new > "$T/update/bin/mainstream-mac-firmware"
+      eval "    # After five${block#*    # After five}" ) | tr -d ' '
+    cat "$T/update/mac-firmware-image/failures" 2>/dev/null || echo none
+}
+chk update-block-found "$(grep -c "mac_fetch_firmware_now\|$T/update" <<<"$block")" 4
+chk update-first "$(update "" same | xargs)" "fetched none"
+chk update-four "$(update 4 same | xargs)" "fetched 4"
+chk update-given-up "$(update 5 same | xargs)" "5"
+chk update-new-fetch "$(update 5 changed | xargs)" "fetched none"
+chk update-odd-count "$(update x same | xargs)" "fetched x"
+
 if [[ $FAILS -eq 0 ]]; then echo "mac_firmware: all $CASES cases PASS"; exit 0
 else echo "mac_firmware: $FAILS assertion(s) FAILED across $CASES cases"; exit 1; fi
