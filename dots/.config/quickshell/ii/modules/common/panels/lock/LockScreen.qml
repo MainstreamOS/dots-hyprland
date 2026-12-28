@@ -100,14 +100,34 @@ Scope {
             Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
             return;
         }
-        GlobalStates.screenLocked = true;
+        if (GlobalStates.screenLocked) return;
+        hyprlockCheckLimit.restart();
+        hyprlockCheck.running = true;
+    }
+
+    // hypridle starts hyprlock when the shell is stuck. A lock asked for back then still arrives
+    // once the shell catches up, and a second lock screen on top would leave one behind.
+    Process {
+        id: hyprlockCheck
+        command: ["sh", "-c", 'pidof hyprlock && [ "$(hyprctl locked)" = true ]']
+        onExited: exitCode => {
+            if (hyprlockCheckLimit.running && exitCode !== 0) GlobalStates.screenLocked = true;
+            hyprlockCheckLimit.stop();
+        }
+    }
+    Timer {
+        id: hyprlockCheckLimit
+        interval: 300
+        onTriggered: GlobalStates.screenLocked = true
     }
 
     IpcHandler {
         target: "lock"
 
-        function activate(): void {
+        // hypridle.conf waits for this answer.
+        function activate(): string {
             root.lock();
+            return "locked";
         }
         function focus(): void {
             lockContext.shouldReFocus();
@@ -136,7 +156,8 @@ Scope {
     function initIfReady() {
         if (!Config.ready || !Persistent.ready) return;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {
-            root.lock();
+            if (Config.options.lock.useHyprlock) root.lock();
+            else GlobalStates.screenLocked = true;
         } else {
             KeyringStorage.fetchKeyringDataIfUnlocked();
         }
