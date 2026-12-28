@@ -58,12 +58,17 @@ AbstractBackgroundWidget {
     }
 
     property int monthShift: 0
-    readonly property var today: new Date()
+    // Through a string, so the grid is only built again on a new day and not each time the clock ticks.
+    readonly property string todayKey: Qt.formatDate(DateTime.clock.date, "yyyy-MM-dd")
+    readonly property var today: {
+        const [year, month, day] = todayKey.split("-")
+        return new Date(year, month - 1, day)
+    }
     readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
     readonly property var weekDays: CalendarLayout.getWeekDays(root.firstDayOfWeek)
 
     property var viewingDate: {
-        let d = new Date()
+        let d = new Date(root.today)
         d.setDate(1)
         d.setMonth(d.getMonth() + monthShift)
         return d
