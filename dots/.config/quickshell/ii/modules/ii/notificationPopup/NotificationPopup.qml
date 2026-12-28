@@ -15,7 +15,7 @@ Scope {
     PanelWindow {
         id: root
         visible: (Notifications.popupList.length > 0 || alertStack.hasCards) && !GlobalStates.screenLocked
-        screen: Quickshell.screens.find(s => Config.options.notifications.forceMonitor.enable ? s.name === Config.options.notifications.forceMonitor.name : s.name === Hyprland.focusedMonitor?.name) ?? null
+        screen: Quickshell.screens.find(s => s.name === Notifications.popupScreen) ?? null
 
         readonly property string position: Appearance.sizes.notificationPosition
         readonly property bool atBottom: root.position.startsWith("bottom")

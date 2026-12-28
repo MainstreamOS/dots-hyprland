@@ -4,14 +4,22 @@ import QtQuick
 import QtQuick.Layouts
 
 // Calls and messages from the phone, above the desktop's notifications. With the Dynamic
-// Island as the bar, only those whose own panel has been turned off land here.
+// Island as the bar, only those whose own panel has been turned off land here, or all of
+// them on a screen without the Island.
 ColumnLayout {
     id: root
 
     readonly property bool shown: IslandState.phoneWanted
         && Config.options.bar.island.automaticAlerts && !IslandPhonePrivacy.suppressed && !Notifications.silent
+    // Held while a reply is typed, so the pointer reaching another screen can't take it away.
+    property bool islandShown: false
+    Binding on islandShown {
+        when: !root.replying
+        value: IslandState.keepsAlerts
+        restoreMode: Binding.RestoreNone
+    }
     function ownedByIsland(panel) {
-        return Appearance.sizes.barIsIsland && IslandPanels.enabled(panel);
+        return root.islandShown && IslandPanels.enabled(panel);
     }
     readonly property bool showsCalls: root.shown && !root.ownedByIsland("call")
     readonly property bool showsMessages: root.shown && !root.ownedByIsland("text")

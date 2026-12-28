@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression tests for phone-wake silent notifications, reactive alert suppression,
-IslandState message-list emptying, and traditional-bar automaticAlerts=false.
+IslandState message-list emptying, traditional-bar automaticAlerts=false, what the Island
+shows moving to pop-ups on a screen without it, and nothing showing over a fullscreen window.
+Also finding the window of the app a notification came from.
 
 Runs the real Notifications.qml and IslandState.qml services inside an offscreen
 Quickshell instance wired to a private, empty, test-owned dbus-daemon socket in a
@@ -66,9 +68,17 @@ DRIVER_QML = textwrap.dedent('''\
     import qs
     import qs.services
     import qs.modules.common
+    import qs.modules.ii.notificationPopup
 
     ShellRoot {
         id: t
+
+        FloatingWindow {
+            visible: true
+            implicitWidth: 400
+            implicitHeight: 600
+            PhoneAlertStack { id: stack; width: 400 }
+        }
 
         readonly property string ctl: Quickshell.env("TEST_CTL") || ""
         property int seq: 0
@@ -134,6 +144,8 @@ DRIVER_QML = textwrap.dedent('''\
                     islandPanel: n.islandPanel,
                 })),
                 notifyEvents: t.notifyEvents,
+                unread: Notifications.unread,
+                stack: { calls: stack.calls.length, cards: stack.hasCards, messages: stack.showsMessages },
                 island: {
                     enabled: IslandState.enabled,
                     alertOpen: IslandState.alertOpen,
@@ -168,6 +180,12 @@ DRIVER_QML = textwrap.dedent('''\
                     Config.options.bar.island.phoneIntegration = cmd.phoneIntegration;
                 if (cmd.automaticAlerts !== undefined)
                     Config.options.bar.island.automaticAlerts = cmd.automaticAlerts;
+                Config.options.bar.island.showMessage = cmd.showMessage ?? true;
+                Config.options.bar.screenList = cmd.screenList ?? [];
+                Config.options.notifications.forceMonitor.enable = !!cmd.popupsOn;
+                Config.options.notifications.forceMonitor.name = cmd.popupsOn ?? "";
+                GlobalStates.barOpen = cmd.barOpen ?? true;
+                HyprlandData.testFullscreen = cmd.fullscreen ?? false;
                 if (cmd.phoneConnected) {
                     Phone.devices = [{
                         id: "dev1",
@@ -183,6 +201,7 @@ DRIVER_QML = textwrap.dedent('''\
             }
             if (cmd.op === "reset") {
                 Notifications.discardAllNotifications();
+                Notifications.unread = 0;
                 t.notifyEvents = [];
                 t.messageReceivedEvents = [];
                 t.messageReceivedTimes = [];
@@ -197,6 +216,20 @@ DRIVER_QML = textwrap.dedent('''\
                 IslandPhoneHistory.seenMessages = [];
                 IslandPhoneHistory.messagesClearedAt = 0;
                 return { ok: true, state: t.snapshot() };
+            }
+            if (cmd.op === "screen") {
+                if (cmd.fullscreen !== undefined) HyprlandData.testFullscreen = cmd.fullscreen;
+                if (cmd.barOpen !== undefined) GlobalStates.barOpen = cmd.barOpen;
+                return { ok: true, state: t.snapshot() };
+            }
+            if (cmd.op === "hold") {
+                Notifications.popupList.forEach(n => Notifications.cancelTimeout(n.notificationId));
+                return { ok: true, state: t.snapshot() };
+            }
+            if (cmd.op === "window") {
+                HyprlandData.windowList = cmd.classes.map((name, i) => ({ address: "0x" + i, class: name, initialClass: name, title: "" }));
+                const found = Notifications.findWindowForNotification(Notifications.list.find(n => n.appName === cmd.app));
+                return { ok: true, state: found?.class ?? "" };
             }
             if (cmd.op === "clearAlertOpen") {
                 IslandState.alertOpen = false;
@@ -299,6 +332,14 @@ class PhoneNotifSilentTests(unittest.TestCase):
         cls.tree = qs_harness.copy_shell(cls.base)
         (cls.tree / 'services/NotificationImageCache.qml').write_text(NOTIFICATION_IMAGE_CACHE_STUB)
         (cls.tree / 'notiftest.qml').write_text(DRIVER_QML)
+        # There are no windows here, so the test says when one is fullscreen, or on which screen.
+        hypr = cls.tree / 'services/settings/HyprlandData.qml'
+        head = 'function activeWorkspaceHasFullscreen(monitorName = "") {'
+        text = hypr.read_text()
+        if text.count(head) != 1:
+            raise RuntimeError('HyprlandData.qml changed; nothing was started')
+        hypr.write_text(text.replace(head, f'property var testFullscreen: false\n    {head}\n'
+                                           '        if (root.testFullscreen === true || (monitorName && root.testFullscreen === monitorName)) return true;'))
 
         stand_ins = {**dict.fromkeys(REFUSED, REFUSED_SCRIPT),
                      **dict.fromkeys(QUIET, QUIET_SCRIPT)}
@@ -309,6 +350,11 @@ class PhoneNotifSilentTests(unittest.TestCase):
             (cls.place / sub).mkdir(parents=True)
         (cls.place / 'run').chmod(0o700)
         cls.ctl = cls.place / 'ctl'
+        apps = cls.place / 'data/applications'
+        apps.mkdir()
+        for name, wm_class in (('OBS Studio', 'obs'), ('DaVinci Resolve', 'resolve')):
+            (apps / f'test-{wm_class}.desktop').write_text(
+                f'[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nStartupWMClass={wm_class}\n')
         (cls.place / 'config/illogical-impulse/config.json').write_text(json.dumps({
             'bar': {
                 'mode': 'bar',
@@ -834,6 +880,128 @@ class PhoneNotifSilentTests(unittest.TestCase):
         self.assertEqual(state['popupList'], [])
         post('Mail', 'Three new items', now_ms + 3700000)
         self.wait_state(lambda s: len(s['notifyEvents']) == 4)
+
+    def send_phone(self, key, app='WhatsApp', summary='Alice', body='Hello there', **hints):
+        return self.send_notify(summary=summary, body=body, hints={
+            'x-kde-appname': 'kdeconnect',
+            'x-kde-display-appname': app,
+            'x-mainstream-notification-key': f'dev1:{key}',
+            'x-mainstream-phone-time': int(time.time() * 1000),
+            **hints,
+        })
+
+    def send_call(self, key):
+        return self.send_phone(key, app='Phone', summary='Mom', body='Incoming call from Mom',
+                               **{'x-kde-eventId': 'callReceived'})
+
+    def island(self, **kw):
+        self.rpc(op='reset')
+        self.rpc(op='configure', **{'barMode': 'island', 'phoneIntegration': True, 'automaticAlerts': True, **kw})
+
+    def send_all(self):
+        """A desktop notification, one from the phone, a message and a call."""
+        self.send_notify(app_name='Mainstream', summary='Low battery', body='Plug in', hints={'transient': True})
+        self.send_phone('wa-1')
+        self.wait_state(lambda s: len(s['list']) == 2 and len(s['notifyEvents']) == 2)
+        self.send_phone('sms-1', app='Messages')
+        self.wait_state(lambda s: len(s['island']['messageReceivedEvents']) == 1)
+        self.send_call('call-1')
+        return self.wait_state(lambda s: s['island']['callsCount'] == 1)
+
+    def test_7_a_screen_without_the_island_gets_pop_ups(self):
+        """With the bar hidden or turned off on that screen the Island can't open, so
+        notifications pop up and calls and messages get their cards."""
+        for case in ({}, {'barOpen': False}, {'screenList': ['DP-9']}):
+            with self.subTest(case=case):
+                self.island(**case)
+                state = self.send_all()
+                self.assertEqual(len(state['popupList']), 2 if case else 0)
+                self.assertEqual(state['stack']['cards'], bool(case))
+                self.assertEqual(state['stack']['calls'], 1 if case else 0)
+                # The cards are the calls' and messages' own; neither pops up as well.
+                self.assertFalse([n for n in state['popupList'] if n['islandPanel'] in ('call', 'text')])
+
+    def test_7b_nothing_shows_over_a_fullscreen_window(self):
+        """With the Island they only go to the list, also where the bar is hidden or turned off."""
+        for case in ({}, {'barOpen': False}, {'screenList': ['DP-9']}):
+            with self.subTest(case=case):
+                self.island(fullscreen=True, **case)
+                state = self.send_all()
+                self.assertEqual(state['popupList'], [])
+                self.assertEqual(state['stack'], {'calls': 0, 'cards': False, 'messages': False})
+                self.assertEqual(len(state['list']), 4)
+                self.assertGreaterEqual(state['unread'], 2)
+
+    def test_7c_a_call_turns_notifications_into_pop_ups_but_not_over_a_fullscreen_window(self):
+        for fullscreen in (False, True):
+            with self.subTest(fullscreen=fullscreen):
+                self.island(fullscreen=fullscreen)
+                self.send_call('call-7c')
+                self.wait_state(lambda s: s['island']['callsCount'] == 1)
+                self.send_notify(app_name='Claude', summary='Finished', body='The task is done')
+                state = self.wait_state(lambda s: len(s['notifyEvents']) == 2)
+                self.assertEqual(len(state['popupList']), 0 if fullscreen else 1)
+
+    def test_7e_pop_ups_kept_on_one_screen_go_by_the_window_there(self):
+        for screen, popups in (('DP-9', 0), ('DP-8', 1)):
+            with self.subTest(fullscreen_on=screen):
+                self.island(barOpen=False, popupsOn='DP-9', fullscreen=screen)
+                self.send_notify(app_name='Claude', summary='Finished', body='The task is done')
+                state = self.wait_state(lambda s: len(s['notifyEvents']) == 1)
+                self.assertEqual(len(state['popupList']), popups)
+
+    def test_7d_the_regular_bar_still_pops_up_over_a_fullscreen_window(self):
+        self.island(barMode='bar', fullscreen=True)
+        self.send_notify(app_name='Claude', summary='Finished', body='The task is done')
+        self.wait_state(lambda s: len(s['popupList']) == 1)
+
+    def test_8_a_window_going_fullscreen_clears_what_is_up(self):
+        self.island(barOpen=False)
+        self.send_notify(app_name='Firefox', summary='Download finished', body='archive.tar.gz')
+        self.send_call('call-2')
+        self.wait_state(lambda s: s['popupList'] and s['stack']['calls'] == 1)
+        state = self.rpc(op='screen', fullscreen=True)
+        self.assertEqual(state['popupList'], [])
+        self.assertEqual(state['stack']['calls'], 0)
+        # The phone may still be ringing afterwards; the pop-up is over.
+        state = self.rpc(op='screen', fullscreen=False)
+        self.assertEqual(state['popupList'], [])
+        self.assertEqual(state['stack']['calls'], 1)
+
+    def test_8b_a_pop_up_the_island_took_over_stays_gone(self):
+        """One that never times out, or whose timer the pointer stopped, would return each time."""
+        self.island(barOpen=False)
+        self.send_phone('wa-8b')
+        self.send_notify(app_name='Calendar', summary='Meeting', body='At noon', timeout=0)
+        self.wait_state(lambda s: len(s['popupList']) == 2)
+        self.rpc(op='hold')
+        self.assertEqual(self.rpc(op='screen', barOpen=True)['popupList'], [])
+        state = self.rpc(op='screen', barOpen=False)
+        self.assertEqual(state['popupList'], [])
+        self.assertEqual(len(state['list']), 2)
+
+    def test_9_what_the_island_keeps_quiet_stays_quiet_on_a_screen_without_it(self):
+        """Phone alerts turned off, or phone text the Island hides, never turn into pop-ups."""
+        for case in ({'automaticAlerts': False}, {'showMessage': False}):
+            with self.subTest(case=case):
+                self.island(barOpen=False, **case)
+                self.send_phone('wa-9')
+                state = self.wait_state(lambda s: len(s['list']) == 1 and len(s['notifyEvents']) == 1)
+                self.assertEqual(state['popupList'], [])
+                self.assertEqual(state['unread'], 1)
+        self.island(barOpen=False, automaticAlerts=False)
+        self.send_phone('sms-9', app='Messages')
+        self.send_call('call-9')
+        state = self.wait_state(lambda s: len(s['list']) == 2)
+        self.assertEqual(state['popupList'], [])
+        self.assertFalse(state['stack']['cards'])
+
+    def test_a_window_is_found_through_the_app_s_desktop_entry(self):
+        """An app that only gives its name is matched to its window's class by its desktop entry."""
+        for app, wm_class in (('OBS Studio', 'obs'), ('DaVinci Resolve', 'resolve'), ('Unknown Thing', '')):
+            self.send_notify(app_name=app, summary='Done', body='Recording saved')
+            self.wait_state(lambda s: any(n['sourceApp'] == app for n in s['list']))
+            self.assertEqual(self.rpc(op='window', app=app, classes=['firefox', 'resolve', 'obs']), wm_class)
 
 
 if __name__ == '__main__':

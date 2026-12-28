@@ -36,15 +36,21 @@ Singleton {
             }))
             : savedActions
         property bool popup: false
-        // The Island shows notifications itself while the bar is the island. A call
-        // holds its panel, so desktop notifications stay pop-ups until it ends.
-        readonly property bool islandOwned: Appearance.sizes.barIsIsland && (phoneOrigin
+        // The Island shows notifications itself while the bar is the island. A call holds its
+        // panel, so desktop notifications are pop-ups until it ends, except over a fullscreen window.
+        readonly property bool forIsland: Appearance.sizes.barIsIsland && (phoneOrigin
             ? Config.options.bar.island.phoneIntegration && (IslandPhonePrivacy.suppressed || IslandPanels.enabled(islandPanel))
-            : Config.options.bar.island.desktopNotifications && IslandState.calls.length === 0 && IslandPanels.enabled(islandPanel))
+            : Config.options.bar.island.desktopNotifications && (IslandState.calls.length === 0 || IslandState.covered) && IslandPanels.enabled(islandPanel))
+        // On a screen without the Island, what it would show pops up.
+        readonly property bool islandOwned: forIsland && IslandState.keepsAlerts
+        // Or the pop-up would come back on the next screen without it.
+        onIslandOwnedChanged: if (islandOwned) popup = false
         // Calls and messages the Island isn't showing get cards of their own above the pop-ups.
         // Phone services off, or automatic phone alerts off for calls/texts: keep in the list without popping up.
+        // The same for what the Island wouldn't have opened for, or would have shown with its text hidden.
         readonly property bool phoneSilenced: phoneOrigin && (!Config.options.bar.island.phoneIntegration
-            || (!Config.options.bar.island.automaticAlerts && ["call", "text"].includes(islandPanel)))
+            || (!Config.options.bar.island.automaticAlerts && (forIsland || ["call", "text"].includes(islandPanel)))
+            || (forIsland && !(Config.options.bar.island.showContactName && Config.options.bar.island.showMessage)))
         readonly property bool phoneCardOwned: !islandOwned && phoneOrigin
             && Config.options.bar.island.phoneIntegration
             && (IslandPhonePrivacy.suppressed || (Config.options.bar.island.automaticAlerts && ["call", "text"].includes(islandPanel)))
@@ -185,6 +191,8 @@ Singleton {
     property bool writeAgain: false
     property var filePath: Directories.notificationsPath
     property list<Notif> list: []
+    readonly property string popupScreen: Config.options.notifications.forceMonitor.enable
+        ? Config.options.notifications.forceMonitor.name : (Hyprland.focusedMonitor?.name ?? "")
     property var popupList: list.filter(notif => notif.popup && !notif.islandOwned);
     property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent
     property var latestTimeForApp: ({})
@@ -447,7 +455,7 @@ Singleton {
                 });
             }
             if (counted) root.unread++;
-        } else if (newNotifObject.islandOwned && !root.popupInhibited) {
+        } else if (newNotifObject.forIsland && !root.popupInhibited) {
             if (newNotifObject.isTransient && notification.expireTimeout != 0) {
                 newNotifObject.timer = notifTimerComponent.createObject(root, {
                     "notificationId": newNotifObject.notificationId,
