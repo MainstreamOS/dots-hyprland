@@ -865,15 +865,14 @@ if [[ -f "$FW_ZONE" && ! -L "$FW_ZONE" ]] \
 fi
 
 # ── Sleep hook ─────────────────────────────────────────────────────────────
-# The image's hook turns the screens off before suspend and back on after,
-# through a dispatcher form the Lua config refuses, so it has done nothing on
-# any install. No package owns it, so the fixed copy comes from here, and only
-# over a copy an image shipped: when the hook changes again, the checksum of
-# the copy it replaces joins this list.
+# The hooks earlier images shipped either did nothing or held up every sleep
+# and wake. No package owns the hook, so the fixed copy comes from here, and
+# only over a copy an image shipped: when the hook changes again, the checksum
+# of the copy it replaces joins this list.
 SLEEP_HOOK=/usr/lib/systemd/system-sleep/hyprland-dpms.sh
 if [[ -f "$SLEEP_HOOK" && ! -L "$SLEEP_HOOK" ]]; then
     case "$(md5sum < "$SLEEP_HOOK" | cut -d' ' -f1)" in
-        36525ed3cd430d788aee18849bfbb07b|eb2ed1c353509828a28e379ed0fdcffd)
+        36525ed3cd430d788aee18849bfbb07b|eb2ed1c353509828a28e379ed0fdcffd|2dd7cf6ef2b2f9a8c2e0ae1f699004d7)
             pacman -Qqo "$SLEEP_HOOK" >/dev/null 2>&1 \
                 || _install_file 0755 "$REPO_DIR/sdata/system-sleep/hyprland-dpms.sh" "$SLEEP_HOOK" "$(basename "$SLEEP_HOOK")"
             ;;

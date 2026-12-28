@@ -2,6 +2,10 @@
 # Hyprland DPMS restore on wake
 # Safe for all hardware — pure userspace, no detection needed
 
+# systemd freezes the desktop around this hook unless the NVIDIA packages turn that off. A frozen
+# Hyprland can't answer, so every call would hold up the sleep or the wake.
+[[ "$(cat /sys/fs/cgroup/user.slice/cgroup.freeze 2>/dev/null)" == 1 ]] && exit 0
+
 case "$1" in
   pre)
     for uid_path in /run/user/*/hypr; do
