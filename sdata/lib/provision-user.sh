@@ -12,7 +12,8 @@
 #
 # What it deliberately does NOT do is copy anything out of another user's
 # home. useradd -m seeds the new home from /etc/skel, and the running release
-# is then laid over it from this machine's dotfiles clone. Copying a live home
+# is then laid over it from root's own copy, or from an administrator's clone on
+# a machine that has none, read as that administrator. Copying a live home
 # instead would hand the new user someone else's wallpaper and, worse, someone
 # else's already-consumed first-login trigger.
 #
@@ -28,6 +29,7 @@ PROVISION_LOG=/var/log/mainstream/user-provision.log
 _pu_log() {
     local line
     printf -v line '%s [%s] %s' "$(date '+%Y-%m-%d %H:%M:%S')" "${PROVISION_STEP:-provision}" "$*"
+    line="${line//[[:cntrl:]]/?}"
     mkdir -p "$(dirname "$PROVISION_LOG")" 2>/dev/null || true
     printf '%s\n' "$line" >> "$PROVISION_LOG" 2>/dev/null || true
     printf '%s\n' "$line" >&2
@@ -85,13 +87,30 @@ _pu_home() {  # $1 = user
 # Writes into a home go through its owner's own permissions. Done as root, a
 # link the owner left at one of these paths would aim the write at any file on
 # the system, and Repair runs on homes whose owners have had every chance to
-# leave one.
-_pu_as() {  # $1 = user, rest = command
+# leave one. A pipe left there would never answer, so each one has a time limit.
+_pu_as() {  # $1 = user, rest = command; _PU_LIMIT = seconds it may take
     local u="$1"; shift
-    setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups -- "$@"
+    timeout -k 5 "${_PU_LIMIT:-60}" setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups -- "$@"
 }
 
-# Copies a file its new owner may not be able to reach. cat reads it, since a
+# What a command prints when it runs as an account. Root has limits of its own here, since the
+# account can get at the other end of this pipe. Fails when the output was cut short.
+_pu_read_as() {  # $1 = user  $2 = most bytes  $3 = seconds, rest = command
+    local u="$1" most="$2" secs="$3" rc=0 cut=0 fd pid; shift 3
+    exec {fd}< <(_PU_LIMIT="$secs" _pu_as "$u" "$@" </dev/null 2>/dev/null)
+    pid=$!
+    timeout -k 2 "$((secs + 5))" head -c "$most" <&"$fd" || cut=$?
+    exec {fd}<&-
+    wait "$pid" || rc=$?
+    (( rc == 0 && cut == 0 ))
+}
+
+# The start of a small file in a home, read as the account.
+_pu_head_as() {  # $1 = user  $2 = file
+    _pu_read_as "$1" 512 10 sh -c '[ -f "$1" ] && head -c 512 -- "$1"' sh "$2"
+}
+
+# Copies a file of root's its new owner may not be able to reach. cat reads it, since a
 # command running as the owner cannot open a /dev/stdin that belongs to root.
 _pu_copy_as() {  # $1 = user  $2 = source  $3 = destination  $4 = mode
     _pu_as "$1" sh -c 'rm -f -- "$1" && cat > "$1" && chmod "$2" -- "$1"' sh "$3" "$4" < "$2"
@@ -151,7 +170,7 @@ PROVISION_DEV_HIDES=(
 # mirror the tree over it with deletions and nothing held back, taking the
 # pre-baked virtualenv and the plugin binaries with it, so that returns 2
 # without touching skel.
-provision_refresh_skel() {  # $1 = dotfiles tree
+provision_refresh_skel() {  # $1 = dotfiles tree, one only root can change
     local ex args=()
     for ex in "${PROVISION_SKEL_EXCLUDES[@]+"${PROVISION_SKEL_EXCLUDES[@]}"}"; do args+=( --exclude="$ex" ); done
     (( ${#args[@]} )) || return 2
@@ -160,58 +179,168 @@ provision_refresh_skel() {  # $1 = dotfiles tree
     chown -R root:root /etc/skel 2>/dev/null || true
 }
 
-# The clone of the release this machine is actually running. updatems keeps it
-# current, and it is the same tree the installer lays down, so it answers
-# "what would a fresh install of this version give you" better than skel can:
-# skel is only a snapshot of it taken on the day the machine was installed.
-# Root reads this tree and copies it into somebody's home, so it has to come
-# from an account that could already change the system. A clone sitting in a
-# standard user's home is not that, and a symlink or a tree others can write
-# is how a checkout that looks like a release turns into something else on the
-# way in.
-_pu_trusted_dir() {  # $1 = directory
-    local d="$1" owner
-    [[ -d "$d" && ! -L "$d" ]] || return 1
-    owner="$(stat -c %U "$d" 2>/dev/null)" || return 1
-    if [[ "$owner" != root ]]; then
-        id -nG "$owner" 2>/dev/null | tr ' ' '\n' | grep -qx wheel || return 1
+# Root's own copy of the release, which the system half of an update installs from, and the
+# commit it installed last.
+_PU_RELEASE=/var/lib/mainstream/update/dots-hyprland
+_PU_RELEASE_STAMP=/var/lib/mainstream/update/system-commit
+
+_pu_git() {
+    env -i PATH=/usr/bin:/bin HOME=/root LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 \
+        git -c core.hooksPath=/dev/null -C "$_PU_RELEASE" "$@" 2>/dev/null
+}
+
+# The name of the release in root's own copy, or a failure when that is not what this PC runs:
+# an update may have stopped halfway through it, or ./setup installed another release since.
+_pu_own_release() {
+    local head stamp="" changed pair tag
+    [[ -d "$_PU_RELEASE/.git" && ! -L "$_PU_RELEASE" && "$(stat -c %u "$_PU_RELEASE" 2>/dev/null)" == 0 ]] || return 1
+    [[ -f "$_PU_RELEASE/dots/.config/quickshell/ii/shell.qml" && ! -e "$_PU_RELEASE/.git/index.lock" ]] || return 1
+    [[ -r "$_PU_RELEASE_STAMP" ]] && read -r stamp < "$_PU_RELEASE_STAMP"
+    head="$(_pu_git rev-parse -q --verify 'HEAD^{commit}')" || return 1
+    [[ "$stamp" == "$head" ]] || return 1
+    changed="$(_pu_git status --porcelain -- dots)" && [[ -z "$changed" ]] || return 1
+    for pair in sdata/lib/provision-user.sh:lib/mainstream-provision-user.sh sdata/polkit/user-manager:bin/user-manager \
+                sdata/update/updatems-system:bin/updatems-system sdata/update/updatems:bin/updatems; do
+        cmp -s "$_PU_RELEASE/${pair%%:*}" "/usr/local/${pair#*:}" || return 1
+    done
+    tag="$(_pu_git tag --points-at HEAD | grep -E '^[0-9]{1,2}\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)"
+    printf '%s\n' "${tag:-edge-$(_pu_git rev-parse --short HEAD)}"
+}
+
+# An account that could already change the system, so what its home holds may go into another's.
+_pu_is_admin() {  # $1 = user
+    local uid
+    uid="$(id -u "$1" 2>/dev/null)" || return 1
+    (( uid == 0 )) && return 0
+    (( uid >= 1000 && uid < 65534 )) && [[ " $(id -nG "$1" 2>/dev/null) " == *" wheel "* ]]
+}
+
+# The administrators whose homes may be read, as "user<TAB>home" lines. The one who asked for
+# this comes first: theirs is what this machine has been updating from, and naming it makes the
+# answer the same every time instead of whichever home happens to sort first. A home's own folder
+# names its account, since only root can put another in its place.
+_pu_admin_homes() {
+    local caller home uid name
+    caller="$(id -un "${PKEXEC_UID:-}" 2>/dev/null || true)"
+    if [[ -n "$caller" ]] && _pu_is_admin "$caller"; then
+        printf '%s\t%s\n' "$caller" "$(provision_home_of "$caller")"
     fi
-    [[ $(( 8#$(stat -c %a "$d" 2>/dev/null || echo 777) & 8#022 )) -eq 0 ]]
+    for home in /home/*; do
+        [[ -d "$home" ]] || continue
+        uid="$(stat -Lc %u -- "$home" 2>/dev/null)" && (( uid >= 1000 )) || continue
+        name="$(id -un "$uid" 2>/dev/null)" && [[ "$name" != "$caller" ]] && _pu_is_admin "$name" || continue
+        printf '%s\t%s\n' "$name" "$home"
+    done
 }
 
-_pu_clone_usable() {  # $1 = clone directory
-    [[ -f "$1/dots/.config/quickshell/ii/shell.qml" ]] && _pu_trusted_dir "$1"
+# When the clone in a folder was last updated, or a failure when it holds no usable one: a link,
+# or a tree others can write, is how a checkout that looks like a release turns into something else.
+_pu_clone_time() {  # $1 = user to read it as  $2 = clone
+    _pu_read_as "$1" 32 20 sh -c '[ -f "$1/dots/.config/quickshell/ii/shell.qml" ] \
+        && [ -n "$(find -P "$1" -maxdepth 0 -type d \( -user 0 -o -user "$(id -u)" \) ! -perm /022)" ] \
+        && { stat -c %Y -- "$1/.git" || echo 0; }' sh "$2"
 }
 
-provision_dots_dir() {
-    local d best="" caller="" caller_clone=""
+# The clone updatems keeps current in an administrator's home, for a PC with no copy of root's:
+# one installed from the image that has not had an update yet. Prints "user<TAB>dots folder".
+_pu_find_clone() {
+    local name home d t best="" best_time=-1 owner caller
     if [[ -n "${MAINSTREAM_DOTS_DIR:-}" ]]; then
-        if [[ -f "$MAINSTREAM_DOTS_DIR/.config/quickshell/ii/shell.qml" ]] \
-           && _pu_trusted_dir "$MAINSTREAM_DOTS_DIR"; then
-            printf '%s\n' "$MAINSTREAM_DOTS_DIR"
-            return 0
+        owner="$(stat -c %U -- "$MAINSTREAM_DOTS_DIR" 2>/dev/null || true)"
+        # Named by its owner, so only a path nobody but root can change may name root.
+        if [[ "$owner" != root ]] || _pu_root_path "$MAINSTREAM_DOTS_DIR"; then
+            if _pu_is_admin "$owner" && _pu_read_as "$owner" 1 20 sh -c '[ -f "$1/.config/quickshell/ii/shell.qml" ] \
+                && [ -n "$(find -P "$1" -maxdepth 0 -type d ! -perm /022)" ]' sh "$MAINSTREAM_DOTS_DIR"; then
+                printf '%s\t%s\n' "$owner" "$MAINSTREAM_DOTS_DIR"
+                return 0
+            fi
         fi
         _pu_warn "MAINSTREAM_DOTS_DIR is not a usable dotfiles tree, ignoring it"
     fi
-
-    # The administrator who asked for this comes first. Theirs is the clone
-    # this machine has been updating from, and naming it makes the answer the
-    # same every time instead of whichever home happens to sort first.
     caller="$(id -un "${PKEXEC_UID:-}" 2>/dev/null || true)"
-    if [[ -n "$caller" ]]; then
-        caller_clone="$(getent passwd "$caller" | cut -d: -f6)/.cache/dots-hyprland"
-        if _pu_clone_usable "$caller_clone"; then
-            printf '%s\n' "$caller_clone/dots"
-            return 0
-        fi
-    fi
-
-    for d in /root/.cache/dots-hyprland /home/*/.cache/dots-hyprland; do
-        _pu_clone_usable "$d" || continue
-        [[ -z "$best" || "$d/.git" -nt "$best/.git" ]] && best="$d"
-    done
+    while IFS=$'\t' read -r name home; do
+        d="$home/.cache/dots-hyprland"
+        t="$(_pu_clone_time "$name" "$d")" && [[ "$t" =~ ^[0-9]{1,12}$ ]] || continue
+        (( 10#$t > best_time )) && best="$name"$'\t'"$d/dots" best_time=$((10#$t))
+        [[ "$name" != "$caller" ]] || break
+    done < <(_pu_admin_homes; printf 'root\t/root\n')
     [[ -n "$best" ]] || return 1
-    printf '%s\n' "$best/dots"
+    printf '%s\n' "$best"
+}
+
+# Whether only root can change where a path leads.
+_pu_root_path() {  # $1 = path
+    local p
+    p="$(realpath -e -- "$1" 2>/dev/null)" && [[ "$p" == "$1" ]] || return 1
+    while :; do
+        [[ "$(stat -c %u -- "$p")" == 0 && $(( 8#$(stat -c %a -- "$p") & 8#022 )) -eq 0 ]] || return 1
+        [[ "$p" != / ]] || return 0
+        p="$(dirname -- "$p")"
+    done
+}
+
+# Unpacks a tar stream an account made into an empty folder of root's. Only plain files, folders
+# and links that stay inside come out, with the modes a checkout has.
+_PU_UNPACK='
+import os, shutil, sys, tarfile
+os.umask(0o022)
+dest, left, folders, count = sys.argv[1], 512 << 20, {""}, 0
+tar = tarfile.open(fileobj=sys.stdin.buffer, mode="r|")
+for m in tar:
+    parts = [p for p in m.name.split("/") if p != "."]
+    path, count = "/".join(parts), count + 1
+    if not parts and m.isdir():
+        continue
+    folder = "/".join(parts[:-1])
+    if count > 100000 or not parts or ".." in parts or "" in parts or folder not in folders:
+        sys.exit(1)
+    out = os.path.join(dest, path)
+    if m.isdir():
+        os.mkdir(out)
+        folders.add(path)
+    elif m.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not m.issparse():
+        left -= m.size
+        if left < 0:
+            sys.exit(1)
+        with open(out, "xb") as f:
+            shutil.copyfileobj(tar.extractfile(m), f)
+        os.chmod(out, 0o755 if m.mode & 0o100 else 0o644)
+        os.utime(out, (m.mtime, m.mtime))
+    elif m.issym():
+        to = [p for p in m.linkname.split("/") if p != "."]
+        up = 0
+        while up < len(to) and to[up] == "..":
+            up += 1
+        if "" not in to and ".." not in to[up:] and up < len(parts):
+            os.symlink(m.linkname, out)
+'
+
+# Puts the release this PC runs where root and the account being set up can read it and no
+# account can change it, and says where and which release it is.
+_pu_get_release() {  # $1 = folder of root's to unpack in; sets _PU_SRC and _PU_TAG
+    local found reader tree
+    local -a rc
+    _PU_SRC="" _PU_TAG=""
+    if _PU_TAG="$(_pu_own_release)"; then
+        _PU_SRC="$_PU_RELEASE/dots"
+        return 0
+    fi
+    _PU_TAG=""
+    found="$(_pu_find_clone)" || return 1
+    IFS=$'\t' read -r reader tree <<< "$found"
+    mkdir -m 755 -- "$1/dots" || return 2
+    _pu_log "reading $tree as $reader"
+    # Hard links are stored as the files they are, since the unpacking takes no links to files.
+    _pu_read_as "$reader" $((1 << 30)) 600 tar --hard-dereference --format=posix -C "$tree" -cf - . \
+        | python3 -I -c "$_PU_UNPACK" "$1/dots" 2>/dev/null
+    rc=("${PIPESTATUS[@]}")
+    if (( rc[0] || rc[1] )) || [[ ! -f "$1/dots/.config/quickshell/ii/shell.qml" ]]; then
+        _pu_warn "could not read the dotfiles in $tree"
+        return 2
+    fi
+    _PU_TAG="$(_pu_head_as "$reader" "$(dirname -- "$tree")/.updatems-applied-tag" || true)"
+    _PU_SRC="$1/dots"
 }
 
 # A home seeded from skel is only as current as the day the machine was
@@ -245,16 +374,15 @@ provision_has_logged_in() {  # $1 = user
 
 # Which release a home was laid down from, for the update check. Outside the account's clone folder:
 # git makes no clone in a folder that already holds a file.
-_pu_note_release() {  # $1 = user  $2 = home  $3 = file that names the release
-    local tag=""
-    [[ -r "$3" ]] && IFS= read -r tag < "$3"
+_pu_note_release() {  # $1 = user  $2 = home  $3 = the release
+    local tag="${3%%$'\n'*}"
     [[ "$tag" =~ ^([0-9]{1,2}\.[0-9]+\.[0-9]+|edge-[0-9a-f]{7,40})$ ]] || return 0
     _pu_as "$1" sh -c 'mkdir -p -- "$1" && printf "%s\n" "$2" > "$1/dotfiles-tag"' sh "$2/.local/state/mainstream" "$tag" \
         || _pu_warn "could not note that $1 starts on $tag"
 }
 
 provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just created
-    local u="$1" fresh="${2:-}" home src ex args=()
+    local u="$1" fresh="${2:-}" home stage rc=0
     home="$(_pu_home "$u")" || { _pu_warn "no home for $u"; return 1; }
     if [[ "$fresh" != fresh && "${PROVISION_FORCE_DOTFILES:-0}" != 1 ]] \
        && provision_has_logged_in "$u"; then
@@ -262,12 +390,24 @@ provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just crea
         return 0
     fi
     command -v rsync >/dev/null 2>&1 || { _pu_warn "rsync is missing; the home stays as skel left it"; return 0; }
-    if ! src="$(provision_dots_dir)"; then
+    stage="$(mktemp -d /var/tmp/mainstream-dotfiles.XXXXXX)" || { _pu_warn "no room to unpack the dotfiles"; return 1; }
+    _pu_lay_dotfiles "$u" "$home" "$fresh" "$stage" || rc=$?
+    rm -rf -- "$stage"
+    return "$rc"
+}
+
+_pu_lay_dotfiles() {  # $1 = user  $2 = home  $3 = "fresh" or empty  $4 = folder of root's to unpack in
+    local u="$1" home="$2" fresh="$3" ex rc=0 args=()
+    # The account reads what is unpacked here, and nobody else has to.
+    chgrp "$(id -g "$u")" "$4" && chmod 710 "$4" || return 1
+    _pu_get_release "$4" || rc=$?
+    if (( rc == 1 )); then
         _pu_warn "no dotfiles clone on this machine; the home stays as skel left it"
         # The system half of an update brings skel along.
-        [[ "$fresh" != fresh ]] || _pu_note_release "$u" "$home" /var/lib/mainstream/system-applied-tag
+        [[ "$fresh" != fresh ]] || _pu_note_release "$u" "$home" "$(cat /var/lib/mainstream/system-applied-tag 2>/dev/null)"
         return 0
     fi
+    (( rc == 0 )) || return 1
     for ex in "${PROVISION_SKEL_EXCLUDES[@]}"; do args+=( --exclude="$ex" ); done
     for ex in "${PROVISION_DEV_HIDES[@]+"${PROVISION_DEV_HIDES[@]}"}"; do args+=( --filter="H $ex" ); done
 
@@ -282,17 +422,22 @@ provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just crea
         _pu_log "new account, so anything skel left behind goes too"
     fi
 
-    _pu_log "laying $src over $home"
+    _pu_log "laying $_PU_SRC over $home"
+    # Written as the account, which has to hold the home first: one kept from an
+    # earlier account of this name is still closed to everyone but root.
+    _pu_own_home "$u"
     # The file list goes nowhere: a delete that stops at an excluded path says
     # so on stdout, which is expected here and is not worth the noise. Real
-    # trouble still arrives on stderr and in the exit code.
-    rsync -a "${args[@]}" "$src/" "$home/" >/dev/null || { _pu_warn "could not lay the dotfiles over $home"; return 1; }
+    # trouble still arrives on stderr and in the exit code. The cd is for rsync,
+    # which stops when the account can't enter the folder it is started in.
+    ( cd / && _PU_LIMIT=1800 _pu_as "$u" rsync -a --no-owner --no-group "${args[@]}" "$_PU_SRC/" "$home/" ) >/dev/null \
+        || { _pu_warn "could not lay the dotfiles over $home"; return 1; }
     _pu_own_home "$u"
-    _pu_note_release "$u" "$home" "${src%/dots}/.updatems-applied-tag"
+    _pu_note_release "$u" "$home" "$_PU_TAG"
 
     # skel is what the next account is seeded from, so bring it along rather
     # than leaving the next user to land in the same place.
-    if provision_refresh_skel "$src"; then
+    if provision_refresh_skel "$_PU_SRC"; then
         _pu_log "/etc/skel refreshed to match"
     else
         _pu_warn "could not refresh /etc/skel"
@@ -356,7 +501,7 @@ provision_venv() {  # $1 = user
     # The cd is for find, which runs sed from the directory it was started in,
     # and the owner cannot enter the one this was called from.
     if [[ -r /usr/local/lib/mainstream-venv-common.sh ]]; then
-        _pu_as "$u" bash -c 'cd / && source /usr/local/lib/mainstream-venv-common.sh && repair_venv_paths "$1"' bash "$venv" \
+        _PU_LIMIT=600 _pu_as "$u" bash -c 'cd / && source /usr/local/lib/mainstream-venv-common.sh && repair_venv_paths "$1"' bash "$venv" \
             || _pu_warn "venv: could not repair the paths in $venv"
     fi
 
@@ -366,7 +511,7 @@ provision_venv() {  # $1 = user
     target_ver="$(/usr/bin/python3.12 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
     # Read as the owner, since the file is theirs to point at anything and its
     # content goes into the log.
-    baked_ver="$(_pu_as "$u" cat -- "$venv/.python-version" 2>/dev/null || true)"
+    baked_ver="$(_pu_head_as "$u" "$venv/.python-version" || true)"
     # An interpreter that is not there at all is the other way this venv goes
     # stale, and it reads as an empty version rather than a different one.
     if [[ -z "$target_ver" || ( -n "$baked_ver" && "$baked_ver" != "$target_ver" ) ]]; then
@@ -377,7 +522,7 @@ provision_venv() {  # $1 = user
             return 0
         fi
         _pu_warn "venv: $venv does not match Python ${target_ver:-3.12}, leaving it to first login to rebuild"
-        _pu_as "$u" rm -rf -- "$venv"
+        _PU_LIMIT=600 _pu_as "$u" rm -rf -- "$venv"
         return 0
     fi
 }
@@ -402,22 +547,61 @@ provision_first_run() {  # $1 = user
     _pu_as "$u" touch "$home/.dotfiles-pending-user-setup"
 }
 
+# Fetches a pair built for one Hyprland into a folder of root's and says where it is from. An
+# administrator's is read as them, since they can swap either file for a link at any moment.
+_pu_fetch_plugin() {  # $1 = plugin file  $2 = Hyprland version  $3 = folder of root's  $4 = account it is for
+    local so="$1" want="$2" out="$3/$1" own="" name home dir stamp
+    case "$so" in
+        hyprbars.so) own=/var/cache/hyprbars/src/hyprbars/hyprbars.so ;;
+        scrolloverview.so) own=/var/cache/scrolloverview/src/scrolloverview.so ;;
+    esac
+    # A rebuild drops the stamp before it touches the plugin, so one still there after the copy fits it.
+    if [[ -n "$own" && "$(head -n1 "$own.builtfor" 2>/dev/null)" == "$want" ]] \
+       && cp -- "$own" "$out" 2>/dev/null && cp -- "$own.builtfor" "$out.builtfor" 2>/dev/null \
+       && [[ -s "$out" ]] && cmp -s "$own.builtfor" "$out.builtfor"; then
+        printf '%s\n' "$own"
+        return 0
+    fi
+    while IFS=$'\t' read -r name home; do
+        [[ "$name" != "$4" ]] || continue
+        dir="$home/.local/share/hyprland/plugins"
+        # A folder others can write could hold anyone's plugin.
+        _pu_read_as "$name" 512 10 sh -c '[ -n "$(find -P "$1" -maxdepth 0 -type d ! -perm /022)" ] && [ ! -L "$1/$2" ] \
+            && [ ! -L "$1/$2.builtfor" ] && [ -f "$1/$2.builtfor" ] && head -c 512 -- "$1/$2.builtfor"' \
+            sh "$dir" "$so" > "$out.builtfor" || continue
+        stamp="$(head -n1 "$out.builtfor" | tr -d '\0')"
+        [[ "$stamp" == "$want" ]] || continue
+        _pu_read_as "$name" $(((64 << 20) + 1)) 60 sh -c '[ -f "$1" ] && cat -- "$1"' sh "$dir/$so" > "$out" || continue
+        [[ -s "$out" && $(stat -c %s "$out") -le $((64 << 20)) ]] || continue
+        printf '%s\n' "$dir/$so"
+        return 0
+    done < <(_pu_admin_homes)
+    return 1
+}
+
+# The plugins in an account's folder, under the name they load by: the login check or a failed
+# rebuild may have set one aside.
+_pu_plugin_names() {  # $1 = user  $2 = folder
+    _pu_read_as "$1" 65536 20 find -P "$2/" -maxdepth 1 ! -name $'*\n*' \( -name '[A-Za-z0-9_]*.so' -o -name '[A-Za-z0-9_]*.so.stale' \) \
+        -printf '%f\n' | sed 's/\.stale$//' | sort -u
+}
+
 # Hyprland refuses a plugin whose .builtfor stamp does not name the Hyprland
 # it is loading into, and an unstamped .so counts as unknown provenance. A home
 # seeded from a skel older than the installed compositor therefore gets plugins
 # that stop the session starting at all, which presents as being bounced back
 # to the login screen with nothing to read.
 #
-# A matching pair is copied from an account that already has one. Where none
-# exists the plugin is set aside rather than left in place: a desktop without
-# title bars is a far better outcome than an account nobody can log in to.
+# A matching pair is copied from root's own build or an account that already has
+# one. Where none exists the plugin is set aside rather than left in place: a
+# desktop without title bars is a far better outcome than an account nobody can
+# log in to.
 provision_plugins() {  # $1 = user
-    local u="$1" home want dir so stamp src found unit
+    local u="$1" home want dir so name stamp found stage unit
+    local -a names
     home="$(_pu_home "$u")" || { _pu_warn "no home for $u"; return 1; }
     dir="$home/.local/share/hyprland/plugins"
     [[ -d "$dir" ]] || { _pu_log "no plugin directory, nothing to check"; return 0; }
-    # Root deletes and installs in here, so it has to be the folder it looks
-    # like rather than a link to somewhere else.
     if [[ "$(realpath -e -- "$dir" 2>/dev/null)" != "$(realpath -e -- "$home" 2>/dev/null)/.local/share/hyprland/plugins" ]]; then
         _pu_warn "the plugin folder of $u goes through a link, leaving it alone"
         return 0
@@ -435,64 +619,46 @@ provision_plugins() {  # $1 = user
     fi
     _pu_log "hyprland is $want"
 
-    local -A seen=()
-    for so in "$dir"/*.so "$dir"/*.so.stale; do
-        [[ -e "$so" ]] || continue
-        # The login check or a failed rebuild may have set it aside already.
-        so="${so%.stale}"
-        [[ -z "${seen["$so"]:-}" ]] || continue
-        seen["$so"]=1
+    stage="$(mktemp -d)" || return 1
+    mapfile -t names < <(_pu_plugin_names "$u" "$dir")
+    for name in "${names[@]}"; do
+        so="$dir/$name"
         # Read as the owner, since the stamp is theirs to point at anything and
         # its first line goes into the log.
-        stamp="$(_pu_as "$u" head -n1 -- "$so.builtfor" 2>/dev/null || true)"
+        stamp="$(_pu_head_as "$u" "$so.builtfor" 2>/dev/null || true)"
+        stamp="${stamp%%$'\n'*}"
         if [[ "$stamp" == "$want" ]]; then
-            _pu_log "$(basename "$so"): stamped $stamp, keeping"
+            _pu_log "$name: stamped $stamp, keeping"
             continue
         fi
-        _pu_log "$(basename "$so"): stamp is ${stamp:-absent}, wanted $want"
+        _pu_log "$name: stamp is ${stamp:-absent}, wanted $want"
         # Kept under this name, since a rebuild only looks at accounts that have one or the other.
         [[ ! -e "$so" ]] || _pu_as "$u" mv -fT -- "$so" "$so.stale"
-        found=""
-        local caller caller_home
-        caller="$(id -un "${PKEXEC_UID:-}" 2>/dev/null || true)"
-        caller_home="${caller:+$(provision_home_of "$caller")}"
-        # The administrator's own build first, so the new account runs the
-        # plugin this machine is actually running rather than whichever home
-        # sorts first with a matching version.
-        for src in ${caller_home:+"$caller_home/.local/share/hyprland/plugins/$(basename "$so")"} \
-                   /home/*/.local/share/hyprland/plugins/"$(basename "$so")"; do
-            [[ -e "$src" ]] || continue
-            # The binary runs inside the new account's session, so it has to
-            # come from someone who could already change the system, the same
-            # rule the dotfiles clone is held to.
-            _pu_trusted_dir "$(dirname "$src")" || continue
-            [[ ! -L "$src" && ! -L "$src.builtfor" ]] || continue
-            [[ "$(head -n1 "$src.builtfor" 2>/dev/null || true)" == "$want" ]] || continue
-            found="$src"; break
-        done
+        found="$(_pu_fetch_plugin "$name" "$want" "$stage" "$u" || true)"
         if [[ -n "$found" ]]; then
-            if _pu_copy_as "$u" "$found" "$so" 755 && _pu_copy_as "$u" "$found.builtfor" "$so.builtfor" 644; then
+            if _pu_copy_as "$u" "$stage/$name" "$so" 755 && _pu_copy_as "$u" "$stage/$name.builtfor" "$so.builtfor" 644; then
                 # Gone means the login check set the new build aside before its stamp was written.
                 [[ ! -e "$so" ]] || _pu_as "$u" rm -f -- "$so.stale"
-                _pu_log "$(basename "$so"): replaced from $found"
+                _pu_log "$name: replaced from $found"
                 continue
             fi
             _pu_as "$u" rm -f -- "$so" "$so.builtfor"
-            _pu_warn "$(basename "$so"): could not be replaced from $found, removed so the session can start"
+            _pu_warn "$name: could not be replaced from $found, removed so the session can start"
         else
-            _pu_log "$(basename "$so"): no matching build anywhere, set aside so the session can start"
+            _pu_log "$name: no matching build anywhere, set aside so the session can start"
         fi
         # Ask the rebuild that owns this plugin to run now rather than leaving
         # the account without it until the timer's next daily tick. Started
         # without blocking, because that rebuild clones and compiles and an
         # account should not be held open for minutes waiting on it.
-        unit="$(basename "$so" .so)-rebuild.service"
+        unit="${name%.so}-rebuild.service"
         if command -v systemctl >/dev/null 2>&1 && systemctl cat "$unit" >/dev/null 2>&1; then
             systemctl start --no-block "$unit" 2>/dev/null \
                 && _pu_log "$unit asked to rebuild it" \
                 || _pu_warn "could not ask $unit to run"
         fi
     done
+    rm -rf -- "$stage"
 }
 
 provision_desktop() {  # $1 = user
@@ -921,8 +1087,8 @@ provision_apps() {  # $1 = user
         return 0
     fi
     while IFS= read -r line; do _pu_log "$line"; done \
-        < <(_pu_as "$u" env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$home" \
-            bash -c "cd /; $(declare -f _pu_drop_missing_apps); _pu_drop_missing_apps" 2>&1)
+        < <(_pu_read_as "$u" 65536 60 env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$home" \
+            bash -c "exec 2>&1; cd /; $(declare -f _pu_drop_missing_apps); _pu_drop_missing_apps")
 }
 
 # The order matters. Groups first because they are cheap and root-only, then
@@ -966,10 +1132,11 @@ provision_user_home() {  # $1 = user  $2 = "fresh" when the account was just cre
         fi
     done
     _pu_log "root-owned paths left in home: $(find "$home" ! -user "$u" -printf . 2>/dev/null | wc -c)"
-    local so
-    for so in "$home"/.local/share/hyprland/plugins/*.so{,.stale}; do
-        [[ -e "$so" ]] && _pu_log "plugin   $(basename "$so") builtfor=$(_pu_as "$u" head -n1 -- "${so%.stale}.builtfor" 2>/dev/null || echo NONE)"
-    done
+    local name plugins="$home/.local/share/hyprland/plugins"
+    while IFS= read -r name; do
+        f="$name"; [[ -e "$plugins/$name" ]] || f+=.stale
+        _pu_log "plugin   $f builtfor=$(_pu_head_as "$u" "$plugins/$name.builtfor" | head -n1 | grep . || echo NONE)"
+    done < <(_pu_plugin_names "$u" "$plugins")
     # The caller decides what to do about a half-built home, and it can only
     # decide if it is told. Until this said so, a provision that failed
     # outright still came back as success and the account was handed over.

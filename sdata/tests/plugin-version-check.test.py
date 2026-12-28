@@ -205,16 +205,17 @@ _hyprland_stamp_version() {{ echo 0.58.0-1; }}
 
     def test_account_repair(self):
         source = (ROOT / 'sdata/lib/provision-user.sh').read_text()
-        text = function(source, '_pu_copy_as') + function(source, 'provision_plugins')
-        text = text.replace('/var/lib/hyprland-plugins', f'{self.home}/state').replace('/home/*', f'{self.home}/others/*')
+        text = ''.join(function(source, name) for name in ('_pu_copy_as', '_pu_read_as', '_pu_head_as', '_pu_fetch_plugin',
+                                                           '_pu_plugin_names', 'provision_plugins'))
+        text = text.replace('/var/lib/hyprland-plugins', f'{self.home}/state').replace('/var/cache', f'{self.home}/cache')
         log, donor = self.home / 'log', self.home / 'others/admin/.local/share/hyprland/plugins'
-        # Every change has to go through _pu_as, which cannot open a /dev/stdin that belongs to root.
+        # Every change in a home has to go through _pu_as, which cannot open a /dev/stdin that belongs to root.
         # AFTER_COPY is what happens between a new build and its stamp.
         stubs = f'''set -euo pipefail
 _pu_as() {{ shift; [[ " $* " != *" /dev/stdin "* ]] || return 1; OWNER=1 "$@"; [[ "$*" != *"/hyprbars.so 755" ]] || eval "$AFTER_COPY"; }}
-mv() {{ [[ -v OWNER ]] || exit 9; command mv "$@"; }}; rm() {{ [[ -v OWNER ]] || exit 9; command rm "$@"; }}
-_pu_home() {{ echo "{self.home}"; }}; _pu_log() {{ :; }}; _pu_warn() {{ :; }}; _pu_trusted_dir() {{ :; }}
-id() {{ return 1; }}; provision_home_of() {{ :; }}; pacman() {{ return 1; }}; systemctl() {{ echo "$*" >> "{log}"; }}
+mv() {{ [[ -v OWNER ]] || exit 9; command mv "$@"; }}; rm() {{ [[ -v OWNER || "$*" == "-rf -- $stage" ]] || exit 9; command rm "$@"; }}
+_pu_home() {{ echo "{self.home}"; }}; _pu_log() {{ :; }}; _pu_warn() {{ :; }}
+_pu_admin_homes() {{ printf 'admin\t%s\n' "{self.home}/others/admin"; }}; pacman() {{ return 1; }}; systemctl() {{ echo "$*" >> "{log}"; }}
 '''
         reload = f'command mv "{self.plugins}/hyprbars.so" "{self.plugins}/hyprbars.so.stale"'
         self.installed('0.58.0-1')

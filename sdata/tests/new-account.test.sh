@@ -80,7 +80,7 @@ rm -f "$CFG"; setup
 chk setup-no-config "$(ls "$HOMEDIR/.config/illogical-impulse")" ""
 
 # ── the release an account starts on ──
-note() { _pu_note_release someone "$HOMEDIR" "$1"; cat "$HOMEDIR/.local/state/mainstream/dotfiles-tag" 2>/dev/null || echo none; }
+note() { _pu_note_release someone "$HOMEDIR" "$(cat "$1" 2>/dev/null)"; cat "$HOMEDIR/.local/state/mainstream/dotfiles-tag" 2>/dev/null || echo none; }
 home; echo 5.0.0 > "$W/tag"; chk noted "$(note "$W/tag")" 5.0.0
 echo edge-1a2b3c4 > "$W/tag"; chk noted-edge "$(note "$W/tag")" edge-1a2b3c4
 home; echo '5.0.0; x' > "$W/tag"; chk not-a-release "$(note "$W/tag")" none
