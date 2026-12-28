@@ -1193,15 +1193,24 @@ function setup_pacman_nopasswd(){
   # Grant NOPASSWD for pacman so makepkg and the package installs can run
   # (e.g. limine-snapper-sync) without prompting mid-install.
   # Removed again by teardown_pacman_nopasswd after the relevant installs.
-  local _user; _user="$(whoami)"
+  # A failed or cancelled setup takes the rule with it, while sudo still answers. A closed
+  # window or a power cut can't, so the rule also ends by itself.
+  local _user _rule _until
+  _user="$(whoami)"
+  _until=$(date -u -d '+6 hours' +%Y%m%d%H%M%SZ)
+  _rule="${_user} ALL=(ALL) NOTAFTER=${_until} NOPASSWD: /usr/bin/pacman"
+  # A sudo that doesn't know end times gets the rule without one.
+  visudo -cqf - <<<"$_rule" 2>/dev/null || _rule="${_rule/ NOTAFTER=$_until/}"
+  trap 'sudo -n rm -f /etc/sudoers.d/install-pacman-nopasswd 2>/dev/null || true; sudo_stop_keepalive; ms_visual_end' EXIT
   x sudo bash -c "cat > /etc/sudoers.d/install-pacman-nopasswd << EOF
-${_user} ALL=(ALL) NOPASSWD: /usr/bin/pacman
+${_rule}
 EOF"
   x sudo chmod 440 /etc/sudoers.d/install-pacman-nopasswd
 }
 
 function teardown_pacman_nopasswd(){
   x sudo rm -f /etc/sudoers.d/install-pacman-nopasswd
+  trap 'sudo_stop_keepalive; ms_visual_end' EXIT
 }
 
 function _limine_default_upsert(){

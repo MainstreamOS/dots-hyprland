@@ -1,6 +1,8 @@
-# An update cut short by a crash or power loss leaves its temporary sudo rule
-# behind, and nothing else removes it before the next update.
+# An update, a repair or a setup cut short by a crash or power loss leaves its
+# temporary sudo rule behind, and nothing else removes it before the next run.
 r! /etc/sudoers.d/99-mainstream-update-active
 r! /etc/sudoers.d/00-mainstream-update-active
 r! /etc/sudoers.d/99-mainstream-update-build
+r! /etc/sudoers.d/99-mainstream-repair-active
+r! /etc/sudoers.d/install-pacman-nopasswd
 r! /etc/sudoers.d/zz-mainstream-welcome-resolve
