@@ -33,6 +33,7 @@ Singleton {
     property bool fullscreen: root.main && HyprlandData.activeWorkspaceHasFullscreen(Hyprland.focusedMonitor?.name ?? "")
     property bool gameMode: root.main && HyprlandConfig.gameMode
     property bool online: !root.main || Network.online
+    property bool internetDoubtful: root.main && Network.internetDoubtful
     property bool batteryLow: root.main && Battery.available && !Battery.testMode && Battery.onBattery && Battery.percentage < 0.5
     // Read when needed rather than bound: ReleaseUpdates reads this singleton back.
     property var releaseFn: () => ({
@@ -60,6 +61,7 @@ Singleton {
     readonly property real launchBackoff: 30 * root.minute
     readonly property real slowAfter: 3 * 60 * root.minute
     readonly property real precheckFresh: 10 * root.minute
+    readonly property real reachFresh: 2 * root.minute
     readonly property real releaseWait: 3 * root.minute
     readonly property real lostRunGrace: 90 * 1000
     readonly property real doneFor: 10 * 1000
@@ -750,7 +752,7 @@ Singleton {
             const stands = root.nowRequested === record.pendingSlot && now >= root.nowRequestedAt
                 && now - root.nowRequestedAt <= root.startGrace;
             if (stands) {
-                const reason = facts.blocked ? "busy" : !root.online ? "offline" : "";
+                const reason = facts.blocked ? "busy" : !root.online ? "offline" : root.reachBlock(now);
                 if (reason === "")
                     root.launch(now, facts);
                 else
@@ -839,7 +841,19 @@ Singleton {
         // A launch that was turned away is not tried again for a while.
         if (now >= record.lastLaunchAt && now - record.lastLaunchAt < root.launchBackoff)
             return root.refusal !== "" ? root.refusal : "busy";
-        return "";
+        return root.reachBlock(now);
+    }
+
+    // NetworkManager can be wrong about there being no internet, so the repositories are asked
+    // again, and only without an answer from them does the update wait as if offline.
+    function reachBlock(now) {
+        if (!root.internetDoubtful)
+            return "";
+        const check = root.precheck;
+        if (check !== null && check.slot === record.pendingSlot && now >= check.at && now - check.at <= root.reachFresh)
+            return check.updates === "unknown" ? "offline" : "";
+        root.startPrecheck(record.pendingSlot);
+        return "offline";
     }
 
     // What a notice after the first waits for: someone to be there, and everything a start

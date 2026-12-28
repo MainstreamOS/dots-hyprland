@@ -109,6 +109,8 @@ Singleton {
     property string wifiStatus: "disconnected"
     // Limited counts, as it does for Ethernet: NetworkManager's check can fail on a working network.
     readonly property bool online: root.ethernet || root.wifiStatus === "connected" || root.wifiStatus === "limited"
+    // NetworkManager's check found no way out: no internet, or a sign-in page in front of it.
+    property bool internetDoubtful: false
 
     property string networkName: ""
     property int networkStrength: root.active?.strength ?? 0
@@ -598,6 +600,7 @@ Singleton {
         const devices = Rates.terseRows(parts[1]).map(f => ({ device: f[0], type: f[1] ?? "", state: f[2] ?? "", connection: f[3] ?? "" }));
         const [connectivity, radio] = Rates.terseRows(parts[3])[0] ?? []; // none, limited, full
         root.wifiEnabled = radio === "enabled";
+        root.internetDoubtful = ["none", "portal", "limited"].includes(connectivity);
         const isAdapter = name => adapters.includes(name);
         const wifiDevices = devices.filter(d => d.type === "wifi");
         const ownCards = wifiDevices.filter(d => !isAdapter(d.device)).map(d => d.device);
