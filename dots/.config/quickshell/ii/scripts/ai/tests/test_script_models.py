@@ -150,6 +150,37 @@ class TranscribeTests(CatalogCase):
         self.assertIn(".v1alpha.GenerativeService.", shipped.ENDPOINT)
 
 
+# Answers each request in turn the way ANSWERS says, and with a good answer after that.
+CURL = r'''#!/usr/bin/env python3
+import json, os, sys
+payload = open(sys.argv[sys.argv.index("--data-binary") + 1][1:], encoding="utf-8").read()
+log = open(os.environ["REQUEST"], "a+")
+log.seek(0)
+turn = len(log.readlines())
+log.write(json.dumps([sys.argv[1], json.loads(payload)]) + "\n")
+how = dict(enumerate(os.environ["ANSWERS"].split())).get(turn, "ok")
+texts = json.loads(json.loads(payload)["contents"][0]["parts"][0]["text"].split("\n```\n")[1])
+answer = {key: "[" + text + "]" for key, text in texts.items()}
+last = list(answer)[-1]
+if how == "offline":
+    sys.exit(6)
+if how in ("wrongkey", "busy"):
+    code, said = (400, "API key not valid.") if how == "wrongkey" else (429, "Too many requests.")
+    print(json.dumps({"error": {"code": code, "message": said}}))
+    sys.exit()
+if how == "incomplete":
+    del answer[last]
+elif how == "extra":
+    answer["Another"] = "x"
+elif how in ("empty", "nottext"):
+    answer[last] = "" if how == "empty" else 4
+said = json.dumps(answer, ensure_ascii=False)
+candidate = {"content": {"parts": [{"text": said[:40] if how == "cutoff" else said}]},
+             "finishReason": "MAX_TOKENS" if how == "cutoff" else "STOP"}
+print(json.dumps({"candidates": [candidate]}, ensure_ascii=False))
+'''
+
+
 @unittest.skipUnless(shutil.which("jq"), "needs jq")
 class TranslateTests(CatalogCase):
     def setUp(self):
@@ -167,28 +198,33 @@ class TranslateTests(CatalogCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.tool(self.bin / "secret-tool", "#!/bin/sh\necho '{\"apiKeys\":{\"gemini\":\"test-key\"}}'\n")
-        self.tool(self.bin / "notify-send", "#!/bin/sh\nexit 0\n")
+        self.tool(self.bin / "notify-send", '#!/bin/sh\necho "$1: $2" >> "$REQUEST.notices"\n')
+        self.tool(self.bin / "sleep", "#!/bin/sh\nexit 0\n")
         self.request = self.root / "request"
-        self.tool(self.bin / "curl", '#!/bin/sh\nprintf \'%s\\n\' "$1" > "$REQUEST"\n'
-                  'while [ $# -gt 0 ]; do [ "$1" = -d ] && printf \'%s\\n\' "$2" >> "$REQUEST"; shift; done\n'
-                  'printf \'%s\' \'{"candidates":[{"content":{"parts":[{"text":"{\\"Hello\\": \\"Hola\\"}"}]}}]}\'\n')
+        self.target = config / "translations/es_MX.json"
+        self.config = config / "config.json"
+        self.tool(self.bin / "curl", CURL)
 
     def tool(self, path, text):
         path.write_text(text)
         path.chmod(0o755)
 
-    def translate(self, *model, catalog=None, loader=True, env_model=None):
+    def translate(self, *model, catalog=None, loader=True, env_model=None, answers="", expected=0):
         if loader:
             shutil.copy(SCRIPTS / "catalog_loader.py", self.script.parent)
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "REQUEST": str(self.request),
                "XDG_CONFIG_HOME": str(self.root / "config"), "PYTHONDONTWRITEBYTECODE": "1",
-               "MAINSTREAM_AI_CATALOG_PATH": str(catalog or self.root / "absent.json")}
+               "MAINSTREAM_AI_CATALOG_PATH": str(catalog or self.root / "absent.json"), "ANSWERS": answers}
         env.pop("GEMINI_MODEL", None)
         if env_model:
             env["GEMINI_MODEL"] = env_model
-        subprocess.run(["bash", str(self.script), "es_MX", *model], env=env, cwd="/", check=True, capture_output=True)
-        url, payload = self.request.read_text().split("\n", 1)
-        thinking = json.loads(payload)["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel")
+        for log in self.root.glob("request*"):
+            log.unlink()
+        run = subprocess.run(["bash", str(self.script), "es_MX", *model], env=env, cwd="/", capture_output=True)
+        self.assertEqual(run.returncode, expected, run.stderr)
+        self.requests = [json.loads(line) for line in self.request.read_text().splitlines()]
+        url, payload = self.requests[0]
+        thinking = payload["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel")
         return url.rsplit("/", 1)[1].removesuffix(":generateContent"), thinking
 
     def test_the_catalog_names_the_model_and_its_thinking_level(self):
@@ -207,8 +243,38 @@ class TranslateTests(CatalogCase):
 
     def test_without_a_catalog_or_its_reader_the_shipped_model_is_used(self):
         self.assertEqual(self.translate(loader=False), ("gemini-3.8-flash", "low"))
-        self.assertEqual(json.loads((self.root / "config/illogical-impulse/translations/es_MX.json").read_text()),
-                         {"Hello": "Hola"})
+        self.assertEqual(json.loads(self.target.read_text()), {"Hello": "[Hello]"})
+
+    def write_source(self, count):
+        source = {f'Text "{n}"\n' + "long " * 60: f"Text %1 {n} é" for n in range(count)}
+        (self.root / "ii/translations/en_US.json").write_text(json.dumps(source))
+        return source
+
+    def test_a_file_too_big_for_one_argument_or_one_answer_goes_in_parts(self):
+        source = self.write_source(601)
+        self.translate(answers="busy ok incomplete ok ok")
+        self.assertEqual(json.loads(self.target.read_text()), {key: f"[{text}]" for key, text in source.items()})
+        self.assertEqual(list(json.loads(self.target.read_text())), list(source))
+        self.assertEqual(json.loads(self.config.read_text())["language"]["ui"], "es_MX")
+        self.assertEqual(len(self.requests), 5)
+
+    def test_one_bad_part_changes_nothing(self):
+        self.write_source(601)
+        self.target.parent.mkdir()
+        self.target.write_text('{"Hello": "Hola"}')
+        for answers, requests, reason in (("ok ok wrongkey", 3, "API key not valid"), ("ok busy busy busy", 4, "Too many"),
+                                          ("ok incomplete empty nottext", 4, "not a complete translation"),
+                                          ("ok extra cutoff offline", 4, "not a complete translation"),
+                                          ("cutoff cutoff cutoff", 3, "MAX_TOKENS")):
+            with self.subTest(answers):
+                self.translate(answers=answers, expected=1)
+                self.assertEqual(len(self.requests), requests)
+                self.assertEqual(self.target.read_text(), '{"Hello": "Hola"}')
+                self.assertEqual(json.loads(self.config.read_text())["language"]["ui"], "en_US")
+                self.assertEqual([entry.name for entry in self.target.parent.iterdir()], ["es_MX.json"])
+                notices = self.request.with_name("request.notices").read_text()
+                self.assertIn("Translation failed: Nothing was changed. ", notices)
+                self.assertIn(reason, notices)
 
 
 @unittest.skipUnless(shutil.which("jq"), "needs jq")

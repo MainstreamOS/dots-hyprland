@@ -66,7 +66,7 @@ ContentPage {
                     readonly property bool allowed: Config.options.policies.ai === 1
                     Layout.fillHeight: true
                     enabled: allowed && !repeatGuard.running && localeInput.text.trim().length > 0
-                    mainText: Translation.tr("Generate\nTypically takes 2 minutes")
+                    mainText: Translation.tr("Generate\nTakes several minutes")
                     // Detached, since leaving the page would kill it; the script notifies when it's done.
                     onClicked: {
                         repeatGuard.start();
