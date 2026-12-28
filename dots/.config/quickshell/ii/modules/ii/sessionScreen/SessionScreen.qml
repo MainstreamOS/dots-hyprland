@@ -155,10 +155,12 @@ Scope {
 
                 Loader {
                     Layout.alignment: Qt.AlignHCenter
-                    active: SessionWarnings.updateRunning
+                    active: SessionWarnings.updateRunning || SessionWarnings.updateInstalling
                     visible: active
                     sourceComponent: DescriptionLabel {
-                        text: Translation.tr("Mainstream is updating. Shutting down now will interrupt the update.")
+                        text: SessionWarnings.updateInstalling
+                            ? Translation.tr("Mainstream is installing updates, so your PC can't shut down or restart until they finish.")
+                            : Translation.tr("Mainstream is updating. Shutting down now will interrupt the update.")
                         textColor: Appearance.m3colors.m3onErrorContainer
                         color: Appearance.m3colors.m3errorContainer
                     }

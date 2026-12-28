@@ -44,6 +44,23 @@ TIMEOUT=30
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/mainstream-end-session.lock"
 flock -n 9 || exit 0
 
+# Whether something keeps this shut down or restart from going ahead, as an update does
+# while it installs packages. Says what if so. Log out is never held.
+held_off() {
+    local holder reason
+    [[ "$action" == @(poweroff|reboot|firmware) ]] || return 1
+    holder="$(bash "$DIR/blocked-by.sh" shutdown "$@")" || return 1
+    case "$holder" in
+        "Mainstream OS") reason="$(t "Mainstream is installing updates, so your PC needs to stay on for now. Try again in a few minutes.")" ;;
+        *) reason="$(tf "%s isn't done yet, so your PC needs to stay on for now. Try again in a few minutes." "$holder")" ;;
+    esac
+    notify-send -a "Mainstream" -- "$summary_cancel" "$reason" 2>/dev/null
+    return 0
+}
+
+# Asked before any app is closed. What an app of this session holds ends with the app.
+held_off others && exit 1
+
 # The windows as they are now, for the next login. Taken before anything
 # closes, and waited for, since the session ending would cut it short.
 bash "$DIR/snapshot.sh"
@@ -251,4 +268,8 @@ case "$action" in
                   notify-send -a "Mainstream" "$summary_cancel" "$(t "Couldn't switch sessions. A system update may be needed.")" 2>/dev/null
                   false
               fi ;;
-esac || rm -f "$ENDING"
+esac || {
+    rm -f "$ENDING"
+    # Packages can start installing while the apps are closing.
+    held_off
+}
