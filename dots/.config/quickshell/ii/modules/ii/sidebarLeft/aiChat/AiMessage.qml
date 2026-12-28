@@ -184,6 +184,7 @@ Rectangle {
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.Medium
                 color: root.headerColor
+                textFormat: Text.PlainText
                 text: root.role === "assistant"
                     ? (root.modelEntry?.name ?? root.messageData?.model ?? "").replace(/^Custom:\s*/i, "")
                     : root.isToolOutput ? root.toolTitle : root.isUserMessage ? Translation.tr("You") : Translation.tr("Interface")

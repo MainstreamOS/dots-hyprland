@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import Quickshell
 import "textchunks.js" as TextChunks
 import "passbudget.js" as PassBudget
+import "safemarkdown.js" as SafeMarkdown
 
 ColumnLayout {
     id: root
@@ -70,19 +71,24 @@ ColumnLayout {
         root.clearChunks();
     }
 
+    function harmless(text: string): string {
+        // The shell's own notes on setting an API key hold this tag.
+        return SafeMarkdown.harmless(root.messageData?.role === "interface" ? text.replace(/<br\/>/g, "") : text);
+    }
+
+    // Harmless as plain text too, since the format can switch to Markdown before the text does.
     function displayText(index: int, source: string): string {
-        if (!root.renderMarkdown) return source;
         const spans = root._latexSpans[index];
-        if (!spans || spans.length === 0) return source;
+        if (!root.renderMarkdown || !spans || spans.length === 0) return root.harmless(source);
         let out = "";
         let last = 0;
         for (const span of spans) {
             const imagePath = LatexRenderer.renderedImagePaths[span.hash];
             if (!imagePath) continue;
-            out += source.slice(last, span.start) + `![latex](${imagePath})`;
+            out += root.harmless(source.slice(last, span.start)) + `![latex](${imagePath})`;
             last = span.end;
         }
-        return out + source.slice(last);
+        return out + root.harmless(source.slice(last));
     }
 
     function setChunk(index: int, text: string): void {
@@ -100,7 +106,7 @@ ColumnLayout {
         // A table is laid out again whole on every change, so while it streams
         // it grows a finished row at a time.
         const text = root._chunker.inTable() ? root._tail.slice(0, root._tail.lastIndexOf("\n") + 1) : root._tail;
-        root.setChunk(index, text);
+        root.setChunk(index, root.harmless(text));
     }
 
     // Pushes the tail now, or soon when this pass has no budget left.
@@ -308,7 +314,16 @@ ColumnLayout {
                 selectionColor: Appearance.colors.colSecondaryContainer
                 wrapMode: TextEdit.Wrap
                 color: root.messageData?.thinking ? Appearance.colors.colSubtext : root.textColor
-                textFormat: root.renderMarkdown ? TextEdit.MarkdownText : TextEdit.PlainText
+                readonly property int wantedFormat: root.renderMarkdown ? TextEdit.MarkdownText : TextEdit.PlainText
+                // A switch with the text in place writes it out as Markdown and reads that back,
+                // which can turn plain characters into a picture.
+                function applyFormat(): void {
+                    textArea.text = "";
+                    textArea.hasText = false;
+                    textArea.textFormat = textArea.wantedFormat;
+                    textArea.applyChunk();
+                }
+                onWantedFormatChanged: if (textArea.created) textArea.applyFormat()
 
                 // Assigned after creation and once the width is known: a text item
                 // created with its text, or before its width, lays the text out twice.
@@ -321,12 +336,19 @@ ColumnLayout {
                 }
                 Component.onCompleted: {
                     textArea.created = true;
-                    textArea.applyChunk();
+                    textArea.applyFormat();
                 }
                 onChunkChanged: textArea.applyChunk()
                 onWidthChanged: if (!textArea.hasText) textArea.applyChunk()
 
                 onLinkActivated: (link) => linkArea.activate(link)
+
+                Keys.onPressed: event => {
+                    const copied = event.matches(StandardKey.Copy) ? SafeMarkdown.withoutGaps(textArea.selectedText) : "";
+                    if (copied === "") return;
+                    Quickshell.clipboardText = copied;
+                    event.accepted = true;
+                }
 
                 MessageLinkArea {
                     id: linkArea

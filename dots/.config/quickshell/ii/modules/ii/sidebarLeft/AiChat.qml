@@ -314,7 +314,7 @@ Mowe uwu wem ipsum!
 ### Formatting
 
 - *Italic*, \`Monospace\`, **Bold**, [Link](https://example.com)
-- Arch lincox icon <img src="${Quickshell.shellPath("assets/icons/arch-symbolic.svg")}" height="${Appearance.font.pixelSize.small}"/>
+- A picture shows as a link: ![Arch lincox icon](https://archlinux.org/favicon.ico)
 
 ### Table
 

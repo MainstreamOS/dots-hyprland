@@ -44,6 +44,7 @@ RippleButton {
                 id: text
                 horizontalAlignment: Text.AlignHCenter
                 text: displayText
+                textFormat: Text.PlainText
                 color: Appearance.m3colors.m3onSurface
             }
         }

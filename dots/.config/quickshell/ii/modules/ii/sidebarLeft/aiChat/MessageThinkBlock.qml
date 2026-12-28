@@ -555,6 +555,7 @@ Item {
 
                                     StyledText {
                                         text: fileItemDelegate.name
+                                        textFormat: Text.PlainText
                                         font.pixelSize: Appearance.font.pixelSize.smaller
                                         color: Appearance.m3colors.m3onSurface
                                         elide: Text.ElideMiddle

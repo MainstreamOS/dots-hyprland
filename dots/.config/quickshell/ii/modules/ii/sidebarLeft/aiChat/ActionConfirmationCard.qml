@@ -230,6 +230,7 @@ Rectangle {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: Translation.tr("%1 requires approval to continue").arg(root.conf?.action || Translation.tr("Action"))
+                    textFormat: Text.PlainText
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                 }

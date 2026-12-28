@@ -78,6 +78,7 @@ Rectangle {
 
         StyledText {
             text: root.verb
+            textFormat: Text.PlainText
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colSubtext
             Layout.alignment: Qt.AlignVCenter
@@ -125,6 +126,7 @@ Rectangle {
 
         StyledText {
             text: root.target
+            textFormat: Text.PlainText
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.m3colors.m3onSurface
             elide: Text.ElideMiddle
@@ -135,6 +137,7 @@ Rectangle {
         StyledText {
             visible: root.lineRange.length > 0
             text: root.lineRange
+            textFormat: Text.PlainText
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
             Layout.alignment: Qt.AlignVCenter
