@@ -427,15 +427,9 @@ hl.bind("CTRL + ALT + R", hl.dsp.exec_cmd(qsScripts.."/videos/record.sh --fullsc
 hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd(qsScripts.."/videos/record.sh --fullscreen --sound"), {locked = true, description = "Record screen (with sound)"} )
 
 --# Fullscreen screenshots — fork pipeline (f9dec549): file + clipboard, Ctrl=file-only, Shift=Satty
-hl.bind("Print", hl.dsp.exec_cmd(
- "mkdir -p ~/Pictures/Screenshots && grim - | tee ~/Pictures/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png | wl-copy"
-), {locked = true, description = "Screenshot >> clipboard & file"} )
-hl.bind("CTRL + Print", hl.dsp.exec_cmd(
- "mkdir -p $(xdg-user-dir PICTURES)/Screenshots && grim $(xdg-user-dir PICTURES)/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png"
-), {locked = true, non_consuming = true, description = "Screenshot >> file"} )
-hl.bind("SHIFT + Print", hl.dsp.exec_cmd(
- "mkdir -p ~/Pictures/Screenshots && SCREENSHOT=~/Pictures/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png && grim - | tee \"$SCREENSHOT\" | wl-copy && SATTY_SIZE=$(hyprctl monitors -j | jq -r '.[] | select(.focused) | \"\\((.width/.scale/2|floor))x\\((.height/.scale/2|floor))\"') && satty --filename \"$SCREENSHOT\" --resize \"$SATTY_SIZE\""
-), {locked = true, description = "Screenshot >> clipboard & file & Satty"} )
+hl.bind("Print", hl.dsp.exec_cmd(qsScripts.."/images/screenshot.sh"), {locked = true, description = "Screenshot >> clipboard & file"} )
+hl.bind("CTRL + Print", hl.dsp.exec_cmd(qsScripts.."/images/screenshot.sh --file-only"), {locked = true, non_consuming = true, description = "Screenshot >> file"} )
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd(qsScripts.."/images/screenshot.sh --satty"), {locked = true, description = "Screenshot >> clipboard & file & Satty"} )
 
 --# AI
 hl.bind("SUPER + SHIFT + ALT + mouse:273", hl.dsp.exec_cmd(hyprScripts.."/ai/primary-buffer-query.sh"), {description = "Generate AI summary for selected text"} )

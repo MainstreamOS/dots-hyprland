@@ -368,8 +368,7 @@ PanelWindow {
             }
         }
         
-        const screenshotDir = Config.options.screenSnip.savePath !== "" ? //
-            Config.options.screenSnip.savePath : "";
+        const screenshotDir = FileUtils.typedPath(Config.options.screenSnip.savePath, Directories.pictures + "/Screenshots");
         var screenshotAction = root.getScreenshotAction();
         if (screenshotAction === null) return;
         // Recording takes global logical coordinates; the other actions crop

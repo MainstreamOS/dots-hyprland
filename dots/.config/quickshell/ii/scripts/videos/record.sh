@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 
+
 CONFIG_FILE="$HOME/.config/illogical-impulse/config.json"
-JSON_PATH=".screenRecord.savePath"
 
-CUSTOM_PATH=$(jq -r "$JSON_PATH" "$CONFIG_FILE" 2>/dev/null)
+CUSTOM_PATH=$(jq -r '.screenRecord.savePath // "" | gsub("^\\s+|\\s+$"; "")' "$CONFIG_FILE" 2>/dev/null)
+# Settings keeps a ~ as it was typed.
+[[ "$CUSTOM_PATH" == "~" || "$CUSTOM_PATH" == "~/"* ]] && CUSTOM_PATH="$HOME${CUSTOM_PATH:1}"
 
-RECORDING_DIR=""
-
-if [[ -n "$CUSTOM_PATH" ]]; then
-    RECORDING_DIR="$CUSTOM_PATH"
-else
-    RECORDING_DIR="$HOME/Videos" # Use default path
+RECORDING_DIR="$CUSTOM_PATH"
+# The folder can be on a drive that isn't there.
+if [[ -z "$RECORDING_DIR" ]] || ! mkdir -p "$RECORDING_DIR" 2>/dev/null || [[ ! -w "$RECORDING_DIR" ]]; then
+    RECORDING_DIR="$HOME/Videos"
+    mkdir -p "$RECORDING_DIR"
 fi
 
 getdate() {
@@ -23,7 +24,6 @@ getactivemonitor() {
     hyprctl monitors -j | jq -r '.[] | select(.focused == true) | .name'
 }
 
-mkdir -p "$RECORDING_DIR"
 cd "$RECORDING_DIR" || exit
 
 # Match the recording color to the focused monitor's mode so it's correct on any

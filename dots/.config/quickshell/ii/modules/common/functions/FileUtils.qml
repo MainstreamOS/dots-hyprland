@@ -70,6 +70,18 @@ Singleton {
     }
 
     /**
+     * A path as typed in Settings, with a leading ~ as the home folder and the fallback when empty
+     * @param {string} path
+     * @param {string} fallback
+     * @returns {string}
+     */
+    function typedPath(path, fallback) {
+        const typed = String(path ?? "").trim();
+        if (!typed) return trimFileProtocol(fallback);
+        return typed === "~" || typed.startsWith("~/") ? Quickshell.env("HOME") + typed.slice(1) : typed;
+    }
+
+    /**
      * A file:// URL for a path, each segment percent-encoded so a name holding '#', '?' or '%' stays part of the path
      * @param {string} path
      * @returns {string}

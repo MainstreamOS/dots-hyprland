@@ -25,7 +25,7 @@ Singleton {
     property string imageSearchEngineBaseUrl: Config.options.search.imageSearch.imageSearchEngineBaseUrl
     property string fileUploadApiEndpoint: "https://uguu.se/upload" // offline; only non-Lens engines still use it
 
-    function getCommand(x, y, width, height, screenshotPath, action, saveDir = "") {
+    function getCommand(x, y, width, height, screenshotPath, action, saveDir) {
         // Set command for action
         const rx = Math.round(x);
         const ry = Math.round(y);
@@ -44,18 +44,12 @@ Singleton {
         const annotationCommand = `${Config.options.regionSelector.annotation.useSatty ? "satty" : "swappy"} -f -`;
         switch (action) {
             case ScreenshotAction.Action.Copy:
-                if (saveDir === "") {
-                    // not saving the screenshot, just copy to clipboard
-                    return ["bash", "-c", `${cropToStdout} | wl-copy && ${cleanup}`]
-                    break;
-                }
                 return [
                     "bash", "-c",
-                    `mkdir -p '${StringUtils.shellSingleQuoteEscape(saveDir)}' && \
-                    saveFileName="screenshot-$(date '+%Y-%m-%d_%H.%M.%S').png" && \
-                    savePath="${saveDir}/$saveFileName" && \
-                    ${cropToStdout} | tee >(wl-copy) > "$savePath" && \
-                    ${cleanup}`
+                    // The folder can be on a drive that isn't there.
+                    `dir="$1"; mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ] || { dir="$2"; mkdir -p "$dir"; }
+                    ${cropToStdout} | tee "$dir/screenshot-$(date '+%Y-%m-%d_%H.%M.%S').png" | wl-copy && ${cleanup}`,
+                    "_", saveDir, `${FileUtils.trimFileProtocol(Directories.pictures)}/Screenshots`
                 ]
 
                 break;
