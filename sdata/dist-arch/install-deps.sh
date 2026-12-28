@@ -35,6 +35,8 @@ setup-mainstream-repo(){
   if ! grep -q '^\[mainstream\]' /etc/pacman.conf; then
     printf '\n[mainstream]\nSigLevel = Required\nServer = %s\nServer = %s\n' "$MAINSTREAM_REPO_URL" "$MAINSTREAM_MIRROR_URL" \
       | sudo tee -a /etc/pacman.conf >/dev/null
+    # Above Arch's repositories, as on the ISO: both carry some packages, and pacman takes the first.
+    try sudo bash "${REPO_ROOT}/sdata/keyring/mainstream-keyring-init" --mainstream-first
   fi
   retry x sudo pacman -Sy
 }

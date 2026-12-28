@@ -245,13 +245,13 @@ restore_unsigned_t2_repo() {
 
 # Up to its last setting before the next section, so a comment introducing that one stays, and
 # with the blank line the edition's image added before it. [[:space:]] takes a CR, as pacman does.
-_t2_repo_lines() {  # $1 = block: the [arch-mact2] lines of pacman.conf on stdin, rest: the others
-    awk -v want="$1" '
+_repo_lines() {  # $1 = block: repository $2's lines of pacman.conf on stdin, rest: the others
+    awk -v want="$1" -v head="^[[:space:]]*[[]$2[]][[:space:]]*$" '
         { line[NR] = $0 }
         END {
             found = 0
             for (i = 1; i <= NR; i++) {
-                if (line[i] !~ /^[[:space:]]*\[arch-mact2\][[:space:]]*$/) continue
+                if (line[i] !~ head) continue
                 found = 1
                 e = i
                 for (j = i + 1; j <= NR && line[j] !~ /^[[:space:]]*\[/; j++)
@@ -266,6 +266,7 @@ _t2_repo_lines() {  # $1 = block: the [arch-mact2] lines of pacman.conf on stdin
             for (i = 1; i <= NR; i++) if ((want == "block") == (i in gone)) print line[i]
         }'
 }
+_t2_repo_lines() { _repo_lines "$1" arch-mact2; }
 
 # Replaced whole, once pacman reads the new file as the same configuration less this repository.
 # Returns 3 when the way pacman.conf is set up keeps it as it is, 1 when a step failed.
@@ -315,6 +316,60 @@ remove_t2_repo() {
         fi
     fi
     log "removed [arch-mact2] from $PACMAN_CONF (backup $bak)."
+}
+
+# What pacman reads from file $1, [mainstream] first, so only that section may have moved.
+_conf_reading() {
+    local own
+    for own in 1 0; do
+        pacman-conf --config "$1" 2>/dev/null \
+            | awk -v own="$own" '/^\[/ { on = ($0 == "[mainstream]") } on == own'
+    done
+}
+
+# pacman takes a package two repositories carry from the one listed first, so [mainstream] goes right
+# above Arch's own. Returns 3 when pacman.conf keeps it where it is, 1 when it can be tried again.
+mainstream_first() {
+    local tmp="$PACMAN_CONF.mainstream-order-tmp" bak="$PACMAN_CONF.mainstream-order-bak" block want p
+    local arch='^[[:space:]]*[[](core|extra|multilib)(-testing)?[]][[:space:]]*$'
+    case "$(repo_state)" in
+        absent) return 0 ;;
+        disabled) return 1 ;;
+    esac
+    for p in "$PACMAN_CONF" "$tmp" "$bak"; do
+        [[ -L $p ]] && { warn "refusing to work through the symlink $p; [mainstream] stays where it is."; return 3; }
+    done
+    awk -v arch="$arch" '/^[[:space:]]*[[]mainstream[]]/ { exit } $0 ~ arch { late = 1; exit }
+        END { exit late }' "$PACMAN_CONF" && return 0
+    want=$(_conf_reading "$PACMAN_CONF")
+    block=$(_repo_lines block mainstream <"$PACMAN_CONF") || return 3
+    rm -f -- "$tmp"
+    # A comment of its own right above the first of Arch's sections stays with that section.
+    if ! { _repo_lines rest mainstream <"$PACMAN_CONF" | BLOCK="${block#$'\n'}" awk -v arch="$arch" '
+               { line[NR] = $0 }
+               !at && $0 ~ arch { at = NR }
+               END {
+                   if (!at) exit 1
+                   for (i = at; i > 1 && line[i - 1] ~ /^[[:space:]]*#/; i--);
+                   if (i == 1 || line[i - 1] ~ /^[[:space:]]*$/) at = i
+                   for (i = 1; i <= NR; i++) { if (i == at) print ENVIRON["BLOCK"] "\n"; print line[i] }
+               }' >"$tmp" \
+           && chmod --reference="$PACMAN_CONF" -- "$tmp" && chown --reference="$PACMAN_CONF" -- "$tmp"; }; then
+        rm -f -- "$tmp"
+        warn "could not write $tmp; [mainstream] stays where it is."
+        return 1
+    fi
+    if [[ -z $want || "$(_conf_reading "$tmp")" != "$want" ]]; then
+        rm -f -- "$tmp"
+        warn "pacman would not read $PACMAN_CONF the same with [mainstream] moved; it stays where it is."
+        return 3
+    fi
+    if ! { [[ -e $bak ]] || cp -a -- "$PACMAN_CONF" "$bak"; } || ! mv -f -- "$tmp" "$PACMAN_CONF"; then
+        rm -f -- "$tmp"
+        warn "could not replace $PACMAN_CONF; [mainstream] stays where it is."
+        return 1
+    fi
+    log "moved [mainstream] above Arch's repositories in $PACMAN_CONF (backup $bak)."
 }
 
 # absent, ours (the image's block, or the one taken out before and back through a merged
@@ -376,6 +431,11 @@ case "${1:-}" in
         exit $?
         ;;
     --t2-repo-status) t2_repo_status; exit 0 ;;
+    --mainstream-first)
+        keyring_lock || { warn "another run is changing $PACMAN_CONF; [mainstream] stays where it is for now."; exit 1; }
+        mainstream_first
+        exit $?
+        ;;
     --check)
         key_is_trusted && arch_keyring_populated && repo_is_signed_github && signed_sync_works
         exit $?

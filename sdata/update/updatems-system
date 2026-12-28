@@ -743,6 +743,16 @@ if [[ -x /usr/local/bin/mainstream-keyring-init ]] \
     fi
 fi
 
+# Where [mainstream] is listed last, pacman takes Arch's build of a package both carry. Moved once,
+# so an order the person changes afterwards stays theirs.
+REPO_ORDER_STAMP=/var/lib/mainstream/mainstream-repo-ordered
+if [[ ! -e "$REPO_ORDER_STAMP" && -x /usr/local/bin/mainstream-keyring-init ]]; then
+    /usr/local/bin/mainstream-keyring-init --mainstream-first 2>&1 | sed 's/^/    /'
+    case "${PIPESTATUS[0]}" in
+        0|3) mkdir -p "${REPO_ORDER_STAMP%/*}" && : > "$REPO_ORDER_STAMP" ;;
+    esac
+fi
+
 # ── GameMode ───────────────────────────────────────────────────────────────
 # GameMode's polkit rules let only the gamemode group change the CPU governor
 # and game priorities, and nothing put anyone in it, so a game run through it
