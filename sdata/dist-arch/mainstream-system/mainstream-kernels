@@ -484,6 +484,7 @@ repoint_default_entry() {  # $1 = the kernel whose entry goes, $2 = the kernel t
     tmp="$conf.mainstream-kernels"
     lock="$LOCK_DIR/boot-partition.lock"
     refuse_symlinks "$tmp" "$lock"
+    root_lock_file "$lock" || return 1
     # The lock limine-entry-tool and limine-snapper-sync take for this file. What
     # follows the change runs under it too, as limine-entry-tool's own hooks do.
     # Exits 2 when the menu changed and its checksum could not be enrolled.
@@ -1453,6 +1454,11 @@ cmd_migrate() {
     return 0
 }
 
+# An account that can open a lock can hold it, so only root can open this one.
+root_lock_file() {  # $1 = lock file
+    [[ ! -L $1 ]] && ( umask 077; : >>"$1" ) 2>/dev/null && [[ -f $1 && -O $1 ]] && chmod 600 -- "$1"
+}
+
 take_lock() {  # $1 = file descriptor, $2 = lock file, $3 = what holds it
     try_lock "$1" "$2"
     case $? in
@@ -1471,6 +1477,7 @@ main() {
 
     refuse_symlinks "$LOG" "$LOCK_FILE" "$SECURITY_LOCK" "$UPDATE_LOCK"
     mkdir -p -m 755 -- "$LOG_DIR" "$LOCK_DIR" 2>/dev/null || true
+    root_lock_file "$LOCK_FILE" && root_lock_file "$SECURITY_LOCK" || true
     log "invoked: $verb $* (uid=${PKEXEC_UID:-$EUID})"
 
     if [[ $verb == migrate ]]; then

@@ -472,7 +472,8 @@ finish() {
 }
 
 [[ -d $STATE_DIR ]] || mkdir -p -m 755 -- "$STATE_DIR" || exit 1
-exec 9<"$STATE_DIR" || exit 1
+# Any account can open the folder and hold a lock on it, so the lock is a file only root can open.
+exec 9>>"$STATE_DIR/luks-keyfile.lock" || exit 1
 flock -n 9 || { log "Already running."; exit 0; }
 # A transaction still in its hooks can be halfway through replacing the images
 # and settings the checks below read, and a stamp written from what it left

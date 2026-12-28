@@ -1663,6 +1663,7 @@ check "the other copies of Limine are updated once" test "$(calls '^limine-signe
 check "after the new checksum is enrolled" \
     test "$(call_line '^limine-enroll-config')" -lt "$(call_line '^limine-signed-copies')"
 check "while the boot partition's lock is held" test "$(calls '^limine-signed-copies.* lock=held$')" = 1
+assert_eq "$(stat -c %a "$T_BOOT_LOCK")" "600" "and no account can open that lock"
 check "which is free again afterwards" flock -n "$T_BOOT_LOCK" true
 echo 1 >"$T_STATE/copies_rc"
 t_reset
@@ -2012,6 +2013,10 @@ check "nothing is changed beside another change" test "$(calls '^pacman -S \|^pa
 check "the kernel is still installed and the record unchanged" \
     test "$(grep -cxF "$PLAIN" "$T_STATE/installed")" = 1 -a "$(od -An -tx1 "$T_VAR")" = "$(write_entry_var /dev/stdout "$MENU_PARENT/linux" | od -An -tx1)"
 check "the locks are free again afterwards" run_helper next "$PLAIN"
+chmod 644 "$T_ROOT/run/lock/mainstream-kernels.lock" "$T_ROOT/run/lock/mainstream-system-security.lock"
+run_helper next "$PLAIN" >/dev/null 2>&1 || true
+assert_eq "$(stat -c %a "$T_ROOT/run/lock/mainstream-kernels.lock" "$T_ROOT/run/lock/mainstream-system-security.lock" | xargs)" \
+    "600 600" "an account can't open the locks only root takes"
 
 # 4.7 A symlink in place of a file the helper writes is refused and left alone
 SYM_TARGET="$TMP_BASE/symlink-victim"

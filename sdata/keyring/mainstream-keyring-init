@@ -393,6 +393,9 @@ t2_repo_status() {
 # One run at a time changes pacman.conf: the timer's repair and a request from the update.
 keyring_lock() {
     mkdir -p -- "${KEYRING_LOCK%/*}" 2>/dev/null
+    # An account that can open a lock can hold it, so only root can open this one.
+    [[ ! -L $KEYRING_LOCK ]] && ( umask 077; : >>"$KEYRING_LOCK" ) 2>/dev/null \
+        && [[ -f $KEYRING_LOCK && -O $KEYRING_LOCK ]] && chmod 600 -- "$KEYRING_LOCK" || return 1
     { exec 7>>"$KEYRING_LOCK"; } 2>/dev/null || return 1
     flock -w 60 7 || return 1
     # Not for the programs this starts: a gpg-agent outliving the run would keep it.

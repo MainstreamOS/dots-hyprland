@@ -1,0 +1,10 @@
+# An account that can open a lock can hold it and keep root waiting, so only root can open these.
+# mainstream-update.lock is left out because the desktop reads it.
+f /run/lock/boot-partition.lock 0600 root root -
+f /run/lock/efi-resize-inner.lock 0600 root root -
+f /run/lock/mainstream-anticheat.lock 0600 root root -
+f /run/lock/mainstream-efi-resize.lock 0600 root root -
+f /run/lock/mainstream-kernels.lock 0600 root root -
+f /run/lock/mainstream-keyring-init.lock 0600 root root -
+f /run/lock/mainstream-resolve-build.lock 0600 root root -
+f /run/lock/mainstream-system-security.lock 0600 root root -

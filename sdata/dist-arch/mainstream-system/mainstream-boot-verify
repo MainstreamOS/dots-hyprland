@@ -477,7 +477,9 @@ repair() {
 }
 # A hook runs inside the lock its caller holds; taking it again would wait on itself.
 if ((!HOOK)); then
-    if ! { exec 9>"$LOCK" && flock -w $((QUICK ? 60 : 600)) 9; }; then
+    # An account that can open a lock can hold it, so only root can open this one.
+    if ! { [[ ! -L $LOCK ]] && (umask 077; : >>"$LOCK") && [[ -f $LOCK && -O $LOCK ]] && chmod 600 -- "$LOCK" \
+        && exec 9>"$LOCK" && flock -w $((QUICK ? 60 : 600)) 9; }; then
         log "The boot partition stayed busy; not checked."
         [[ ! -s $FRED_REPAIR ]] || exit 1
         exit 4

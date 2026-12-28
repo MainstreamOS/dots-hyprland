@@ -25,6 +25,8 @@ CUTOVER_STATE="${EFI_RESIZE_STATE:-/var/lib/mainstream/efi-resize.pending}"
 BUILD_STATE="$(dirname -- "$CUTOVER_STATE")/efi-resize.building"
 RETIRE_STATE="$(dirname -- "$CUTOVER_STATE")/efi-resize.retire"
 RESIZE_LOCK=/run/lock/mainstream-efi-resize.lock
+# For the boot tools started while this holds the boot lock itself.
+INNER_LOCK=/run/lock/efi-resize-inner.lock
 MOUNT_OVERRIDE="${EFI_RESIZE_MOUNT:-}"
 SKIP_NVRAM="${EFI_RESIZE_SKIP_NVRAM:-0}"
 FORCE_UEFI="${EFI_RESIZE_FORCE_UEFI:-0}"
@@ -464,7 +466,7 @@ verify_esp_contents() {
     if [[ -f "$dst_dir/limine.conf" ]] && command -v mainstream-boot-verify >/dev/null 2>&1; then
         rc=0
         # Quick: a rebuild would wait on the boot lock held here, and would write the live partition, not this copy.
-        MAINSTREAM_ESP="$dst_dir" MAINSTREAM_BOOT_LOCK="/run/lock/efi-resize-inner.lock" \
+        MAINSTREAM_ESP="$dst_dir" MAINSTREAM_BOOT_LOCK="$INNER_LOCK" \
             mainstream-boot-verify --repair --quick >/dev/null 2>&1 || rc=$?
         # Exit codes 0 (valid) and 3 (repaired from backup) mean bootable
         if (( rc != 0 && rc != 3 )); then
@@ -951,7 +953,7 @@ mirror_old_esp() {
         --include='/EFI/Linux/' --include='/EFI/Linux/mainstream_*.efi'
         --include='/EFI/Linux/mainstream.efi' --include='/EFI/Linux/mainstream-*.efi')
     read_retire_state || return 0
-    exec 8>>"$RESIZE_LOCK" && flock -s -n 8 || return 0
+    root_lock_file "$RESIZE_LOCK" && exec 8>>"$RESIZE_LOCK" && flock -s -n 8 || return 0
     dev="$(blkid -t "PARTUUID=$guid" -o device 2>/dev/null || true)"
     [[ -b "$dev" && "$(esp_mount_source "$mp")" == "$dev" && -f "$mp/limine.conf" ]] || return 0
     mount_old_esp "$old" "$dev" || rc=$?
@@ -1144,7 +1146,7 @@ finish_cutover() {
     # A Windows entry in the menu still names the partition Limine starts from, which changed here.
     # Named in full, since pkexec leaves /usr/local/bin out of the search path.
     if [[ -x /usr/local/bin/mainstream-limine-windows && -f "$mp/limine.conf" ]]; then
-        MAINSTREAM_BOOT_LOCK="/run/lock/efi-resize-inner.lock" \
+        MAINSTREAM_BOOT_LOCK="$INNER_LOCK" \
             /usr/local/bin/mainstream-limine-windows >/dev/null 2>&1 || true
     fi
     if [[ "${1:-}" == report_recovery ]]; then
@@ -1354,15 +1356,15 @@ cleanup_and_rollback() {
     return 0
 }
 
+# An account that can open a lock can hold it, so only root can open this one.
+root_lock_file() {  # $1 = lock file
+    [[ ! -L $1 ]] && ( umask 077; : >>"$1" ) 2>/dev/null && [[ -f $1 && -O $1 ]] && chmod 600 -- "$1"
+}
+
 lock_resize() {
-    local old_umask
     mkdir -p "$(dirname "$BOOT_LOCK")" "$(dirname "$RESIZE_LOCK")"
-    # Any account that can read a lock file can hold it.
-    old_umask="$(umask)"
-    umask 077
-    exec 8>"$RESIZE_LOCK" 9>"$BOOT_LOCK"
-    umask "$old_umask"
-    flock -w 30 8 && flock -w 30 9 \
+    root_lock_file "$INNER_LOCK" && root_lock_file "$RESIZE_LOCK" && root_lock_file "$BOOT_LOCK" \
+        && exec 8>"$RESIZE_LOCK" 9>"$BOOT_LOCK" && flock -w 30 8 && flock -w 30 9 \
         || die_json "Boot partition is currently locked by another system update or snapshot task."
     # Pacman holds its database lock from before the pre-transaction guard until after all boot hooks.
     [[ ! -e /var/lib/pacman/db.lck ]] || die_json "Wait for the package transaction to finish before resizing EFI."

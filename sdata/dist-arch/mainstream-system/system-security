@@ -602,7 +602,13 @@ ac_remove_files() {
     rm -rf -- "${ESP:?}/$AC_DIR"
 }
 
+# An account that can open a lock can hold it, so only root can open this one.
+root_lock_file() {  # $1 = lock file
+    [[ ! -L $1 ]] && ( umask 077; : >>"$1" ) 2>/dev/null && [[ -f $1 && -O $1 ]] && chmod 600 -- "$1"
+}
+
 ac_take_lock() {
+    root_lock_file "$AC_LOCK_FILE" || die 1 "could not open lock file $AC_LOCK_FILE"
     { exec 8>"$AC_LOCK_FILE"; } 2>/dev/null || die 1 "could not open lock file $AC_LOCK_FILE"
     flock -w 300 8 || die 1 "the anti-cheat start is being changed already"
 }
@@ -979,7 +985,7 @@ main() {
     # reason printed after it would be lost. ac-refresh runs from the boot tools' hook,
     # which a Secure Boot change can be waiting on, so it keeps to its own lock.
     if [[ $verb != ac-refresh ]]; then
-        { exec 9>"$LOCK_FILE"; } 2>/dev/null || die 1 "could not open lock file $LOCK_FILE"
+        root_lock_file "$LOCK_FILE" && { exec 9>"$LOCK_FILE"; } 2>/dev/null || die 1 "could not open lock file $LOCK_FILE"
         flock -w 120 9 || die 1 "another security operation is already running"
     fi
 

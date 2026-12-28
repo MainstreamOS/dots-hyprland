@@ -84,6 +84,7 @@ _limine_hash_prompt() {
     conf=$esp/limine.conf
     grep -qi '^[[:space:]]*hash_mismatch_panic:' "$conf" && return 0
     mkdir -p /run/lock
+    ( umask 077; : >>/run/lock/boot-partition.lock )
     (
         flock -w 60 9 || exit 0
         grep -qi '^[[:space:]]*hash_mismatch_panic:' "$conf" && exit 0

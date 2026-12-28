@@ -46,6 +46,13 @@ set_kernel_opt() {
     fi
     [ -w "$CMDLINE" ] || die "cannot write $CMDLINE"
     command -v limine-update >/dev/null || die "limine-update is not installed"
+    # An account that can open a lock can hold it, so only root can open these. The desktop
+    # reads the update's, which stays as it is.
+    local lock
+    for lock in /run/lock/mainstream-kernels.lock /run/lock/mainstream-system-security.lock; do
+        [[ ! -L $lock ]] && ( umask 077; : >>"$lock" ) 2>/dev/null && [[ -f $lock && -O $lock ]] \
+            && chmod 600 -- "$lock" || die "could not open the boot lock files"
+    done
     # Kernel installs, Secure Boot changes and updates rebuild the same images.
     { exec 9>>/run/lock/mainstream-kernels.lock 8>>/run/lock/mainstream-system-security.lock \
         7>>/run/lock/mainstream-update.lock; } 2>/dev/null || die "could not open the boot lock files"

@@ -1037,6 +1037,9 @@ refuses_symlink /var/lib/mainstream/security-state.json run_helper status-sync
 refuses_symlink /var/lib/mainstream/security-state.json run_helper sb-sign
 refuses_symlink /var/log/mainstream/system-security.log run_helper status-sync
 refuses_symlink /run/lock/mainstream-system-security.lock run_helper status-sync
+chmod 644 "$T_ROOT/run/lock/mainstream-system-security.lock"
+run_helper status-sync >/dev/null 2>&1 || true
+assert_eq "$(stat -c %a "$T_ROOT/run/lock/mainstream-system-security.lock")" "600" "an account can't open the lock"
 : >>"$T_ROOT/run/lock/mainstream-update.lock"
 refuses_symlink /run/lock/mainstream-update.lock run_helper sb-sign
 refuses_symlink /var/log/mainstream/secure-boot-cert-sha256 run_helper status-sync

@@ -109,9 +109,14 @@ if [[ "${1:-}" == --list-root-files ]]; then
 fi
 
 [[ $EUID -eq 0 ]] || { echo "updatems-system: must run as root" >&2; exit 1; }
+# An account that can open a lock can hold it, so only root can open this one.
+root_lock_file() {  # $1 = lock file
+    [[ ! -L $1 ]] && ( umask 077; : >>"$1" ) 2>/dev/null && [[ -f $1 && -O $1 ]] && chmod 600 -- "$1"
+}
 # Keep the resize out for this update, including boot writes outside pacman.
 mkdir -p /run/lock
-if ! { exec 8>>/run/lock/mainstream-efi-resize.lock; } || ! flock -s -n 8; then
+if ! root_lock_file /run/lock/mainstream-efi-resize.lock \
+   || ! { exec 8>>/run/lock/mainstream-efi-resize.lock; } || ! flock -s -n 8; then
     echo "Wait for the EFI resize to finish before updating." >&2
     exit 1
 fi
@@ -1761,7 +1766,7 @@ _t2m_step() {
         busy=wait
     elif ! _luks_keyfile_idle; then
         busy=rebuilding
-    elif ! { exec {fd}>>"$T2M_LOCK"; } 2>/dev/null || ! flock -n "$fd"; then
+    elif ! root_lock_file "$T2M_LOCK" || ! { exec {fd}>>"$T2M_LOCK"; } 2>/dev/null || ! flock -n "$fd"; then
         busy=wait
     fi
     if [[ -n $busy ]]; then

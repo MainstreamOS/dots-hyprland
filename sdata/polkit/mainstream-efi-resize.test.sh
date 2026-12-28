@@ -46,6 +46,7 @@ lift() {
     fi
     eval "$body"
 }
+lift root_lock_file
 lift old_esp_loaders_match
 lift mirror_old_esp
 lift retire_old_esp
