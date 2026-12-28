@@ -378,6 +378,11 @@ function has_mainstream_desktop(){
   [[ -f "$FIRSTRUN_FILE" ]] || [[ -f "$DOTS_CORE_CONFDIR/config.json" && ! -f "$INSTALLED_LISTFILE" ]]
 }
 
+# ufw loads its rules at startup when its service and its own switch are both on.
+function ufw_is_on(){
+  systemctl is-enabled --quiet ufw.service 2>/dev/null && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null
+}
+
 # Lines for the person to read once setup is over, when nothing scrolls them away.
 MS_END_NOTES=()
 function ms_end_notes(){

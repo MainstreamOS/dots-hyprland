@@ -693,6 +693,24 @@ function setup_firewall_zone(){
     x sudo firewall-offline-cmd --set-default-zone=MainstreamWorkstation
   fi
 }
+# Beside firewalld, ufw keeps dropping what the zone lets in. It stays on until the
+# restart that starts firewalld, so the PC is never without a firewall.
+function setup_ufw(){
+  ufw_is_on || return 0
+  if [[ "${MS_UFW_OFF:-}" == true ]]; then
+    x sudo systemctl disable ufw.service
+    MS_END_NOTES+=("ufw will be off starting at the next restart, when firewalld takes over.")
+  else
+    MS_END_NOTES+=(
+      "ufw is still on, so it'll keep blocking your phone, LocalSend, and shared folders."
+      "To let firewalld take over, run this and restart:"
+      "  sudo systemctl disable ufw"
+      "After that, any rules added to ufw will stop working, including Docker rules"
+      "set up with ufw-docker."
+    )
+  fi
+}
+
 if command -v systemctl >/dev/null 2>&1; then
   # For Fedora, uinput is required for the virtual keyboard to function, and udev rules enable input group users to utilize it.
   if [[ "$OS_GROUP_ID" == "fedora" ]]; then
@@ -727,6 +745,8 @@ if command -v systemctl >/dev/null 2>&1; then
     fi
     showfun setup_firewall_zone
     v setup_firewall_zone
+    showfun setup_ufw
+    v setup_ufw
   fi
   # Enable Bluetooth autoconnect for paired devices
   if [ -f /etc/bluetooth/main.conf ]; then

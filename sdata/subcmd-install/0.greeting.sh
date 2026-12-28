@@ -17,6 +17,23 @@ printf "\n"
 ms_hint "idempotent · safe to re-run · use --help for options"
 printf "\n"
 
+# Asked before anything else, since visual mode asks nothing once it is under way.
+# Not answered, ufw stays on and the end of setup says what that means.
+if [[ "$ask" != false && -t 0 && "$OS_GROUP_ID" == "arch" ]] && ufw_is_on; then
+  ms_section "Turn ufw off?"
+  ms_hint "Mainstream uses firewalld. Leaving ufw on alongside it keeps blocking your"
+  ms_hint "phone, LocalSend, and shared folders. Turning ufw off lets firewalld take"
+  ms_hint "over at the next restart. Any rules added to ufw will stop working, including"
+  ms_hint "Docker rules set up with ufw-docker."
+  ms_hint "y = yes, turn it off once firewalld is set up"
+  ms_hint "n = no, leave it on (default)"
+  ms_ask "===> [y/N]: " p
+  case $p in
+    [yY]) MS_UFW_OFF=true ;;
+  esac
+  printf "\n"
+fi
+
 # Visual mode is non-interactive — no per-command confirm prompt and no
 # blocking pause. Visual is the default for ./setup install; pass
 # --verbose to fall back to the legacy interactive prompts.
