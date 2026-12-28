@@ -109,6 +109,108 @@ EOF
     return 0
 }
 
+# The screen the session comes up on and the card it is plugged into, since gamescope's own pick can be another one.
+# Rewritten at every launch and session start; one set by hand in another file of this folder wins.
+conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d"
+conf="$conf_dir/50-mainstream-gaming.conf"
+first_adapter() {  # $1 = PCI vendor id -> its first graphics card, as vendor:device
+    lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' | grep -oiE "$1:[0-9a-f]{4}" | head -1 | tr 'A-F' 'a-f'
+}
+output_conf="$conf_dir/55-mainstream-gaming-output.conf"
+gm_out=""
+gm_value() { sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=[\"']?([^\"'#[:space:]]*).*/\\2/p" "$2"; }
+shown_screens() {  # every screen in use, the one with the keyboard focus first
+    local c n off shut=0 panels=""
+    hyprctl monitors -j 2>/dev/null | jq -r '(map(select(.focused)) + map(select(.focused | not)))[].name' 2>/dev/null \
+        | grep . && return
+    # No desktop to ask as the session starts: every screen plugged in that isn't turned off in
+    # Settings, a laptop's own panel last, and left out while its lid is shut.
+    grep -qs closed /proc/acpi/button/lid/*/state && shut=1
+    off=$(awk -F'"' '/^hl\.monitor\(/ { name = "" } /^[[:space:]]*output[[:space:]]*=/ { name = $2 }
+        /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*true/ { print name }' "$HOME/.config/hypr/monitors.lua" 2>/dev/null)
+    for c in /sys/class/drm/card[0-9]*-*; do
+        [[ -r "$c/status" && "$(<"$c/status")" == connected ]] || continue
+        n=${c##*/}; n=${n#card*-}
+        ! grep -qxF -- "$n" <<<"${off:-*}" || continue
+        case "$n" in
+            eDP-*|LVDS-*|DSI-*) (( shut )) || panels+="$n"$'\n' ;;
+            *) echo "$n" ;;
+        esac
+    done
+    printf '%s' "$panels"
+}
+screen_adapter() {  # $1 = connector, * for any -> the card it is plugged into, as vendor:device
+    local c v d
+    for c in /sys/class/drm/card[0-9]*-$1; do
+        [[ -r "$c/status" && "$(<"$c/status")" == connected && -r "$c/device/device/vendor" ]] || continue
+        v=$(<"$c/device/device/vendor") d=$(<"$c/device/device/device")
+        [[ "$v:$d" == 0x????:0x???? ]] && { printf '%s:%s' "${v#0x}" "${d#0x}"; return 0; }
+    done
+    return 1
+}
+choose_screen() {  # $1 = starting, for the session's own start
+    local f vk written shown first hand_screen=0 hand_card=0 screen="" card="" wanted
+    written=$(first_adapter 10de)
+    [[ -n "$written" ]] || written=$(first_adapter 1002)
+    shown=$(shown_screens)
+    first=${shown%%$'\n'*}
+    in_use() { [[ -z "$shown" ]] || grep -qxF -- "$1" <<<"$shown"; }
+    for f in "$conf_dir"/*.conf; do
+        [[ -f "$f" && "$f" != "$output_conf" ]] || continue
+        if grep -qE '^[[:space:]]*OUTPUT_CONNECTOR=' "$f"; then
+            hand_screen=1
+            screen=$(gm_value OUTPUT_CONNECTOR "$f" | tail -n1 | tr ',' '\n' | grep -vxF '*' | head -n1)
+        fi
+        # The card named in the file gaming-mode wrote first is only the first one found, not a choice.
+        while IFS= read -r vk; do
+            [[ "$f" == "$conf" && "${vk,,}" == "$written" ]] || hand_card=1
+        done < <(gm_value VULKAN_ADAPTER "$f")
+    done
+    if (( ! hand_screen )); then
+        # The default monitor from Settings > Display, which keeps it in the cursor
+        # block of the Hyprland config it writes.
+        gm_out=$(sed -n 's/.*default_monitor[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
+            "$HOME/.config/hypr/custom/general.lua" "$HOME/.config/hypr/hyprland/general.lua" 2>/dev/null \
+            | grep -v '^$' | head -n1)
+        # Nothing chosen yet: the screen with the keyboard focus right now is the
+        # closest thing to "the one being looked at", and later the one it was then.
+        [[ -n "$gm_out" || "${1:-}" != starting || ! -f "$output_conf" ]] \
+            || gm_out=$(gm_value OUTPUT_CONNECTOR "$output_conf" | cut -d, -f1)
+        [[ -n "$gm_out" ]] || gm_out=$first
+        # A laptop's panel stays connected with the lid shut, where nothing would be seen.
+        if ! in_use "$gm_out" && screen_adapter "$gm_out" >/dev/null; then gm_out=$first; fi
+        screen=$gm_out
+    fi
+    # A chosen screen that isn't in use now leaves it to one that is.
+    (( hand_card )) || card=$({ in_use "$screen" && screen_adapter "$screen"; } || screen_adapter "$first" || screen_adapter '*')
+    if [[ -z "$gm_out" && -z "$card" ]]; then rm -f "$output_conf"; return 0; fi
+    mkdir -p "$conf_dir"
+    {
+        echo "# Written by gaming-mode on every launch, from Settings > Display."
+        echo "# To pin a screen or a graphics card yourself, put OUTPUT_CONNECTOR or"
+        echo "# VULKAN_ADAPTER in another file of this directory and it stops being"
+        echo "# written here."
+        if [[ -n "$gm_out" ]]; then
+            # The one in use comes next, so that a laptop's shut panel isn't picked instead.
+            wanted=$gm_out
+            in_use "$gm_out" || wanted+=,$first
+            echo "# The trailing * keeps the session starting if that screen is gone."
+            echo "OUTPUT_CONNECTOR=$wanted,*"
+        fi
+        if [[ -n "$card" ]]; then
+            echo "# The card that screen is plugged into."
+            echo "VULKAN_ADAPTER=$card"
+        fi
+    } > "$output_conf"
+}
+
+# --choose-screen: run by the same drop-in. A PC that starts straight into Gaming Mode never
+# runs the rest of this script, and may have been docked or undocked since the last launch.
+if [[ "${1:-}" == "--choose-screen" ]]; then
+    choose_screen starting
+    exit 0
+fi
+
 # --seed-bluetooth: run by the gamescope-session-plus@steam drop-in before Steam starts.
 if [[ "${1:-}" == "--seed-bluetooth" ]]; then
     seed_steam_bluetooth
@@ -187,28 +289,23 @@ fi
 #    write desktop-affecting globals (GBM_BACKEND, __GLX_VENDOR_LIBRARY_NAME) here:
 #    gamescope drives Vulkan + DRM directly via VULKAN_ADAPTER, and modern libgbm
 #    auto-selects nvidia-drm_gbm.so for NVIDIA DRM nodes without forcing it globally.
-conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d"
-conf="$conf_dir/50-mainstream-gaming.conf"
 if [[ ! -f "$conf" ]]; then
     mkdir -p "$conf_dir"
-    gpu=$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' || true)
     {
         echo "# Generated by gaming-mode on first run -- edit freely."
         echo "# Keys: github.com/OpenGamingCollective/gamescope-session (README)."
         echo "# Force the DRM/KMS backend so gamescope takes over the display directly"
         echo "# instead of trying to nest in a (stale) parent Wayland socket and failing."
         echo "BACKEND=drm"
-        if grep -qi '\[10de:' <<<"$gpu"; then
-            vk=$(grep -oiE '10de:[0-9a-f]{4}' <<<"$gpu" | head -1)
-            [[ -n "$vk" ]] && echo "VULKAN_ADAPTER=${vk,,}"
+        if vk=$(first_adapter 10de); [[ -n "$vk" ]]; then
+            echo "VULKAN_ADAPTER=$vk"
             echo "# Workaround for NVIDIA cursor-hide pageflip black screen (Issue #1252):"
             echo "HIDE_CURSOR_DELAY_MS=86400000"
             echo "# If gamescope crashes on NVIDIA driver 555+ (vkImportSemaphoreFdKHR"
             echo "# failed), uncomment the next line -- it trades HDR for stability:"
             echo "#ENABLE_GAMESCOPE_WSI=0"
-        elif grep -qi '\[1002:' <<<"$gpu"; then
-            vk=$(grep -oiE '1002:[0-9a-f]{4}' <<<"$gpu" | head -1)
-            [[ -n "$vk" ]] && echo "VULKAN_ADAPTER=${vk,,}"
+        elif vk=$(first_adapter 1002); [[ -n "$vk" ]]; then
+            echo "VULKAN_ADAPTER=$vk"
         fi
     } > "$conf"
 fi
@@ -250,47 +347,8 @@ legacy_nvidia_overlay() {
 }
 legacy_nvidia_overlay
 
-# 2b. Which screen the session comes up on. Left alone, gamescope-session-plus
-#     asks gamescope for "*,eDP-1", and the wildcard means whichever connector
-#     the driver enumerates first, which on a machine with several screens is
-#     not the one the person is looking at. Settings > Display already knows
-#     which screen is the default one, so that answer is used here.
-#     Written on every run, because the choice can change; a connector named by
-#     hand in any other file of this directory wins and stops this being written
-#     at all.
-output_conf="$conf_dir/55-mainstream-gaming-output.conf"
-gm_hand_set=0
-for gm_f in "$conf_dir"/*.conf; do
-    [[ -f "$gm_f" && "$gm_f" != "$output_conf" ]] || continue
-    if grep -qE '^[[:space:]]*OUTPUT_CONNECTOR=' "$gm_f"; then gm_hand_set=1; break; fi
-done
-if (( gm_hand_set )); then
-    # Somebody set it themselves; leave the screen to them.
-    rm -f "$output_conf"
-else
-    # The default monitor from Settings > Display, which keeps it in the cursor
-    # block of the Hyprland config it writes.
-    gm_out=$(sed -n 's/.*default_monitor[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
-        "$HOME/.config/hypr/custom/general.lua" "$HOME/.config/hypr/hyprland/general.lua" 2>/dev/null \
-        | grep -v '^$' | head -n1)
-    # Nothing chosen yet: the screen with the keyboard focus right now is the
-    # closest thing to "the one being looked at".
-    if [[ -z "$gm_out" ]] && command -v hyprctl >/dev/null 2>&1; then
-        gm_out=$(hyprctl monitors -j 2>/dev/null | jq -r '(map(select(.focused)) + .)[0].name // empty' 2>/dev/null)
-    fi
-    if [[ -n "$gm_out" ]]; then
-        mkdir -p "$conf_dir"
-        {
-            echo "# Written by gaming-mode on every launch, from Settings > Display."
-            echo "# To pin a screen yourself, put OUTPUT_CONNECTOR in another file"
-            echo "# of this directory and this one stops being written."
-            echo "# The trailing * keeps the session starting if that screen is gone."
-            echo "OUTPUT_CONNECTOR=$gm_out,*"
-        } > "$output_conf"
-    else
-        rm -f "$output_conf"
-    fi
-fi
+# 2b. The screen and the card for this launch.
+choose_screen
 
 # 2c. Steam's "Automatically Set Resolution" stays on until the screen has a saved
 #     mode in gamescope's mode file, and while it is on Steam draws its own screens
@@ -303,7 +361,7 @@ fi
 first_entry=0
 [[ -e "$state_dir/res-hint-done" || -e "$state_dir/res-hint-armed" ]] || first_entry=1
 res_handled=0
-if (( first_entry )) && [[ -n "${gm_out:-}" ]]; then
+if (( first_entry )) && [[ -n "$gm_out" ]]; then
     case "$gm_out" in
         eDP*|LVDS*|DSI*) res_handled=1 ;;
         *)
