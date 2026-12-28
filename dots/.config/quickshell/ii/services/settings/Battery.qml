@@ -77,6 +77,7 @@ Singleton {
             "-u", "critical",
             "-a", "Shell",
             "--hint=int:transient:1",
+            "--hint=int:x-mainstream-over-fullscreen:1",
         ])
 
         if (root.soundEnabled) Audio.playSystemSound("dialog-warning");
@@ -91,6 +92,7 @@ Singleton {
             "-u", "critical",
             "-a", "Shell",
             "--hint=int:transient:1",
+            "--hint=int:x-mainstream-over-fullscreen:1",
         ]);
 
         if (root.soundEnabled) Audio.playSystemSound("suspend-error");

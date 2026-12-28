@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Regression tests for phone-wake silent notifications, reactive alert suppression,
 IslandState message-list emptying, traditional-bar automaticAlerts=false, what the Island
-shows moving to pop-ups on a screen without it, and nothing showing over a fullscreen window.
+shows moving to pop-ups on a screen without it, and only a low battery warning showing over a
+fullscreen window.
 Also finding the window of the app a notification came from.
 
 Runs the real Notifications.qml and IslandState.qml services inside an offscreen
@@ -77,7 +78,8 @@ DRIVER_QML = textwrap.dedent('''\
             visible: true
             implicitWidth: 400
             implicitHeight: 600
-            PhoneAlertStack { id: stack; width: 400 }
+            // Clear of the pointer, which would keep a card up.
+            PhoneAlertStack { id: stack; y: 300; width: 400 }
         }
 
         readonly property string ctl: Quickshell.env("TEST_CTL") || ""
@@ -145,7 +147,7 @@ DRIVER_QML = textwrap.dedent('''\
                 })),
                 notifyEvents: t.notifyEvents,
                 unread: Notifications.unread,
-                stack: { calls: stack.calls.length, cards: stack.hasCards, messages: stack.showsMessages },
+                stack: { calls: stack.calls.length, cards: stack.hasCards },
                 island: {
                     enabled: IslandState.enabled,
                     alertOpen: IslandState.alertOpen,
@@ -181,6 +183,8 @@ DRIVER_QML = textwrap.dedent('''\
                 if (cmd.automaticAlerts !== undefined)
                     Config.options.bar.island.automaticAlerts = cmd.automaticAlerts;
                 Config.options.bar.island.showMessage = cmd.showMessage ?? true;
+                Config.options.bar.island.alertSeconds = 3;
+                Config.options.bar.island.desktopNotifications = cmd.desktopNotifications ?? true;
                 Config.options.bar.screenList = cmd.screenList ?? [];
                 Config.options.notifications.forceMonitor.enable = !!cmd.popupsOn;
                 Config.options.notifications.forceMonitor.name = cmd.popupsOn ?? "";
@@ -220,7 +224,21 @@ DRIVER_QML = textwrap.dedent('''\
             if (cmd.op === "screen") {
                 if (cmd.fullscreen !== undefined) HyprlandData.testFullscreen = cmd.fullscreen;
                 if (cmd.barOpen !== undefined) GlobalStates.barOpen = cmd.barOpen;
+                if (cmd.replying !== undefined) stack.replyingCards = cmd.replying ? 1 : 0;
                 return { ok: true, state: t.snapshot() };
+            }
+            if (cmd.op === "iphone") {
+                PhoneCalls.notifications = cmd.notifications ?? [];
+                PhoneCalls.messages = cmd.messages ?? [];
+                return { ok: true, state: t.snapshot() };
+            }
+            if (cmd.op === "battery") {
+                Config.options.sounds.battery = false;
+                Config.options.battery.full = 95;
+                Config.options.battery.testCharging = !!cmd.charging;
+                Config.options.battery.testPercentage = cmd.percentage;
+                Config.options.battery.testMode = true;
+                return { ok: true, state: { low: Battery.isLow, critical: Battery.isCritical } };
             }
             if (cmd.op === "hold") {
                 Notifications.popupList.forEach(n => Notifications.cancelTimeout(n.notificationId));
@@ -342,7 +360,9 @@ class PhoneNotifSilentTests(unittest.TestCase):
                                            '        if (root.testFullscreen === true || (monitorName && root.testFullscreen === monitorName)) return true;'))
 
         stand_ins = {**dict.fromkeys(REFUSED, REFUSED_SCRIPT),
-                     **dict.fromkeys(QUIET, QUIET_SCRIPT)}
+                     **dict.fromkeys(QUIET, QUIET_SCRIPT),
+                     # Only the battery's own notices reach the test's notification server.
+                     'notify-send': '#!/bin/bash\n[[ "$1" != *attery* ]] || exec /usr/bin/notify-send "$@"\n' + REFUSED_SCRIPT}
         cls.bin = qs_harness.build_bin(cls.base, REAL, stand_ins, guarded=REFUSED)
 
         cls.place = cls.base / 'runenv'
@@ -900,7 +920,7 @@ class PhoneNotifSilentTests(unittest.TestCase):
 
     def send_all(self):
         """A desktop notification, one from the phone, a message and a call."""
-        self.send_notify(app_name='Mainstream', summary='Low battery', body='Plug in', hints={'transient': True})
+        self.send_notify(app_name='Clock', summary='Timer', body='Time is up', hints={'transient': True})
         self.send_phone('wa-1')
         self.wait_state(lambda s: len(s['list']) == 2 and len(s['notifyEvents']) == 2)
         self.send_phone('sms-1', app='Messages')
@@ -922,15 +942,15 @@ class PhoneNotifSilentTests(unittest.TestCase):
                 self.assertFalse([n for n in state['popupList'] if n['islandPanel'] in ('call', 'text')])
 
     def test_7b_nothing_shows_over_a_fullscreen_window(self):
-        """With the Island they only go to the list, also where the bar is hidden or turned off."""
-        for case in ({}, {'barOpen': False}, {'screenList': ['DP-9']}):
+        """Whichever bar is used, and where it is hidden or turned off, they only go to the list."""
+        for case in ({}, {'barOpen': False}, {'screenList': ['DP-9']}, {'desktopNotifications': False}, {'barMode': 'bar'}):
             with self.subTest(case=case):
                 self.island(fullscreen=True, **case)
                 state = self.send_all()
                 self.assertEqual(state['popupList'], [])
-                self.assertEqual(state['stack'], {'calls': 0, 'cards': False, 'messages': False})
+                self.assertEqual(state['stack'], {'calls': 0, 'cards': False})
                 self.assertEqual(len(state['list']), 4)
-                self.assertGreaterEqual(state['unread'], 2)
+                self.assertEqual(state['unread'], 4)
 
     def test_7c_a_call_turns_notifications_into_pop_ups_but_not_over_a_fullscreen_window(self):
         for fullscreen in (False, True):
@@ -942,6 +962,21 @@ class PhoneNotifSilentTests(unittest.TestCase):
                 state = self.wait_state(lambda s: len(s['notifyEvents']) == 2)
                 self.assertEqual(len(state['popupList']), 0 if fullscreen else 1)
 
+    def test_7d_only_a_low_battery_warning_shows_over_a_fullscreen_window(self):
+        """Low and critically low, sent by the battery service itself. A full battery can wait."""
+        self.addCleanup(self.rpc, op='battery', percentage=50)
+        self.rpc(op='battery', percentage=50)
+        self.island(barMode='bar', fullscreen=True)
+        self.send_notify(app_name='Claude', summary='Finished', body='The task is done')
+        self.rpc(op='battery', percentage=15)
+        self.wait_state(lambda s: [n['summary'] for n in s['popupList']] == ['Low battery'])
+        self.rpc(op='battery', percentage=4)
+        self.wait_state(lambda s: {n['summary'] for n in s['popupList']} == {'Low battery', 'Critically low battery'})
+        self.island(barMode='bar', fullscreen=True)
+        self.rpc(op='battery', percentage=100, charging=True)
+        state = self.wait_state(lambda s: any(n['summary'] == 'Battery full' for n in s['list']))
+        self.assertEqual(state['popupList'], [])
+
     def test_7e_pop_ups_kept_on_one_screen_go_by_the_window_there(self):
         for screen, popups in (('DP-9', 0), ('DP-8', 1)):
             with self.subTest(fullscreen_on=screen):
@@ -950,23 +985,52 @@ class PhoneNotifSilentTests(unittest.TestCase):
                 state = self.wait_state(lambda s: len(s['notifyEvents']) == 1)
                 self.assertEqual(len(state['popupList']), popups)
 
-    def test_7d_the_regular_bar_still_pops_up_over_a_fullscreen_window(self):
-        self.island(barMode='bar', fullscreen=True)
-        self.send_notify(app_name='Claude', summary='Finished', body='The task is done')
-        self.wait_state(lambda s: len(s['popupList']) == 1)
+    def test_7f_a_short_lived_notice_still_goes_away_over_a_fullscreen_window(self):
+        for mode in ('island', 'bar'):
+            with self.subTest(mode=mode):
+                self.island(barMode=mode, fullscreen=True)
+                self.send_notify(app_name='Clock', summary='Timer', body='Time is up', timeout=300, hints={'transient': True})
+                self.send_notify(app_name='Firefox', summary='Download finished', body='archive.tar.gz', timeout=300)
+                self.wait_state(lambda s: s['unread'] == 2 and [n['summary'] for n in s['list']] == ['Download finished'])
+
+    def test_7g_with_the_island_a_low_battery_warning_stays_in_the_list(self):
+        """A call holding the Island's panel changes nothing. With its notifications turned off, it pops up."""
+        self.addCleanup(self.rpc, op='battery', percentage=50)
+        for name, case, up in (('plain', {}, []), ('in a call', {}, []),
+                               ('notifications off', {'desktopNotifications': False}, ['Low battery'])):
+            with self.subTest(name):
+                self.rpc(op='battery', percentage=50)
+                self.island(fullscreen=True, **case)
+                if name == 'in a call':
+                    self.send_call('call-7g')
+                    self.wait_state(lambda s: s['island']['callsCount'] == 1)
+                self.rpc(op='battery', percentage=15)
+                state = self.wait_state(lambda s: any(n['summary'] == 'Low battery' for n in s['list']))
+                self.assertEqual([n['summary'] for n in state['popupList']], up)
 
     def test_8_a_window_going_fullscreen_clears_what_is_up(self):
-        self.island(barOpen=False)
-        self.send_notify(app_name='Firefox', summary='Download finished', body='archive.tar.gz')
-        self.send_call('call-2')
-        self.wait_state(lambda s: s['popupList'] and s['stack']['calls'] == 1)
-        state = self.rpc(op='screen', fullscreen=True)
-        self.assertEqual(state['popupList'], [])
-        self.assertEqual(state['stack']['calls'], 0)
-        # The phone may still be ringing afterwards; the pop-up is over.
-        state = self.rpc(op='screen', fullscreen=False)
-        self.assertEqual(state['popupList'], [])
-        self.assertEqual(state['stack']['calls'], 1)
+        for case in ({'barOpen': False}, {'barMode': 'bar'}):
+            with self.subTest(case=case):
+                self.island(**case)
+                self.send_notify(app_name='Firefox', summary='Download finished', body='archive.tar.gz', timeout=0)
+                self.send_call('call-2')
+                self.wait_state(lambda s: s['popupList'] and s['stack']['calls'] == 1)
+                state = self.rpc(op='screen', fullscreen=True)
+                self.assertEqual(state['popupList'], [])
+                self.assertEqual(state['stack']['calls'], 0)
+                # The phone may still be ringing afterwards; the pop-up is over.
+                state = self.rpc(op='screen', fullscreen=False)
+                self.assertEqual(state['popupList'], [])
+                self.assertEqual(state['stack']['calls'], 1)
+                self.assertEqual(len(state['list']), 2)
+
+    def test_8a_a_reply_being_typed_stays(self):
+        self.island(barMode='bar')
+        self.send_phone('sms-8a', app='Messages')
+        self.wait_state(lambda s: s['stack']['cards'])
+        self.rpc(op='screen', replying=True)
+        self.assertTrue(self.rpc(op='screen', fullscreen=True)['stack']['cards'])
+        self.assertFalse(self.rpc(op='screen', replying=False)['stack']['cards'])
 
     def test_8b_a_pop_up_the_island_took_over_stays_gone(self):
         """One that never times out, or whose timer the pointer stopped, would return each time."""
@@ -979,6 +1043,32 @@ class PhoneNotifSilentTests(unittest.TestCase):
         state = self.rpc(op='screen', barOpen=False)
         self.assertEqual(state['popupList'], [])
         self.assertEqual(len(state['list']), 2)
+
+    def test_8c_an_iphone_s_alert_waits_for_the_fullscreen_window_to_go(self):
+        """It is in no list, so it would be lost. One that came late, or is in the list, doesn't show up afterwards."""
+        self.addCleanup(self.rpc, op='iphone')
+        now = int(time.time() * 1000)
+        alert = {'name': 'Alice', 'body': 'Hello there', 'appName': 'WhatsApp', 'time': now}
+        for name, sent, waits in (('alert', {'notifications': [{**alert, 'id': 'i-1'}]}, True),
+                                  ('text', {'messages': [{**alert, 'id': 'i-2', 'number': '+15550100'}]}, True),
+                                  ('late alert', {'notifications': [{**alert, 'id': 'i-3', 'time': now - 3600000}]}, False),
+                                  ('text in the list', None, False)):
+            with self.subTest(name):
+                self.rpc(op='iphone')
+                self.island(barMode='bar', fullscreen=True)
+                if sent:
+                    state = self.rpc(op='iphone', **sent)
+                    self.assertEqual(state['list'], [])
+                else:
+                    self.send_phone('sms-8c', app='Messages')
+                    state = self.wait_state(lambda s: len(s['island']['messageReceivedEvents']) == 1)
+                self.assertFalse(state['stack']['cards'])
+                if name == 'alert':
+                    # Longer than a card stays up, which only counts once it shows.
+                    time.sleep(3.5)
+                self.assertEqual(self.rpc(op='screen', fullscreen=False)['stack']['cards'], waits)
+                self.assertFalse(self.rpc(op='screen', fullscreen=True)['stack']['cards'])
+                self.assertFalse(self.rpc(op='screen', fullscreen=False)['stack']['cards'])
 
     def test_9_what_the_island_keeps_quiet_stays_quiet_on_a_screen_without_it(self):
         """Phone alerts turned off, or phone text the Island hides, never turn into pop-ups."""

@@ -56,13 +56,11 @@ Singleton {
     property bool transferSession: false
     property string panelBeforeTransfer: "media"
     readonly property bool enabled: Appearance.sizes.barIsIsland
-    // A fullscreen window covers the Island, and nothing pops up over it instead.
-    readonly property bool covered: enabled && HyprlandData.activeWorkspaceHasFullscreen(Notifications.popupScreen)
     // Whether alerts are left to the Island. They aren't on a screen where the bar is hidden or turned off.
     readonly property bool keepsAlerts: {
         const screens = Config.options.bar.screenList;
-        return covered || (enabled && GlobalStates.barOpen
-            && (!screens.length || screens.includes(Hyprland.focusedMonitor?.name ?? "")));
+        return enabled && (Notifications.popupsCovered || (GlobalStates.barOpen
+            && (!screens.length || screens.includes(Hyprland.focusedMonitor?.name ?? ""))));
     }
     property string selected: "system"
     property bool alertOpen: false

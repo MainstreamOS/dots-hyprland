@@ -9,9 +9,16 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
 
-    readonly property bool shown: IslandState.phoneWanted
+    readonly property bool wanted: IslandState.phoneWanted
         && Config.options.bar.island.automaticAlerts && !IslandPhonePrivacy.suppressed && !Notifications.silent
-    // Held while a reply is typed, so the pointer reaching another screen can't take it away.
+    // Both held while a reply is typed, so a window going fullscreen or the pointer reaching
+    // another screen can't take it away.
+    property bool covered: false
+    Binding on covered {
+        when: !root.replying
+        value: Notifications.popupsCovered
+        restoreMode: Binding.RestoreNone
+    }
     property bool islandShown: false
     Binding on islandShown {
         when: !root.replying
@@ -21,10 +28,10 @@ ColumnLayout {
     function ownedByIsland(panel) {
         return root.islandShown && IslandPanels.enabled(panel);
     }
-    readonly property bool showsCalls: root.shown && !root.ownedByIsland("call")
-    readonly property bool showsMessages: root.shown && !root.ownedByIsland("text")
+    readonly property bool showsCalls: root.wanted && !root.covered && !root.ownedByIsland("call")
+    readonly property bool takesMessages: root.wanted && !root.ownedByIsland("text")
     readonly property var calls: root.showsCalls ? IslandState.calls : []
-    readonly property bool hasCards: root.calls.length > 0 || messageCards.count > 0
+    readonly property bool hasCards: root.calls.length > 0 || (!root.covered && messageCards.count > 0)
     property int replyingCards: 0
     readonly property bool replying: root.replyingCards > 0
     // A phone left off overnight can catch up all at once when it reconnects.
@@ -63,7 +70,8 @@ ColumnLayout {
         }
     }
 
-    onShowsMessagesChanged: if (!root.showsMessages) messageCards.clear()
+    onTakesMessagesChanged: if (!root.takesMessages) messageCards.clear()
+    onCoveredChanged: if (root.covered) messageCards.clear()
 
     function purgeDeletedCards() {
         for (let i = messageCards.count - 1; i >= 0; i--) {
@@ -86,18 +94,20 @@ ColumnLayout {
         target: IslandState
         function onMessageReceived(id) {
             // IslandState.message follows this list, and may not have yet when this arrives.
-            if (root.showsMessages)
-                root.addCard(IslandState.messages[0]);
+            const entry = IslandState.messages[0];
+            // An iPhone's text is in no list, so its card waits for the fullscreen window to go.
+            if (root.takesMessages && (!root.covered || PhoneCalls.messages.some(m => m.id === entry?.id)))
+                root.addCard(entry);
         }
     }
 
-    // What an iPhone mirrors over Bluetooth has no desktop notification of its own.
+    // What an iPhone mirrors over Bluetooth has no desktop notification of its own, so this waits too.
     property string lastPhoneNotification: ""
     readonly property var phoneNotification: IslandState.phoneNotifications[0] ?? null
     onPhoneNotificationChanged: {
         const id = root.phoneNotification?.id ?? "";
         if (id && id !== root.lastPhoneNotification && root.calls.length === 0
-                && root.shown && !root.ownedByIsland("notifications")) {
+                && root.wanted && !root.ownedByIsland("notifications")) {
             root.addCard({
                 id: id,
                 name: root.phoneNotification.name,
@@ -118,7 +128,7 @@ ColumnLayout {
     }
 
     Repeater {
-        model: messageCards
+        model: root.covered ? null : messageCards
         PhoneMessageCard {
             required property string key
             required property string json

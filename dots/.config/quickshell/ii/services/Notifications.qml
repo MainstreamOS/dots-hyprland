@@ -40,18 +40,21 @@ Singleton {
         // panel, so desktop notifications are pop-ups until it ends, except over a fullscreen window.
         readonly property bool forIsland: Appearance.sizes.barIsIsland && (phoneOrigin
             ? Config.options.bar.island.phoneIntegration && (IslandPhonePrivacy.suppressed || IslandPanels.enabled(islandPanel))
-            : Config.options.bar.island.desktopNotifications && (IslandState.calls.length === 0 || IslandState.covered) && IslandPanels.enabled(islandPanel))
+            : Config.options.bar.island.desktopNotifications && (IslandState.calls.length === 0 || root.popupsCovered) && IslandPanels.enabled(islandPanel))
         // On a screen without the Island, what it would show pops up.
         readonly property bool islandOwned: forIsland && IslandState.keepsAlerts
-        // Or the pop-up would come back on the next screen without it.
-        onIslandOwnedChanged: if (islandOwned) popup = false
+        // The hint is a low battery warning's: the PC may be about to go to sleep.
+        readonly property bool listOnly: islandOwned
+            || (root.popupsCovered && !notification?.hints?.["x-mainstream-over-fullscreen"])
+        // Or the pop-up would come back once the Island or the fullscreen window is gone.
+        onListOnlyChanged: if (listOnly) popup = false
         // Calls and messages the Island isn't showing get cards of their own above the pop-ups.
         // Phone services off, or automatic phone alerts off for calls/texts: keep in the list without popping up.
         // The same for what the Island wouldn't have opened for, or would have shown with its text hidden.
         readonly property bool phoneSilenced: phoneOrigin && (!Config.options.bar.island.phoneIntegration
             || (!Config.options.bar.island.automaticAlerts && (forIsland || ["call", "text"].includes(islandPanel)))
             || (forIsland && !(Config.options.bar.island.showContactName && Config.options.bar.island.showMessage)))
-        readonly property bool phoneCardOwned: !islandOwned && phoneOrigin
+        readonly property bool phoneCardOwned: !listOnly && phoneOrigin
             && Config.options.bar.island.phoneIntegration
             && (IslandPhonePrivacy.suppressed || (Config.options.bar.island.automaticAlerts && ["call", "text"].includes(islandPanel)))
         property bool suppressAlert: false
@@ -193,7 +196,9 @@ Singleton {
     property list<Notif> list: []
     readonly property string popupScreen: Config.options.notifications.forceMonitor.enable
         ? Config.options.notifications.forceMonitor.name : (Hyprland.focusedMonitor?.name ?? "")
-    property var popupList: list.filter(notif => notif.popup && !notif.islandOwned);
+    // Only a low battery warning shows over a fullscreen window.
+    readonly property bool popupsCovered: HyprlandData.activeWorkspaceHasFullscreen(root.popupScreen)
+    property var popupList: list.filter(notif => notif.popup && !notif.listOnly);
     property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent
     property var latestTimeForApp: ({})
     function appIconFor(name) { return NotificationIcons.appIconFor(name, AppSearch.list); }
@@ -446,24 +451,16 @@ Singleton {
         const notification = newNotifObject.notification;
         newNotifObject.clearTimer();
         newNotifObject.popup = false;
-        if (!root.popupInhibited && !newNotifObject.islandOwned && !newNotifObject.phoneCardOwned && !newNotifObject.phoneSilenced) {
-            newNotifObject.popup = true;
-            if (notification.expireTimeout != 0) {
-                newNotifObject.timer = notifTimerComponent.createObject(root, {
-                    "notificationId": newNotifObject.notificationId,
-                    "interval": notification.expireTimeout < 0 ? (Config?.options.notifications.timeout ?? 7000) : notification.expireTimeout,
-                });
-            }
-            if (counted) root.unread++;
-        } else if (newNotifObject.forIsland && !root.popupInhibited) {
-            if (newNotifObject.isTransient && notification.expireTimeout != 0) {
-                newNotifObject.timer = notifTimerComponent.createObject(root, {
-                    "notificationId": newNotifObject.notificationId,
-                    "interval": notification.expireTimeout < 0 ? (Config?.options.notifications.timeout ?? 7000) : notification.expireTimeout,
-                });
-            }
-            if (counted) root.unread++;
+        const popsUp = !newNotifObject.phoneCardOwned && !newNotifObject.phoneSilenced;
+        if (root.popupInhibited || !(popsUp || newNotifObject.forIsland)) return;
+        newNotifObject.popup = popsUp && !newNotifObject.listOnly;
+        if ((newNotifObject.popup || newNotifObject.isTransient) && notification.expireTimeout != 0) {
+            newNotifObject.timer = notifTimerComponent.createObject(root, {
+                "notificationId": newNotifObject.notificationId,
+                "interval": notification.expireTimeout < 0 ? (Config?.options.notifications.timeout ?? 7000) : notification.expireTimeout,
+            });
         }
+        if (counted) root.unread++;
     }
 
     // Saved artwork is kept while a notification or the Island's phone history
