@@ -320,7 +320,12 @@ THEME_HAS_SLIDESHOW=""; THEME_HAS_FOLDER=""; THEME_HAS_DOCK_POS=""
 # was saved wearing stock and reads as stock, the same as one naming no color.
 # The roundness each dock style remembers goes with them, or switching styles
 # after an older theme would bring back what the theme before it remembered.
-JQ_FILTER+=' | .bar = ({backgroundOpacity: -1, widgetOpacity: -1, widgetRadius: -1, floatRadius: -1, floatWidth: -1, notchWidth: -1, floatSplit: false, widgetColorDark: "", widgetColorLight: "", backgroundColorDark: "", backgroundColorLight: "", floatStyleShadow: true} + (.bar // {}))'
+JQ_FILTER+=' | .bar = ({backgroundOpacity: -1, widgetOpacity: -1, widgetRadius: -1, floatRadius: -1, floatWidth: -1, notchWidth: -1, floatSplit: false, widgetColorDark: "", widgetColorLight: "", backgroundColorDark: "", backgroundColorLight: "", floatStyleShadow: true, mode: "bar", scale: 1} + (.bar // {}))'
+# The Island and the backdrops hold several keys of their own, and an older theme
+# can name some of them only.
+NO_BACKDROP='{enable: false, blur: 24, haze: 0, magnification: 1, offsetX: 0, offsetY: 0}'
+JQ_FILTER+=' | .bar.island = ({shape: "notch", expandedScale: 1, scale: 1} + ((.bar.island | objects) // {}))'
+JQ_FILTER+=" | .bar.backdrop = ($NO_BACKDROP + ((.bar.backdrop | objects) // {}))"
 # Magnify's stock strength came down from 135 to 100 percent in 3.0.0, so a
 # theme saved before then with the stock strength (-1) was wearing 135. So was
 # one naming no effect at all, saved when Magnify was the only one. Such a
@@ -332,7 +337,12 @@ JQ_FILTER+=' | if ((.appearance | type) == "object" and (.appearance | has("roun
           and ((.dock.hoverMagnify // -1) | type == "number" and . < 0))
     then .dock.hoverEffect = "magnify" | .dock.hoverMagnify = 135
     else . end'
-JQ_FILTER+=' | .dock = ({showBackground: true, radiusFloat: -2, radiusNotch: -2, topRadiusRect: -2, topRadiusNotch: -2, backgroundOpacity: -1, backgroundColorDark: "", backgroundColorLight: "", badgeColorDark: "", badgeColorLight: "", badgeTextColorDark: "", badgeTextColorLight: "", radius: -1, cornerStyle: "float", topRadius: -1, iconSize: -1, indicatorStyle: "dashes", hoverEffect: "glow", hoverMagnify: -1, glowMagnify: -1, glowColorDark: "", glowColorLight: "", glowIntensity: -1, showOverviewButton: true, showPinButton: true} + (.dock // {}))'
+JQ_FILTER+=' | .dock = ({showBackground: true, radiusFloat: -2, radiusNotch: -2, topRadiusRect: -2, topRadiusNotch: -2, backgroundOpacity: -1, backgroundColorDark: "", backgroundColorLight: "", badgeColorDark: "", badgeColorLight: "", badgeTextColorDark: "", badgeTextColorLight: "", radius: -1, cornerStyle: "float", topRadius: -1, iconSize: -1, indicatorStyle: "dashes", hoverEffect: "glow", hoverMagnify: -1, glowMagnify: -1, glowColorDark: "", glowColorLight: "", glowIntensity: -1, showOverviewButton: true, showPinButton: true, showIconSeparators: true, edgePadding: -1} + (.dock // {}))'
+JQ_FILTER+=" | .dock.backdrop = ($NO_BACKDROP + ((.dock.backdrop | objects) // {}))"
+# Launcher sizes from before 4.0 are pixels, and the shell only converts them
+# while launcherScale is missing, so a theme that has them is left as it is.
+JQ_FILTER+=' | if ((.dock.launcherIconSize // -1) >= 0 or (.dock.launcherDotSpacing // -1) >= 0) then .
+    else .dock = ({launcherScale: -1, launcherDotGap: -1} + .dock) end'
 # Whether the content on the bar, the dock and the launcher answers to what it
 # sits on goes with the colors that decide it, and a theme saved before the
 # switch existed was saved with it on.
@@ -383,6 +393,10 @@ JQ_ARGS+=(--argjson livebar "$LIVE_BAR" --argjson barhidden "$BAR_HIDDEN")
 # does not is switched off outright. Whether the widgets can be dragged is a
 # preference, so the live answer stays.
 [ -n "$PRESERVE_WIDGETS_KNOWN" ]  && { JQ_FILTER+=' | .background.widgets = ((($known | objects | with_entries(.value = {enable: false})) // {}) + ((.background.widgets | objects) // {}))'; JQ_ARGS+=(--argjson known "$PRESERVE_WIDGETS_KNOWN"); }
+# A snapshot from before the clock and the weather had these keeps none of the live ones.
+JQ_FILTER+=' | {clock: {depthEffect: false, cookie: {size: 1}, digital: {color: ""}, pixel: {accent: "", size: 1}}, weather: {size: 1, accent: ""}} as $stock
+    | reduce ($stock | keys[]) as $w (.; if (try (.background.widgets[$w] | type) catch "") == "object"
+        then .background.widgets[$w] = $stock[$w] * .background.widgets[$w] else . end)'
 # The widgets' Frosted switch, in a snapshot from before the Blur preset list or
 # filled in as off just above, is read the way config-migrations.sh reads it.
 JQ_FILTER+=' | if ((try (.background.widgets.blur | objects | has("enable")) catch false) // false) then
