@@ -61,7 +61,7 @@ FocusScope {
         return out
     }
 
-    function _qtKeyToHypr(qtKey, nativeScanCode) {
+    function _qtKeyToHypr(qtKey, nativeScanCode, qtMods) {
         // Modifier-only press → null (will be ignored)
         if (qtKey === Qt.Key_Shift || qtKey === Qt.Key_Control
                 || qtKey === Qt.Key_Alt || qtKey === Qt.Key_Meta
@@ -71,6 +71,13 @@ FocusScope {
         // Letters: use uppercase from Qt enum range
         if (qtKey >= Qt.Key_A && qtKey <= Qt.Key_Z)
             return String.fromCharCode("A".charCodeAt(0) + (qtKey - Qt.Key_A))
+
+        // Hyprland names a key by what it types with nothing held. Those of the number pad, and a
+        // digit or symbol that took Shift, have another name there, so they go by keycode.
+        const isSymbol = qtKey > Qt.Key_Space && qtKey < Qt.Key_Escape
+        if (nativeScanCode > 0 && (((qtMods & Qt.KeypadModifier) && qtKey !== Qt.Key_Enter)
+                || ((qtMods & Qt.ShiftModifier) && isSymbol)))
+            return "code:" + nativeScanCode
 
         // Digits
         if (qtKey >= Qt.Key_0 && qtKey <= Qt.Key_9)
@@ -137,7 +144,7 @@ FocusScope {
             return
         }
 
-        const keyName = root._qtKeyToHypr(event.key, event.nativeScanCode)
+        const keyName = root._qtKeyToHypr(event.key, event.nativeScanCode, event.modifiers)
         if (keyName === null) {
             // Modifier-only press — wait for the actual key.
             event.accepted = true
