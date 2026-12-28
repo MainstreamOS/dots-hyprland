@@ -4117,6 +4117,7 @@
   "Swap master window": "Swap master window",
   "Task manager": "Task manager",
   "Text editor": "Text editor",
+  "Think of each workspace as its own desk: keep email on one, code on another, and a game on a third. Open the Dynamic Island and hover over the name at the top to see which desk you're on and which ones have apps open. Click a number, press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + 1‑9</b>, or press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + scroll the mouse wheel</b> to switch between them.": "Think of each workspace as its own desk: keep email on one, code on another, and a game on a third. Open the Dynamic Island and hover over the name at the top to see which desk you're on and which ones have apps open. Click a number, press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + 1‑9</b>, or press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + scroll the mouse wheel</b> to switch between them.",
   "This rule can't be saved yet. Effect names can only use lowercase letters, numbers, and underscores, like no_blur.": "This rule can't be saved yet. Effect names can only use lowercase letters, numbers, and underscores, like no_blur.",
   "This rule can't be saved yet. The value must be a number, true, false, or text in double quotes, like \"always\".": "This rule can't be saved yet. The value must be a number, true, false, or text in double quotes, like \"always\".",
   "To-Do": "To-Do",

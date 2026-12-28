@@ -78,14 +78,21 @@ ApplicationWindow {
     // Pages seen rather than the page shown, so a part jumped over still looks
     // unfinished and going back never empties one.
     property var visitedCards: [true]
-    function sectionSeen(section) {
-        var n = 0;
-        for (var i = section.first; i < section.first + section.count; i++) if (visitedCards[i]) n++;
-        return n;
+    // The tour of the bar and the page on dragging a file over it, left out with the Dynamic Island.
+    readonly property var skippedCards: Appearance.sizes.barIsIsland ? [5, 9] : []
+    function sectionFill(section) {
+        var seen = 0, shown = 0;
+        for (var i = section.first; i < section.first + section.count; i++) {
+            if (skippedCards.includes(i)) continue;
+            shown++;
+            if (visitedCards[i]) seen++;
+        }
+        return seen / shown;
     }
     // Every way of turning the page goes through here, so moving past the
     // apps page starts what was ticked there whether it was Next or a jump.
-    function goToCard(index) {
+    function goToCard(index, step = 1) {
+        while (skippedCards.includes(index)) index += step;
         if (index === currentCard || index < 0 || index >= cardCount) return;
         if (currentCard <= installCardIndex && index > installCardIndex) runInstalls();
         currentCard = index;
@@ -456,7 +463,7 @@ ApplicationWindow {
                 buttonRadius: Appearance.rounding.normal
                 implicitWidth: 110
                 implicitHeight: 38
-                onClicked: root.goToCard(root.currentCard - 1)
+                onClicked: root.goToCard(root.currentCard - 1, -1)
                 contentItem: StyledText {
                     anchors.centerIn: parent
                     horizontalAlignment: Text.AlignHCenter
@@ -479,7 +486,7 @@ ApplicationWindow {
                         required property var modelData
                         required property int index
                         readonly property bool current: index === root.currentSection
-                        readonly property real fill: root.sectionSeen(modelData) / modelData.count
+                        readonly property real fill: root.sectionFill(modelData)
                         readonly property bool finished: fill >= 1 && !current
                         width: 136
                         height: 38
@@ -5167,7 +5174,9 @@ ApplicationWindow {
             // Left: title + body
             CardLeftColumn {
                 title: Translation.tr("Workspaces keep your apps tidy")
-                body: Translation.tr("Think of each workspace as its own desk — put email on one, code on another, a game on a third. The dots in your bar show which desk you're on and which have apps open. Click one, press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + 1‑9</b>, or press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + scroll the mouse wheel</b> to switch between them.")
+                body: Appearance.sizes.barIsIsland
+                    ? Translation.tr("Think of each workspace as its own desk: keep email on one, code on another, and a game on a third. Open the Dynamic Island and hover over the name at the top to see which desk you're on and which ones have apps open. Click a number, press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + 1‑9</b>, or press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + scroll the mouse wheel</b> to switch between them.")
+                    : Translation.tr("Think of each workspace as its own desk — put email on one, code on another, a game on a third. The dots in your bar show which desk you're on and which have apps open. Click one, press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + 1‑9</b>, or press <b>Super <font face='JetBrains Mono NF'>(󰖳)</font> + scroll the mouse wheel</b> to switch between them.")
             }
 
             // Right: animated mockup — same scale-to-fit shape as card 1
@@ -5199,6 +5208,7 @@ ApplicationWindow {
                         // ─── Top bar ───
                         Rectangle {
                             id: barFrame
+                            visible: !Appearance.sizes.barIsIsland
                             x: card2.barX
                             y: card2.barY
                             width: card2.barW
@@ -5209,6 +5219,10 @@ ApplicationWindow {
                             border.width: 1
 
                             MockBarContents { card: card2 }
+                        }
+                        IslandPiece {
+                            visible: Appearance.sizes.barIsIsland
+                            shape: Appearance.sizes.islandShape
                         }
 
                         // ─── Tiled windows background ───
