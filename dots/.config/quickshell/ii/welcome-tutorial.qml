@@ -9703,190 +9703,229 @@ readonly property var drawerApps: root.drawerApps
 
             // 5:6 against the settings, so the links along the bottom of that
             // column fit on one line beside the keybind's keycaps.
-            StyleSection {
-                title: Translation.tr("Style, wallpaper, & colors")
-                symbol: "format_paint"
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 5
+                Layout.fillHeight: true
+                spacing: 14
 
-                // The desktop as it stands: the wallpaper that is set, with the
-                // bar and the dock in the colors the theme gives them, so each
-                // button under it answers in the picture. The hot corner plays
-                // on it too.
-                BarDockStage {
-                    id: desktopPicture
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    blur: root.layerBlur
+                StyleSection {
+                    title: Translation.tr("Time & Date")
+                    symbol: "nest_clock_farsight_analog"
+                    Layout.fillHeight: false
 
-                    HotCornerDemo {
-                        id: hotCornerDemo
-                        anchors.fill: parent
-                        trigger: Config.options.bar.hotCorners.trigger
-                        layout: root.scrollOverviewLayout
-                        wallpaperSource: desktopPicture.wallpaper
-                        rows: Config.options.overview.rows
-                        columns: Config.options.overview.columns
-                        barShape: desktopPicture.barShape
-                        dockShape: desktopPicture.dockShape
-                    }
-                    HotCornerPointer {
-                        anchors.fill: parent
-                        demo: hotCornerDemo
-                    }
+                    headerTrailing: [
+                        StyledComboBox {
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 152
+                            textRole: "displayName"
+                            model: [
+                                { displayName: Translation.tr("24h"),       value: "hh:mm" },
+                                { displayName: Translation.tr("12h am/pm"), value: "h:mm ap" },
+                                { displayName: Translation.tr("12h AM/PM"), value: "h:mm AP" }
+                            ]
+                            currentIndex: model.findIndex(item => item.value === Config.options.time.format)
+                            onActivated: index => GreeterAppearance.pickTimeFormat(model[index].value)
+                        },
+                        StyledComboBox {
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 120
+                            textRole: "displayName"
+                            model: [
+                                { displayName: Translation.tr("dd/MM"), value: "ddd, dd/MM" },
+                                { displayName: Translation.tr("dd.MM"), value: "ddd, dd.MM" },
+                                { displayName: Translation.tr("MM/dd"), value: "ddd, MM/dd" }
+                            ]
+                            currentIndex: model.findIndex(item => item.value === Config.options.time.dateFormat)
+                            onActivated: index => GreeterAppearance.pickDateFormat(model[index].value)
+                        }
+                    ]
                 }
 
-                RowLayout {
+                StyleSection {
+                    title: Translation.tr("Style, wallpaper, & colors")
+                    symbol: "format_paint"
                     Layout.fillWidth: true
-                    spacing: 6
-                    uniformCellSizes: true
 
-                    RippleButtonWithIcon {
+                    // The desktop as it stands: the wallpaper that is set, with the
+                    // bar and the dock in the colors the theme gives them, so each
+                    // button under it answers in the picture. The hot corner plays
+                    // on it too.
+                    BarDockStage {
+                        id: desktopPicture
                         Layout.fillWidth: true
-                        centerContent: true
-                        buttonRadius: Appearance.rounding.small
-                        materialIcon: "wallpaper"
-                        mainText: Translation.tr("Wallpaper")
-                        onClicked: {
-                            Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`])
+                        Layout.fillHeight: true
+                        blur: root.layerBlur
+
+                        HotCornerDemo {
+                            id: hotCornerDemo
+                            anchors.fill: parent
+                            trigger: Config.options.bar.hotCorners.trigger
+                            layout: root.scrollOverviewLayout
+                            wallpaperSource: desktopPicture.wallpaper
+                            rows: Config.options.overview.rows
+                            columns: Config.options.overview.columns
+                            barShape: desktopPicture.barShape
+                            dockShape: desktopPicture.dockShape
                         }
-                        StyledToolTip {
-                            text: Translation.tr("Pick wallpaper image on your system")
+                        HotCornerPointer {
+                            anchors.fill: parent
+                            demo: hotCornerDemo
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        uniformCellSizes: true
+
+                        RippleButtonWithIcon {
+                            Layout.fillWidth: true
+                            centerContent: true
+                            buttonRadius: Appearance.rounding.small
+                            materialIcon: "wallpaper"
+                            mainText: Translation.tr("Wallpaper")
+                            onClicked: {
+                                Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`])
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Pick wallpaper image on your system")
+                            }
+                        }
+
+                        RippleButtonWithIcon {
+                            Layout.fillWidth: true
+                            centerContent: true
+                            buttonRadius: Appearance.rounding.small
+                            materialIcon: "slideshow"
+                            mainText: Translation.tr("Slideshow")
+                            onClicked: {
+                                slideshowFolderProc.command = ["bash", "-c",
+                                    'zenity --file-selection --directory --filename="$1/" --title="$2"',
+                                    "--", WallpaperSlideshow.folder, Translation.tr("Choose slideshow folder")];
+                                slideshowFolderProc.running = false;
+                                slideshowFolderProc.running = true;
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Rotate the wallpaper through a folder's images")
+                            }
+                        }
+
+                        RippleButtonWithIcon {
+                            Layout.fillWidth: true
+                            enabled: !randomWallProc.running
+                            centerContent: true
+                            buttonRadius: Appearance.rounding.small
+                            materialIcon: "restart_alt"
+                            mainText: randomWallProc.running ? Translation.tr("Wait...") : Translation.tr("Default")
+                            onClicked: {
+                                randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/set_default_wall.sh`
+                                randomWallProc.running = true
+                            }
+                            StyledToolTip {
+                                text: Translation.tr("Reset to the default theme wallpaper")
+                            }
                         }
                     }
 
                     RippleButtonWithIcon {
                         Layout.fillWidth: true
-                        centerContent: true
-                        buttonRadius: Appearance.rounding.small
-                        materialIcon: "slideshow"
-                        mainText: Translation.tr("Slideshow")
-                        onClicked: {
-                            slideshowFolderProc.command = ["bash", "-c",
-                                'zenity --file-selection --directory --filename="$1/" --title="$2"',
-                                "--", WallpaperSlideshow.folder, Translation.tr("Choose slideshow folder")];
-                            slideshowFolderProc.running = false;
-                            slideshowFolderProc.running = true;
-                        }
-                        StyledToolTip {
-                            text: Translation.tr("Rotate the wallpaper through a folder's images")
-                        }
-                    }
-
-                    RippleButtonWithIcon {
-                        Layout.fillWidth: true
+                        visible: Config.options.policies.weeb === 1
                         enabled: !randomWallProc.running
                         centerContent: true
                         buttonRadius: Appearance.rounding.small
-                        materialIcon: "restart_alt"
-                        mainText: randomWallProc.running ? Translation.tr("Wait...") : Translation.tr("Default")
+                        materialIcon: "ifl"
+                        mainText: randomWallProc.running ? Translation.tr("Be patient...") : Translation.tr("Random: osu! seasonal")
                         onClicked: {
-                            randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/set_default_wall.sh`
+                            randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/random_osu_wall.sh`
                             randomWallProc.running = true
                         }
                         StyledToolTip {
-                            text: Translation.tr("Reset to the default theme wallpaper")
+                            text: Translation.tr("Random osu! seasonal background\nImage is saved to ~/Pictures/Wallpapers")
                         }
                     }
-                }
 
-                RippleButtonWithIcon {
-                    Layout.fillWidth: true
-                    visible: Config.options.policies.weeb === 1
-                    enabled: !randomWallProc.running
-                    centerContent: true
-                    buttonRadius: Appearance.rounding.small
-                    materialIcon: "ifl"
-                    mainText: randomWallProc.running ? Translation.tr("Be patient...") : Translation.tr("Random: osu! seasonal")
-                    onClicked: {
-                        randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/random_osu_wall.sh`
-                        randomWallProc.running = true
-                    }
-                    StyledToolTip {
-                        text: Translation.tr("Random osu! seasonal background\nImage is saved to ~/Pictures/Wallpapers")
-                    }
-                }
-
-                // Light/Dark — compact two-button row. The
-                // full-fat LightDarkPreferenceButton from welcome.qml
-                // is ~260px wide and won't fit two-across in this
-                // column.
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    uniformCellSizes: true
-                    Repeater {
-                        model: [
-                            { mode: false, icon: "light_mode", label: Translation.tr("Light") },
-                            { mode: true,  icon: "dark_mode",  label: Translation.tr("Dark")  }
-                        ]
-                        delegate: RippleButton {
-                            id: modeButton
-                            required property var modelData
-                            property color colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-                            Layout.fillWidth: true
-                            implicitHeight: 38
-                            buttonRadius: Appearance.rounding.small
-                            colBackground: Appearance.colors.colLayer2
-                            toggled: Appearance.m3colors.darkmode === modelData.mode
-                            onClicked: {
-                                Quickshell.execDetached(["bash", "-c",
-                                    `${Directories.wallpaperSwitchScriptPath} --mode ${modelData.mode ? "dark" : "light"} --noswitch`])
-                            }
-                            // The layout goes inside a plain Item: as the
-                            // contentItem itself it is stretched to the
-                            // button's width and the icon and label drift
-                            // apart to its two ends.
-                            contentItem: Item {
-                                anchors.centerIn: parent
-                                RowLayout {
+                    // Light/Dark — compact two-button row. The
+                    // full-fat LightDarkPreferenceButton from welcome.qml
+                    // is ~260px wide and won't fit two-across in this
+                    // column.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        uniformCellSizes: true
+                        Repeater {
+                            model: [
+                                { mode: false, icon: "light_mode", label: Translation.tr("Light") },
+                                { mode: true,  icon: "dark_mode",  label: Translation.tr("Dark")  }
+                            ]
+                            delegate: RippleButton {
+                                id: modeButton
+                                required property var modelData
+                                property color colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
+                                Layout.fillWidth: true
+                                implicitHeight: 38
+                                buttonRadius: Appearance.rounding.small
+                                colBackground: Appearance.colors.colLayer2
+                                toggled: Appearance.m3colors.darkmode === modelData.mode
+                                onClicked: {
+                                    Quickshell.execDetached(["bash", "-c",
+                                        `${Directories.wallpaperSwitchScriptPath} --mode ${modelData.mode ? "dark" : "light"} --noswitch`])
+                                }
+                                // The layout goes inside a plain Item: as the
+                                // contentItem itself it is stretched to the
+                                // button's width and the icon and label drift
+                                // apart to its two ends.
+                                contentItem: Item {
                                     anchors.centerIn: parent
-                                    spacing: 6
-                                    MaterialSymbol {
-                                        text: modeButton.modelData.icon
-                                        iconSize: 18
-                                        color: modeButton.colText
-                                    }
-                                    StyledText {
-                                        text: modeButton.modelData.label
-                                        color: modeButton.colText
+                                    RowLayout {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MaterialSymbol {
+                                            text: modeButton.modelData.icon
+                                            iconSize: 18
+                                            color: modeButton.colText
+                                        }
+                                        StyledText {
+                                            text: modeButton.modelData.label
+                                            color: modeButton.colText
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Material colour palette — same options as
-                // Settings → Quick. Selecting one writes
-                // Config.options.appearance.palette.type and
-                // (debounced 150ms) re-derives the theme from
-                // the current wallpaper with the new palette.
-                ConfigSelectionArray {
-                    Layout.fillWidth: true
-                    currentValue: Config.options.appearance.palette.type
-                    onSelected: newValue => {
-                        Config.options.appearance.palette.type = newValue
-                        paletteApplyTimer.restart()
-                    }
+                    // Material colour palette — same options as
+                    // Settings → Quick. Selecting one writes
+                    // Config.options.appearance.palette.type and
+                    // (debounced 150ms) re-derives the theme from
+                    // the current wallpaper with the new palette.
+                    ConfigSelectionArray {
+                        Layout.fillWidth: true
+                        currentValue: Config.options.appearance.palette.type
+                        onSelected: newValue => {
+                            Config.options.appearance.palette.type = newValue
+                            paletteApplyTimer.restart()
+                        }
 
-                    Timer {
-                        id: paletteApplyTimer
-                        interval: 150
-                        repeat: false
-                        onTriggered: card0.applyTheme("--noswitch")
+                        Timer {
+                            id: paletteApplyTimer
+                            interval: 150
+                            repeat: false
+                            onTriggered: card0.applyTheme("--noswitch")
+                        }
+                        options: [
+                            { value: "auto",              displayName: Translation.tr("Auto") },
+                            { value: "scheme-content",    displayName: Translation.tr("Content") },
+                            { value: "scheme-expressive", displayName: Translation.tr("Expressive") },
+                            { value: "scheme-fidelity",   displayName: Translation.tr("Fidelity") },
+                            { value: "scheme-fruit-salad",displayName: Translation.tr("Fruit Salad") },
+                            { value: "scheme-monochrome", displayName: Translation.tr("Monochrome") },
+                            { value: "scheme-neutral",    displayName: Translation.tr("Neutral") },
+                            { value: "scheme-rainbow",    displayName: Translation.tr("Rainbow") },
+                            { value: "scheme-tonal-spot", displayName: Translation.tr("Tonal Spot") }
+                        ]
                     }
-                    options: [
-                        { value: "auto",              displayName: Translation.tr("Auto") },
-                        { value: "scheme-content",    displayName: Translation.tr("Content") },
-                        { value: "scheme-expressive", displayName: Translation.tr("Expressive") },
-                        { value: "scheme-fidelity",   displayName: Translation.tr("Fidelity") },
-                        { value: "scheme-fruit-salad",displayName: Translation.tr("Fruit Salad") },
-                        { value: "scheme-monochrome", displayName: Translation.tr("Monochrome") },
-                        { value: "scheme-neutral",    displayName: Translation.tr("Neutral") },
-                        { value: "scheme-rainbow",    displayName: Translation.tr("Rainbow") },
-                        { value: "scheme-tonal-spot", displayName: Translation.tr("Tonal Spot") }
-                    ]
                 }
             }
         }

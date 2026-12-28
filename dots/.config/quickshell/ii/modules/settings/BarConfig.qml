@@ -1,10 +1,8 @@
 import qs
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.services.core
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.bar
 import qs.modules.settings.services
@@ -157,15 +155,7 @@ ContentPage {
 
                 ConfigSelectionArray {
                     currentValue: Config.options.time.format
-                    onSelected: newValue => {
-                        if (newValue === "hh:mm") {
-                            Quickshell.execDetached(["bash", "-c", `sed -i 's/\\TIME12\\b/TIME/' '${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf'`]);
-                        } else {
-                            Quickshell.execDetached(["bash", "-c", `sed -i 's/\\TIME\\b/TIME12/' '${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf'`]);
-                        }
-                        GreeterAppearance.setLoginFormat("clockFormat", newValue);
-                        Config.options.time.format = newValue;
-                    }
+                    onSelected: newValue => GreeterAppearance.pickTimeFormat(newValue)
                     options: [
                         { displayName: Translation.tr("24h"),       value: "hh:mm"   },
                         { displayName: Translation.tr("12h am/pm"), value: "h:mm ap" },
@@ -180,21 +170,7 @@ ContentPage {
 
                 ConfigSelectionArray {
                     currentValue: Config.options.time.dateFormat
-                    onSelected: newValue => {
-                        Config.options.time.dateFormat = newValue;
-                        // Sync related date formats to match the selected order
-                        if (newValue === "ddd, dd/MM") {
-                            Config.options.time.shortDateFormat = "dd/MM";
-                            Config.options.time.dateWithYearFormat = "dd/MM/yyyy";
-                        } else if (newValue === "ddd, dd.MM") {
-                            Config.options.time.shortDateFormat = "dd.MM";
-                            Config.options.time.dateWithYearFormat = "dd.MM.yyyy";
-                        } else {
-                            Config.options.time.shortDateFormat = "MM/dd";
-                            Config.options.time.dateWithYearFormat = "MM/dd/yyyy";
-                        }
-                        GreeterAppearance.setLoginFormat("dateFormat", newValue);
-                    }
+                    onSelected: newValue => GreeterAppearance.pickDateFormat(newValue)
                     options: [
                         { displayName: Translation.tr("dd/MM"), value: "ddd, dd/MM" },
                         { displayName: Translation.tr("dd.MM"), value: "ddd, dd.MM" },

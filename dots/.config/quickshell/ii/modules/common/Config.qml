@@ -82,6 +82,17 @@ Singleton {
         root.options.bar.mode = mode;
     }
 
+    // A new account starts on its region's usual clock and date order. "C" is no region.
+    function regionTimeFormat(): string {
+        const usual = Qt.locale().timeFormat(Locale.ShortFormat).replace(/'[^']*'/g, "");
+        return Qt.locale().name === "C" || /ap/i.test(usual) ? "h:mm AP" : "hh:mm";
+    }
+    function regionDateOrder(): string {
+        const usual = Qt.locale().dateFormat(Locale.ShortFormat);
+        if (Qt.locale().name === "C" || !/^\W*d/.test(usual)) return "MM/dd";
+        return /^\W*d+\./.test(usual) ? "dd.MM" : "dd/MM";
+    }
+
     property bool ready: false
     property int readWriteDelay: 50 // milliseconds
     property bool blockWrites: false
@@ -1432,10 +1443,10 @@ Singleton {
 
             property JsonObject time: JsonObject {
                 // https://doc.qt.io/qt-6/qtime.html#toString
-                property string format: "h:mm AP"
-                property string shortDateFormat: "MM/dd"
-                property string dateWithYearFormat: "MM/dd/yyyy"
-                property string dateFormat: "ddd, MM/dd"
+                property string format: root.regionTimeFormat()
+                property string shortDateFormat: root.regionDateOrder()
+                property string dateWithYearFormat: `${root.regionDateOrder()}${root.regionDateOrder()[2]}yyyy`
+                property string dateFormat: `ddd, ${root.regionDateOrder()}`
                 property JsonObject pomodoro: JsonObject {
                     property int breakTime: 300
                     property int cyclesBeforeLongBreak: 4

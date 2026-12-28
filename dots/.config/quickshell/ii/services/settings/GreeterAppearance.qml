@@ -4,6 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.modules.common
+import qs.modules.common.functions
 import qs.services.core
 Singleton {
     id: root
@@ -59,14 +61,32 @@ Singleton {
         writer.running = true;
     }
 
+    // Welcome's first pick is what loads this, so it waits for the checks above.
+    onFormatsAvailableChanged: writeNextFormat()
+
     function setLoginFormat(key, value) {
-        if (!root.formatsAvailable) return;
         root.pendingFormats[key] = String(value);
         root.writeNextFormat();
     }
 
+    // The bar, the lock screen and the login screen share these, so a pick sets them all.
+    function pickTimeFormat(value) {
+        const edit = value === "hh:mm" ? "s/TIME12\\b/TIME/" : "s/TIME\\b/TIME12/";
+        Quickshell.execDetached(["sed", "-i", edit, `${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf`]);
+        root.setLoginFormat("clockFormat", value);
+        Config.options.time.format = value;
+    }
+
+    function pickDateFormat(value) {
+        const order = value.replace("ddd, ", "");
+        Config.options.time.dateFormat = value;
+        Config.options.time.shortDateFormat = order;
+        Config.options.time.dateWithYearFormat = `${order}${order[2]}yyyy`;
+        root.setLoginFormat("dateFormat", value);
+    }
+
     function writeNextFormat() {
-        if (formatWriter.running) return;
+        if (!root.formatsAvailable || formatWriter.running) return;
         const key = Object.keys(root.pendingFormats)[0];
         if (key === undefined) return;
         formatWriter.key = key;
