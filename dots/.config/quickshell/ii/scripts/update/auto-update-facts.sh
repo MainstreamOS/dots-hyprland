@@ -79,9 +79,11 @@ boot=""
 [[ -r "$bootfile" ]] && read -r boot < "$bootfile"
 echo "boot=$boot"
 
-# An install that has never run updatems reads the tag baked into the image.
+# An account that has never run updatems reads the release it was made from, or else the tag
+# baked into the image.
 tag=""
 if [[ -r "$tagfile" ]]; then read -r tag < "$tagfile"
+elif [[ -r "$dir/dotfiles-tag" ]]; then read -r tag < "$dir/dotfiles-tag"
 elif [[ -r /etc/mainstream-dotfiles-tag ]]; then read -r tag < /etc/mainstream-dotfiles-tag
 fi
 echo "tag=$tag"

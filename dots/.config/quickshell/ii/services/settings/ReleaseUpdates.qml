@@ -59,11 +59,15 @@ Singleton {
     }
     readonly property bool wantTray: root.notifyMode === "both" || root.notifyMode === "tray"
     readonly property bool wantNotification: root.notifyMode === "both" || root.notifyMode === "notification"
-    readonly property bool showIndicator: root.updateAvailable && root.wantTray
+    // An update takes an administrator, so nothing calls a standard account to one. The Update page
+    // still lists what an administrator hasn't installed yet.
+    property bool standardAccount: false
+    property string systemVersion: ""
+    readonly property bool showIndicator: root.updateAvailable && root.wantTray && !root.standardAccount
     // The Island's title says so until the Update page has been opened for this
     // release, so a newer one raises it again. Not while updates install
     // themselves: there is nothing to go and do.
-    readonly property bool islandBanner: root.latest !== null && root.wantTray
+    readonly property bool islandBanner: root.latest !== null && root.wantTray && !root.standardAccount
         && notifyState.acknowledged !== String(root.latest.version) && AutoUpdate.probedOnce && !AutoUpdate.enabled
 
     // Red and yellow stay fixed so urgency never fades into a washed-out theme pink (the red matches
@@ -141,7 +145,11 @@ Singleton {
     // ---- the check -------------------------------------------------------
 
     function settle(manifest, fetched) {
-        const current = root.parseVersion(root.installedVersion);
+        let current = root.parseVersion(root.installedVersion);
+        // An administrator's update only moves the system and their own desktop on, so what a
+        // standard account could still ask for is judged by the system.
+        const system = root.standardAccount ? root.parseVersion(root.systemVersion) : null;
+        if (system && (!current || root.newer(system, current))) current = system;
         let found = [];
         // With no readable version to compare against we say nothing rather
         // than guess — claiming someone is six releases behind because a
@@ -189,6 +197,7 @@ Singleton {
     }
 
     function maybeNotify() {
+        if (root.standardAccount) return;
         // Also until automatic updates are known to be on or off, since the notice says which.
         if (!Updates.repoReady || !AutoUpdate.probedOnce) {
             repoWait.restart();
@@ -261,15 +270,20 @@ Singleton {
 
     // ---- inputs ----------------------------------------------------------
 
-    // An install that has never run updatems has no tag in the clone and reads
-    // the one baked into the image instead, so this is a fallback chain rather
-    // than a single read — which is the one thing a shell line does neatly.
+    // The clone's tag, or the release this account was made from, or the image's.
+    // No answer about the groups counts as an administrator.
     Process {
         id: installedFetcher
-        command: ["sh", "-c", `cat '${Directories.appliedTagPath}' 2>/dev/null || cat /etc/mainstream-dotfiles-tag 2>/dev/null || true`]
+        command: ["sh", "-c", 'echo "tag=$(cat "$1" 2>/dev/null || cat "$2" 2>/dev/null || cat /etc/mainstream-dotfiles-tag 2>/dev/null)"; '
+            + 'g=$(id -nG 2>/dev/null); if [ -n "$g" ] && ! printf "%s\\n" $g | grep -qx wheel; then echo standard=1; fi; '
+            + 'echo "system=$(cat /var/lib/mainstream/system-applied-tag 2>/dev/null)"',
+            "sh", Directories.appliedTagPath, Directories.accountTagPath]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.installedVersion = text.trim();
+                const line = key => (text.split("\n").find(l => l.startsWith(key + "=")) ?? "").slice(key.length + 1).trim();
+                root.installedVersion = line("tag");
+                root.standardAccount = line("standard") === "1";
+                root.systemVersion = line("system");
                 manifestFetcher.running = true;
             }
         }

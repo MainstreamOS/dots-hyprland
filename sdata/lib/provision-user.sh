@@ -243,6 +243,16 @@ provision_has_logged_in() {  # $1 = user
     return 0
 }
 
+# Which release a home was laid down from, for the update check. Outside the account's clone folder:
+# git makes no clone in a folder that already holds a file.
+_pu_note_release() {  # $1 = user  $2 = home  $3 = file that names the release
+    local tag=""
+    [[ -r "$3" ]] && IFS= read -r tag < "$3"
+    [[ "$tag" =~ ^([0-9]{1,2}\.[0-9]+\.[0-9]+|edge-[0-9a-f]{7,40})$ ]] || return 0
+    _pu_as "$1" sh -c 'mkdir -p -- "$1" && printf "%s\n" "$2" > "$1/dotfiles-tag"' sh "$2/.local/state/mainstream" "$tag" \
+        || _pu_warn "could not note that $1 starts on $tag"
+}
+
 provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just created
     local u="$1" fresh="${2:-}" home src ex args=()
     home="$(_pu_home "$u")" || { _pu_warn "no home for $u"; return 1; }
@@ -254,6 +264,8 @@ provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just crea
     command -v rsync >/dev/null 2>&1 || { _pu_warn "rsync is missing; the home stays as skel left it"; return 0; }
     if ! src="$(provision_dots_dir)"; then
         _pu_warn "no dotfiles clone on this machine; the home stays as skel left it"
+        # The system half of an update brings skel along.
+        [[ "$fresh" != fresh ]] || _pu_note_release "$u" "$home" /var/lib/mainstream/system-applied-tag
         return 0
     fi
     for ex in "${PROVISION_SKEL_EXCLUDES[@]}"; do args+=( --exclude="$ex" ); done
@@ -276,6 +288,7 @@ provision_dotfiles() {  # $1 = user  $2 = "fresh" when the account was just crea
     # trouble still arrives on stderr and in the exit code.
     rsync -a "${args[@]}" "$src/" "$home/" >/dev/null || { _pu_warn "could not lay the dotfiles over $home"; return 1; }
     _pu_own_home "$u"
+    _pu_note_release "$u" "$home" "${src%/dots}/.updatems-applied-tag"
 
     # skel is what the next account is seeded from, so bring it along rather
     # than leaving the next user to land in the same place.

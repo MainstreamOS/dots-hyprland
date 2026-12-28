@@ -48,6 +48,8 @@ Singleton {
     property string dotfilesClone: FileUtils.trimFileProtocol(
         Quickshell.env("MAINSTREAM_DOTFILES_DIR") || `${Directories.genericCache}/dots-hyprland`)
     property string appliedTagPath: `${Directories.dotfilesClone}/.updatems-applied-tag`
+    // For an account that hasn't updated yet: the release it was made from, noted by provision-user.sh.
+    property string accountTagPath: Quickshell.env("HOME") + "/.local/state/mainstream/dotfiles-tag"
     // Not in the clone beside the tag: updatems stashes untracked files and
     // resets that tree on every run, and re-clones it outright when it has to,
     // so a record of what has already been announced would not survive an

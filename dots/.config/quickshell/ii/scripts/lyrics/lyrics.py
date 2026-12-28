@@ -49,9 +49,10 @@ class RequestFailure(OSError):
 
 def _installed_version():
     # The markers the updater itself reads: the release an update last
-    # applied, or the one the ISO was built from.
+    # applied, the one the account was made from, or the one the ISO was built from.
     clone = os.environ.get("MAINSTREAM_DOTFILES_DIR") or os.path.expanduser("~/.cache/dots-hyprland")
-    for path in (os.path.join(clone, ".updatems-applied-tag"), "/etc/mainstream-dotfiles-tag"):
+    for path in (os.path.join(clone, ".updatems-applied-tag"),
+                 os.path.expanduser("~/.local/state/mainstream/dotfiles-tag"), "/etc/mainstream-dotfiles-tag"):
         try:
             with open(path, encoding="utf-8") as f:
                 tag = f.read().strip()

@@ -338,6 +338,8 @@ fi
 # ── 4. Compare against marker ──────────────────────────────────────────────
 APPLIED_TAG=""
 [[ -f "$MARKER" ]] && APPLIED_TAG=$(<"$MARKER")
+# An account made in Settings notes the release its desktop files came from.
+[[ -z "$APPLIED_TAG" && -r "$HOME/.local/state/mainstream/dotfiles-tag" ]] && APPLIED_TAG=$(<"$HOME/.local/state/mainstream/dotfiles-tag")
 # Fresh installs have no marker yet: the ISO build stamps its baked release
 # into /etc/mainstream-dotfiles-tag. Adopt it so the first update only
 # applies when a genuinely newer release exists, instead of re-applying the

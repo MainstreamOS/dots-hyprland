@@ -317,7 +317,9 @@ ContentPage {
         // sudo refuses a standard account even with the right password, so it
         // must not be told the password was wrong.
         if (exitCode === 1 && !root.helperStarted && sudoAccess.notAllowed(root.outputText)) {
-            root.outputText += "\n\n" + Translation.tr("This account cannot install updates. An administrator can run the update, or make this account an administrator in Settings > Accounts.");
+            root.outputText += "\n\n" + (ReleaseUpdates.checked && !ReleaseUpdates.updateAvailable
+                ? Translation.tr("Mainstream is already on the latest release. Only administrators can install updates.")
+                : Translation.tr("This account cannot install updates. An administrator can run the update, or make this account an administrator in Settings > Accounts."));
             return;
         }
         // sudo exits 1 on a wrong password before the helper's first line. Its

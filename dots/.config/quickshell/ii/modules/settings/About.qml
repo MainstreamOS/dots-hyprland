@@ -15,23 +15,18 @@ ContentPage {
     // Read here rather than from ReleaseUpdates, which would also check for releases from this process.
     property string version: ""
     FileView {
-        id: userTagView
-        path: Directories.appliedTagPath
+        // An account that hasn't updated yet has the release it was made from, or else the image's.
+        readonly property var paths: [Directories.appliedTagPath, Directories.accountTagPath, "/etc/mainstream-dotfiles-tag"]
+        property int at: 0
+        function next() { if (at < paths.length - 1) at++; }
+        path: paths[at]
         printErrors: false
+        // Later, since a FileView drops a new path given while it reports the old one.
         onLoaded: {
-            const tag = text().trim();
-            if (tag.length > 0)
-                page.version = tag;
-            else
-                fallbackTagView.path = "/etc/mainstream-dotfiles-tag";
+            page.version = text().trim();
+            if (page.version === "") Qt.callLater(next);
         }
-        onLoadFailed: fallbackTagView.path = "/etc/mainstream-dotfiles-tag"
-    }
-    FileView {
-        id: fallbackTagView
-        path: ""
-        printErrors: false
-        onLoaded: page.version = text().trim()
+        onLoadFailed: Qt.callLater(next)
     }
 
     // Avatar cropped to a circle at a fixed size so every card in the

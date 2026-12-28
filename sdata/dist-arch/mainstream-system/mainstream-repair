@@ -116,6 +116,7 @@ fi
 # as a repair. Compare with what this machine has applied and refuse to go down.
 APPLIED_TAG=""
 [[ -f "$CLONE_DIR/.updatems-applied-tag" ]] && APPLIED_TAG=$(<"$CLONE_DIR/.updatems-applied-tag")
+[[ -z "$APPLIED_TAG" ]] && APPLIED_TAG=$(run_as_user cat "$ORIG_HOME/.local/state/mainstream/dotfiles-tag" 2>/dev/null)
 [[ -z "$APPLIED_TAG" && -r /etc/mainstream-dotfiles-tag ]] && APPLIED_TAG=$(</etc/mainstream-dotfiles-tag)
 if [[ -n "$LATEST_TAG" && "$APPLIED_TAG" =~ $TAG_REGEX ]] \
    && [[ "$(printf '%s\n%s\n' "$APPLIED_TAG" "$LATEST_TAG" | sort -V | tail -n1)" != "$LATEST_TAG" ]]; then
