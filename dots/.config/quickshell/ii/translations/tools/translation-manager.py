@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import sys
 import tempfile
@@ -216,6 +217,21 @@ class TranslationManager:
                 keys.update(qml_keys(file.read_text(encoding='utf-8')))
         return keys
 
+    def extract_keybind_texts(self):
+        """Shortcut descriptions and section names, which the cheatsheet translates by variable."""
+        parser = self.source_dir / 'scripts/hyprland/get_keybinds.py'
+        config = next((d for d in self.source_dir.parents if d.name == '.config'), None)
+        if config is None or not parser.is_file():
+            return set()
+        keys = set()
+
+        def walk(section):
+            keys.update([section['name'], *(bind['comment'] for bind in section['keybinds'])])
+            for child in section['children']:
+                walk(child)
+        walk(runpy.run_path(str(parser))['parse_file'](str(config / 'hypr/hyprland/keybinds.lua')))
+        return keys - {''}
+
     def extract_script_texts(self):
         keys = set()
         for directory in self.script_dirs:
@@ -229,8 +245,8 @@ class TranslationManager:
         return keys
 
     def extract_sources(self):
-        return {'qml_js': self.extract_qml_texts(), 'extensions': self.extract_extension_texts(),
-                'scripts': self.extract_script_texts()}
+        return {'qml_js': self.extract_qml_texts(), 'keybinds': self.extract_keybind_texts(),
+                'extensions': self.extract_extension_texts(), 'scripts': self.extract_script_texts()}
 
     def extract_translatable_texts(self):
         return set().union(*self.extract_sources().values())
@@ -315,7 +331,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--status', action='store_true', help='Read-only source and catalog report (default)')
     mode.add_argument('--extract-only', '--extract', '-e', action='store_true', help='Print source keys without writing files')
-    mode.add_argument('--check-qml', action='store_true', help='Check QML/JS and Files extension source coverage')
+    mode.add_argument('--check-qml', action='store_true', help='Check QML/JS, shortcut and Files extension source coverage')
     mode.add_argument('--check-extensions', action='store_true', help='Check Files extension source coverage')
     mode.add_argument('--check-scripts', action='store_true', help='Check updater/shell source coverage')
     mode.add_argument('--sync', action='store_true', help='Preview additions from en_US to existing catalogs')
@@ -347,7 +363,8 @@ def main(argv=None):
         elif args.check_scripts:
             sources = {'scripts': manager.extract_script_texts()}
         elif args.check_qml:
-            sources = {'qml_js': manager.extract_qml_texts(), 'extensions': manager.extract_extension_texts()}
+            sources = {'qml_js': manager.extract_qml_texts(), 'keybinds': manager.extract_keybind_texts(),
+                       'extensions': manager.extract_extension_texts()}
         else:
             sources = manager.extract_sources()
         if args.extract_only or args.show_temp:

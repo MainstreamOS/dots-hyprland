@@ -56,6 +56,18 @@ as_user() {  # command...
     "$@" 7>&-
 }
 
+# Messages in the caller's language, and in English while its library isn't installed.
+if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
+  # shellcheck source=/dev/null
+  source /usr/local/lib/mainstream-tr.sh
+fi
+if declare -F tr_init >/dev/null; then
+  tr_init "$RUSER"
+else
+  t()  { printf '%s' "$1"; }
+  tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
+fi
+
 # Fire a notification in the caller's session bus.
 notify() {  # title  body  [urgency]
   as_user notify-send -a "Mainstream" -u "${3:-normal}" "$1" "${2:-}" 2>/dev/null || true
@@ -167,7 +179,7 @@ wait_for_repo() {
   fi
   local waited=0
   log "[mainstream] is configured but not answering yet; holding the install until it does"
-  notify "Waiting for the Mainstream repository" "The install starts as soon as it is ready."
+  notify "$(t "Waiting for the Mainstream repository")" "$(t "The install will start automatically once it's ready.")"
   until repo_answers; do
     sleep 3
     waited=$((waited + 3))
@@ -202,7 +214,7 @@ wait_for_pacman_lock() {
     fi
     if (( waited == 0 )); then
       log "pacman database is locked by another process; waiting for it to finish"
-      notify "Waiting for another update to finish" "Your install starts as soon as the package manager is free."
+      notify "$(t "Waiting for another update to finish")" "$(t "The install will start as soon as the package manager is free.")"
     fi
     sleep 3
     waited=$((waited + 3))
@@ -270,29 +282,29 @@ flat() {  # flathub ref
 # Apps waiting on a system update are told about together, once, by notify_needs_update.
 report_failure() {  # status  title
   (( $1 == NEEDS_UPDATE )) && return "$NEEDS_UPDATE"
-  notify "$2" "See $LOGFILE." critical
+  notify "$2" "$(tf "See %s." "$LOGFILE")" critical
   return 1
 }
 
 install_with() {  # pac|flat  label  target...
   local via=$1 label=$2; shift 2
-  notify "Installing $label…" "$*"
-  if "$via" "$@"; then notify "$label installed" "Find it in your apps."
-  else report_failure $? "$label install failed"; fi
+  notify "$(tf "Installing %s…" "$label")" "$*"
+  if "$via" "$@"; then notify "$(tf "%s installed" "$label")" "$(t "Find it in your apps.")"
+  else report_failure $? "$(tf "%s install failed" "$label")"; fi
 }
 
 install_libreoffice() {
   # A box already on the still release keeps it; fresh conflicts with it.
   if pacman -Q libreoffice-still >/dev/null 2>&1; then
     log "libreoffice-still is installed, leaving it in place"
-    notify "LibreOffice already installed" "The still release is in place."
+    notify "$(t "LibreOffice is already installed")" "$(t "The still release is in place.")"
     return 0
   fi
   install_with pac "LibreOffice" libreoffice-fresh
 }
 
 install_gaming() {
-  notify "Installing Desktop Gaming…" "Steam and the 32-bit gaming stack"
+  notify "$(tf "Installing %s…" "$(t "Desktop Gaming")")" "$(t "Steam and the 32-bit gaming stack")"
   local pkgs=(steam mangohud lib32-mangohud lib32-gamemode vulkan-icd-loader lib32-vulkan-icd-loader lib32-mesa)
   local gpu; gpu=$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display' || true)
   case "$gpu" in *\[1002:*) pkgs+=(vulkan-radeon lib32-vulkan-radeon) ;; esac
@@ -319,8 +331,8 @@ install_gaming() {
   esac
   log "detected GPU line: ${gpu:-<none>}"
   log "packages: ${pkgs[*]}"
-  if pac "${pkgs[@]}"; then notify "Desktop Gaming installed" "Steam and the gaming stack are ready."
-  else report_failure $? "Desktop Gaming install failed"; fi
+  if pac "${pkgs[@]}"; then notify "$(tf "%s installed" "$(t "Desktop Gaming")")" "$(t "Steam and the gaming stack are ready.")"
+  else report_failure $? "$(tf "%s install failed" "$(t "Desktop Gaming")")"; fi
 }
 
 # WiVRn is the one OpenXR runtime we ship, and streaming to a standalone
@@ -334,22 +346,22 @@ install_gaming() {
 # written: wivrn-server takes that over itself while a headset is connected and
 # puts back what was there before, so a pointer of ours would only fight it.
 install_vr_stack() {
-  local what="VR headset support"
+  local what; what="$(t "VR headset support")"
   local pkgs=(wivrn-server wivrn-dashboard xrizer lib32-xrizer xr-hardware wayvr openxr openvr)
-  notify "Installing $what…" "${pkgs[*]}"
+  notify "$(tf "Installing %s…" "$what")" "${pkgs[*]}"
   if pac "${pkgs[@]}"; then
-    notify "$what installed" "Open WiVRn to pair your headset, then start it before your VR app."
+    notify "$(tf "%s installed" "$what")" "$(t "Open WiVRn to pair your headset, then start it before your VR app.")"
   else
-    report_failure $? "$what install failed"
+    report_failure $? "$(tf "%s install failed" "$what")"
   fi
 }
 
 install_gamescope() {
-  notify "Setting up Steam Big Picture…" "gamescope session (Super + G)"
+  notify "$(t "Setting up Steam Big Picture…")" "$(t "gamescope session (Super + G)")"
   pac mainstream-gaming || {
     local rc=$?
     log "pac mainstream-gaming FAILED"
-    report_failure "$rc" "Steam Big Picture setup failed"
+    report_failure "$rc" "$(t "Steam Big Picture setup failed")"
     return
   }
   # This runs after every other pacman install, so the notice can go now
@@ -360,22 +372,21 @@ install_gamescope() {
     if gaming-mode-install; then
       if [[ -x /usr/bin/mainstream-steam-gamescope-preload ]]; then
         log "preseeding the Steam Deck client for a fast first Super + G"
-        notify "Steam Big Picture — prefetching…" "Fetching the Steam Deck client so the first Super + G is instant."
+        notify "$(t "Steam Big Picture: prefetching…")" "$(t "Fetching the Steam Deck client so the first Super + G is instant.")"
         local prc=0
         mainstream-steam-gamescope-preload || prc=$?
         log "mainstream-steam-gamescope-preload exited: $prc"
       else
         log "mainstream-steam-gamescope-preload NOT FOUND — first Super + G will be slower"
       fi
-      notify "Steam Big Picture ready" "Press Super + G to launch."
+      notify "$(t "Steam Big Picture ready")" "$(t "Press Super + G to launch.")"
     else
       log "gaming-mode-install FAILED"
-      notify "Steam Big Picture setup failed" "See $LOGFILE." critical
-      return 1
+      report_failure 1 "$(t "Steam Big Picture setup failed")"; return
     fi
   else
     log "gaming-mode-install MISSING — did 'pac mainstream-gaming' fail? is [mainstream] configured?"
-    notify "Steam Big Picture setup failed" "gaming-mode-install not found." critical
+    notify "$(t "Steam Big Picture setup failed")" "$(tf "Couldn't find %s." gaming-mode-install)" critical
     return 1
   fi
 }
@@ -386,31 +397,35 @@ install_resolve() {  # "" | --studio   [install|update]
   # Same run either way — the installer is the update path — but a user who
   # pressed "Install now" on an update notification should not be told their
   # existing install is being installed.
-  local ing="Installing" done_="installed" failed="install failed"
-  if [[ $mode == update ]]; then ing="Updating"; done_="updated"; failed="update failed"; fi
+  local ing done_ failed
+  if [[ $mode == update ]]; then
+    ing="$(tf "Updating %s…" "$name")" done_="$(tf "%s updated" "$name")" failed="$(tf "%s update failed" "$name")"
+  else
+    ing="$(tf "Installing %s…" "$name")" done_="$(tf "%s installed" "$name")" failed="$(tf "%s install failed" "$name")"
+  fi
   local bin; bin=$(resolve_bin)
   if [[ -z $bin ]]; then
     log "install-davinci-resolve NOT FOUND"
-    notify "$name unavailable" "install-davinci-resolve not found." critical; return
+    notify "$(tf "%s isn't available" "$name")" "$(tf "Couldn't find %s." install-davinci-resolve)" critical; return
   fi
   wait_for_pacman_lock || { log "could not get the pacman lock"; return 1; }
   log "installer: $bin   args: ${flag:-<none>} -y --anon   (running as $BUILD_USER, mode=$mode)"
-  notify "$ing $name…" "Large download — it keeps running in the background."
+  notify "$ing" "$(t "This is a large download, and it will keep running in the background.")"
   if ! ensure_build_account; then
     log "could not set up the $BUILD_USER account"
-    notify "$name $failed" "See the log: $LOGFILE" critical; return 1
+    report_failure 1 "$failed"; return
   fi
   # An automatic update builds in the same folder.
   exec 7>>"$RESOLVE_LOCK"
   if ! flock -n 7; then
     log "another Resolve install is running; waiting for it"
-    notify "Waiting to install $name" "Another DaVinci Resolve install is still running. This one will start once it finishes."
+    notify "$(tf "Waiting to install %s" "$name")" "$(t "Another DaVinci Resolve install is still running. This one will start once it finishes.")"
     flock 7
   fi
   if ! build_folder "$BUILD_CACHE" "$(id -u "$BUILD_USER")"; then
     exec 7>&-
     log "could not set up $BUILD_CACHE"
-    notify "$name $failed" "See the log: $LOGFILE" critical; return 1
+    report_failure 1 "$failed"; return
   fi
   granted=1
   printf 'Defaults:%s verifypw = any\n%s ALL=(root) NOPASSWD: ALL\n' "$BUILD_USER" "$BUILD_USER" > "$SUDOERS_TMP"
@@ -434,10 +449,10 @@ install_resolve() {  # "" | --studio   [install|update]
   fi
   exec 7>&-
   log "$name installer exited: $rc"
-  if (( rc == 0 )); then notify "$name $done_" "Launch it from your apps."
+  if (( rc == 0 )); then notify "$done_" "$(t "Find it in your apps.")"
   elif (( rc == 28 )); then
-    notify "$name $failed" "Not enough disk space to build it. Free up some space and try again." critical; return 1
-  else notify "$name $failed" "See the log: $LOGFILE" critical; return 1; fi
+    notify "$failed" "$(t "Not enough disk space to build it. Free up some space and try again.")" critical; return 1
+  else report_failure 1 "$failed"; fi
 }
 
 # Update whichever edition is actually installed. The edition is read from
@@ -448,7 +463,7 @@ update_resolve() {
   local bin; bin=$(resolve_bin)
   if [[ -z $bin ]]; then
     log "install-davinci-resolve NOT FOUND"
-    notify "DaVinci Resolve unavailable" "install-davinci-resolve not found." critical; return
+    notify "$(tf "%s isn't available" "DaVinci Resolve")" "$(tf "Couldn't find %s." install-davinci-resolve)" critical; return
   fi
   local out pkg=""
   out=$(as_user /usr/bin/bash "$bin" --check --json 2>/dev/null) || true
@@ -458,9 +473,9 @@ update_resolve() {
     davinci-resolve-studio) install_resolve --studio update ;;
     davinci-resolve)        install_resolve ""        update ;;
     "") log "no Resolve package installed — nothing to update"
-        notify "Nothing to update" "DaVinci Resolve is not installed." ;;
+        notify "$(t "Nothing to update")" "$(t "DaVinci Resolve isn't installed.")" ;;
     *)  log "refusing to update '$pkg' — betas are not compared against stable"
-        notify "Nothing to update" "A beta build of DaVinci Resolve is installed; update it yourself." ;;
+        notify "$(t "Nothing to update")" "$(t "A beta version of DaVinci Resolve is installed. Beta versions have to be updated manually.")" ;;
   esac
 }
 
@@ -472,23 +487,23 @@ run_item() {  # label  fn...
   local t0=$SECONDS rc=0
   "$@" || rc=$?
   log "════════ END: $label — exit $rc, $((SECONDS - t0))s ════════"
-  if (( rc == NEEDS_UPDATE )); then needs_update_items+=("$label")
-  elif (( rc )); then failed_items+=("$label"); fi
+  if (( rc == NEEDS_UPDATE )); then needs_update_items+=("$(t "$label")")
+  elif (( rc )); then failed_items+=("$(t "$label")"); fi
 }
 
 join_names() {  # name...  ->  "A", "A and B", "A, B and C"
   local out=$1; shift
   while (( $# > 1 )); do out+=", $1"; shift; done
-  (( $# )) && out+=" and $1"
+  (( $# )) && out="$(tf "%s and %s" "$out" "$1")"
   printf '%s' "$out"
 }
 
 # These two run as the user, detached: notify-send -A returns only once the
 # notification is answered, and the button reaches only a sender still running.
-await_update_click() {  # title  body
+await_update_click() {  # title  body  button
   local action
   action=$(timeout 1d notify-send -a Mainstream -u critical -i mainstream-update \
-    -A "update=Open updates" -- "$1" "$2" 2>/dev/null) || return 0
+    -A "update=$3" -- "$1" "$2" 2>/dev/null) || return 0
   [[ $action == update ]] && open_update_page
 }
 
@@ -512,20 +527,20 @@ open_update_page() {
 # Names only the apps no earlier notice named.
 notify_needs_update() {
   local items=("${needs_update_items[@]:needs_update_told}") n names title body
-  local prefix="" what="versions it asked for are" them=them
   n=${#items[@]}
   (( n )) || return 0
   needs_update_told=${#needs_update_items[@]}
   names=$(join_names "${items[@]}")
+  body="$(t "Your PC's package list is out of date, so the versions it asked for are no longer on the download servers. Update your PC, then install them again.")"
   case $n in
-    1) title="$names needs a system update first"; what="version it asked for is"; them=it ;;
-    2) title="$names need a system update first" ;;
-    *) title="$n apps need a system update first"; prefix="Not installed: $names. " ;;
+    1) title="$(tf "%s needs a system update first" "$names")"
+       body="$(t "Your PC's package list is out of date, so the version it asked for is no longer on the download servers. Update your PC, then install it again.")" ;;
+    2) title="$(tf "%s need a system update first" "$names")" ;;
+    *) title="$(tf "%s apps need a system update first" "$n")"; body="$(tf "Not installed: %s." "$names") $body" ;;
   esac
-  body="${prefix}This system's package list is out of date, so the $what no longer on the download servers. Update the system, then install $them again."
   log "needs a system update first: $names; sending the notice with an Open updates button"
-  as_user setsid -f bash -c "$(declare -f await_update_click open_update_page); await_update_click \"\$1\" \"\$2\"" \
-    bash "$title" "$body" </dev/null >/dev/null 2>&1 || log "could not send the system update notice"
+  as_user setsid -f bash -c "$(declare -f await_update_click open_update_page); await_update_click \"\$1\" \"\$2\" \"\$3\"" \
+    bash "$title" "$body" "$(t "Open updates")" </dev/null >/dev/null 2>&1 || log "could not send the system update notice"
 }
 
 run_app() {  # label  pac|flat  target...
@@ -540,7 +555,7 @@ log "  user=$RUSER (uid $RUID)  home=$RHOME"
 log "  requested: $*"
 log "  log file: $LOGFILE"
 
-notify "Setting up your apps" "Installing your selections in the background — you'll get a notification as each one finishes."
+notify "$(t "Setting up your apps")" "$(t "They'll install in the background, with a notification as each one finishes.")"
 
 tasks=(); last=(); resolve_tasks=()
 for opt in "$@"; do
@@ -582,9 +597,9 @@ log "all install tasks finished"
 (( ${#needs_update_items[@]} )) && log "NEEDS A SYSTEM UPDATE: $(join_names "${needs_update_items[@]}")"
 if (( ${#failed_items[@]} )); then
   log "FAILED: ${failed_items[*]}"
-  notify "Some installs did not finish" "Not finished: ${failed_items[*]}. See $LOGFILE." critical
+  notify "$(t "Some apps didn't finish installing")" "$(tf "Not finished: %s. See %s." "$(join_names "${failed_items[@]}")" "$LOGFILE")" critical
   exit 1
 fi
 (( ${#needs_update_items[@]} )) && exit 1
 
-notify "Installs finished" "All selected items are done."
+notify "$(t "Installs finished")" "$(t "Everything that was selected is installed.")"

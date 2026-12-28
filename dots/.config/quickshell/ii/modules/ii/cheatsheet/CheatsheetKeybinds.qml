@@ -119,6 +119,8 @@ Item {
                     const keyText = keys.concat(keys.map(k => root.substituteKey(k))).join(" ").toLowerCase();
                     return (bind.comment || "").toLowerCase().includes(q)
                         || (section.name || "").toLowerCase().includes(q)
+                        || Translation.tr(bind.comment).toLowerCase().includes(q)
+                        || Translation.tr(section.name).toLowerCase().includes(q)
                         || keyText.includes(q);
                 });
                 if (binds.length > 0) sections.push({ "name": section.name, "keybinds": binds });
@@ -171,7 +173,7 @@ Item {
                                     variableAxes: Appearance.font.variableAxes.title
                                 }
                                 color: Appearance.colors.colOnLayer0
-                                text: keybindSection.modelData.name
+                                text: Translation.tr(keybindSection.modelData.name)
                             }
 
                             GridLayout {
@@ -271,7 +273,7 @@ Item {
                                                     id: commentText
                                                     anchors.centerIn: parent
                                                     font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
-                                                    text: modelData.comment
+                                                    text: Translation.tr(modelData.comment)
                                                 }
                                             }
                                         }

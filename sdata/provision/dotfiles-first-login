@@ -20,6 +20,18 @@ MARKER="$HOME/.dotfiles-pending-user-setup"
 # -----------------------------------------------------------------------------
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
 
+# Messages in the shell's language, and in English while its library isn't installed.
+if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
+    # shellcheck source=/dev/null
+    source /usr/local/lib/mainstream-tr.sh
+fi
+if declare -F tr_init >/dev/null; then
+    tr_init
+else
+    t()  { printf '%s' "$1"; }
+    tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
+fi
+
 DOTFILES_DIR="$HOME/dots-hyprland"
 [[ -d "$DOTFILES_DIR" ]] || DOTFILES_DIR="/opt/dots-hyprland"
 
@@ -296,8 +308,7 @@ STUB_EOF
     fi
 
     if (( COLORS_READY )) && command -v notify-send &>/dev/null; then
-        notify-send "Setup Complete" \
-            "Your Hyprland desktop is fully configured!" \
+        notify-send "$(t "Setup complete")" "$(t "Your desktop is ready to use.")" \
             --icon=system-software-install 2>/dev/null || true
     fi
 

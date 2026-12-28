@@ -159,7 +159,7 @@ ContentSection {
     // The name a row shows: the bind's own description first, then the
     // settings-side name table, then the raw action as the last resort.
     function _bindDisplayName(b) {
-        if (b.comment && b.comment.length > 0) return b.comment
+        if (b.comment && b.comment.length > 0) return Translation.tr(b.comment)
         const friendly = dispatchers.friendlyBindName(b.dispatcher || "", b.args || "")
         if (friendly.length > 0) return friendly
         return dispatchers.formatBindAction(b.bindType || "", b.dispatcher || "", b.args || "")

@@ -97,6 +97,18 @@ class Maintenance(unittest.TestCase):
         result = self.run_cli('translation-manager.py', '--extract-only')
         self.assertEqual(set(json.loads(result.stdout)), {'UI', 'Script %s', 'Extension'})
 
+    def test_shortcut_descriptions_and_sections_are_keys(self):
+        shell = self.root / '.config/quickshell/ii'
+        (shell / 'scripts/hyprland').mkdir(parents=True)
+        parser = TOOLS.parents[1] / 'scripts/hyprland/get_keybinds.py'
+        (shell / 'scripts/hyprland/get_keybinds.py').write_text(parser.read_text())
+        (self.root / '.config/hypr/hyprland').mkdir(parents=True)
+        (self.root / '.config/hypr/hyprland/keybinds.lua').write_text(
+            '--#!\n--##! Desktop\nhl.bind("SUPER + A", hl.dsp.exec_cmd("a"), {description = "Open A"})\n'
+            'hl.bind("SUPER + B", hl.dsp.exec_cmd("b"), {description = "[hidden]"})\nhl.bind("SUPER + C", hl.dsp.exec_cmd("c"))\n')
+        found = manager.TranslationManager(self.catalogs, shell, script_dirs=[self.scripts]).extract_sources()
+        self.assertEqual(found['keybinds'], {'Desktop', 'Open A'})
+
     def test_source_only_checks_do_not_require_complete_other_locales(self):
         for option in ('--check-qml', '--check-scripts', '--check-extensions'):
             result = self.run_cli('translation-manager.py', option, '--json')

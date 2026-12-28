@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 
+# Messages in the shell's language, and in English while its library isn't installed.
+if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
+    # shellcheck source=/dev/null
+    source /usr/local/lib/mainstream-tr.sh
+fi
+if declare -F tr_init >/dev/null; then
+    tr_init
+else
+    t()  { printf '%s' "$1"; }
+    tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
+fi
+APP="$(t "Recorder")"
 
 CONFIG_FILE="$HOME/.config/illogical-impulse/config.json"
 
@@ -49,7 +61,7 @@ for ((i=0;i<${#ARGS[@]};i++)); do
         if (( i+1 < ${#ARGS[@]} )); then
             MANUAL_REGION="${ARGS[i+1]}"
         else
-            notify-send "Recording cancelled" "No region specified for --region" -a 'Recorder' & disown
+            notify-send "$(t "Recording canceled")" "$(t "No region specified for --region")" -a "$APP" & disown
             exit 1
         fi
     elif [[ "${ARGS[i]}" == "--sound" ]]; then
@@ -64,7 +76,7 @@ if pgrep wf-recorder > /dev/null; then
     # wait for wf-recorder to finish finalizing the file
     for _i in $(seq 1 100); do pgrep wf-recorder >/dev/null || break; sleep 0.1; done
     FILE=$(ls -t "$RECORDING_DIR"/recording_*.mp4 2>/dev/null | head -1)
-    NOTIFY_ARGS=(-a 'Recorder' -A "open=Open folder")
+    NOTIFY_ARGS=(-a "$APP" -A "open=$(t "Open folder")")
     if [[ -n "$FILE" ]]; then
         THUMB_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}/quickshell"
         mkdir -p "$THUMB_DIR"
@@ -73,12 +85,12 @@ if pgrep wf-recorder > /dev/null; then
         [[ -s "$THUMB" ]] && NOTIFY_ARGS+=(-h "string:image-path:$THUMB")
     fi
     (
-        action=$(notify-send "Recording saved" "${FILE##*/}" "${NOTIFY_ARGS[@]}")
+        action=$(notify-send "$(t "Recording saved")" "${FILE##*/}" "${NOTIFY_ARGS[@]}")
         [[ "$action" == "open" ]] && xdg-open "$RECORDING_DIR"
     ) & disown
 else
     if [[ $FULLSCREEN_FLAG -eq 1 ]]; then
-        notify-send "Starting recording" 'recording_'"$(getdate)"'.mp4' -a 'Recorder' & disown
+        notify-send "$(t "Starting recording")" 'recording_'"$(getdate)"'.mp4' -a "$APP" & disown
         if [[ $SOUND_FLAG -eq 1 ]]; then
             wf-recorder -o "$(getactivemonitor)" --pixel-format "$PIXEL_FORMAT" "${COLOR_ARGS[@]}" -f './recording_'"$(getdate)"'.mp4' -t --audio="$(getaudiooutput)"
         else
@@ -90,12 +102,12 @@ else
             region="$MANUAL_REGION"
         else
             if ! region="$(slurp 2>&1)"; then
-                notify-send "Recording cancelled" "Selection was cancelled" -a 'Recorder' & disown
+                notify-send "$(t "Recording canceled")" "$(t "No area was picked")" -a "$APP" & disown
                 exit 1
             fi
         fi
 
-        notify-send "Starting recording" 'recording_'"$(getdate)"'.mp4' -a 'Recorder' & disown
+        notify-send "$(t "Starting recording")" 'recording_'"$(getdate)"'.mp4' -a "$APP" & disown
         if [[ $SOUND_FLAG -eq 1 ]]; then
             wf-recorder --pixel-format "$PIXEL_FORMAT" "${COLOR_ARGS[@]}" -f './recording_'"$(getdate)"'.mp4' -t --geometry "$region" --audio="$(getaudiooutput)"
         else

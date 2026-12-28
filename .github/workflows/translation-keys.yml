@@ -6,14 +6,20 @@ on:
       - "sdata/lib/tr.sh"
       - "sdata/lib/tr-keys.py"
       - "sdata/update/**"
+      - "sdata/dist-arch/mainstream-welcome-installer/**"
+      - "sdata/provision/**"
       - "dots/.config/quickshell/ii/**"
+      - "dots/.config/hypr/hyprland/keybinds.lua"
       - "dots/.local/share/nautilus-python/extensions/**"
   pull_request:
     paths:
       - "sdata/lib/tr.sh"
       - "sdata/lib/tr-keys.py"
       - "sdata/update/**"
+      - "sdata/dist-arch/mainstream-welcome-installer/**"
+      - "sdata/provision/**"
       - "dots/.config/quickshell/ii/**"
+      - "dots/.config/hypr/hyprland/keybinds.lua"
       - "dots/.local/share/nautilus-python/extensions/**"
 
 jobs:
@@ -26,14 +32,18 @@ jobs:
           python3 sdata/lib/tr-keys.py \
             sdata/update/mainstream-update-helper \
             sdata/update/updatems \
-            sdata/update/updatems-system
+            sdata/update/updatems-system \
+            dots/.config/quickshell/ii/scripts/session/end-session.sh \
+            dots/.config/quickshell/ii/scripts/videos/record.sh \
+            sdata/dist-arch/mainstream-welcome-installer/mainstream-welcome-install \
+            sdata/provision/dotfiles-first-login
       - name: Every string the Files extension shows has its key in en_US.json
         run: |
           python3 dots/.config/quickshell/ii/translations/tools/translation-manager.py \
             --translations-dir dots/.config/quickshell/ii/translations \
             --source-dir dots/.config/quickshell \
             --check-extensions
-      - name: Every string QML/JS hands to Translation.tr() has its key in en_US.json
+      - name: Every string QML/JS and the shortcuts hand to Translation.tr() has its key in en_US.json
         run: |
           python3 dots/.config/quickshell/ii/translations/tools/translation-manager.py \
             --translations-dir dots/.config/quickshell/ii/translations \

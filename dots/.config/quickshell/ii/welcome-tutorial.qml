@@ -7244,24 +7244,24 @@ readonly property var drawerApps: root.drawerApps
         // Walked left to right along the bar, then down to the dock, which is
         // the order someone reading the screen meets them in.
         readonly property var sectionNames: [
-            "Now playing",
-            "System tray",
-            "Quick actions",
-            "Clock",
-            "Weather",
-            "Workspaces",
-            "Dock",
-            "App drawer"
+            Translation.tr("Now playing"),
+            Translation.tr("System tray"),
+            Translation.tr("Quick actions"),
+            Translation.tr("Clock"),
+            Translation.tr("Weather"),
+            Translation.tr("Workspaces"),
+            Translation.tr("Dock"),
+            Translation.tr("App drawer")
         ]
         readonly property var sectionDescs: [
-            "Whatever's playing right now. Click to open the full media controls.",
-            "Apps running quietly in the background keep an icon here. Click one for its own menu.",
-            "Grab a screenshot, pick a color off the screen, or bring up the on-screen keyboard.",
-            "Current time. Click to open the calendar and notification feed.",
-            "Local weather. Click for the full forecast.",
-            "Every workspace at a glance. The highlight shows where you are; the icon shows the workspace's primary window. Click a dot to switch to it.",
-            "Pinned apps along the bottom edge, available from every workspace. We'll cover pinning shortly.",
-            "Opens the launcher — every installed app, one click away."
+            Translation.tr("Whatever's playing right now. Click to open the full media controls."),
+            Translation.tr("Apps running quietly in the background keep an icon here. Click one for its own menu."),
+            Translation.tr("Grab a screenshot, pick a color off the screen, or bring up the on-screen keyboard."),
+            Translation.tr("Current time. Click to open the calendar and notification feed."),
+            Translation.tr("Local weather. Click for the full forecast."),
+            Translation.tr("Every workspace at a glance. The highlight shows where you are; the icon shows the workspace's primary window. Click a dot to switch to it."),
+            Translation.tr("Pinned apps along the bottom edge, available from every workspace. We'll cover pinning shortly."),
+            Translation.tr("Opens the launcher, where all your installed apps are one click away.")
         ]
         // Centre-x of each pointer target. The three pills that move with the
         // bar layout are measured off the pills themselves, so the pointer

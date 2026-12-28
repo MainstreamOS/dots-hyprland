@@ -12,12 +12,24 @@
 # cannot drop the request.
 set -uo pipefail
 
+# Messages in the shell's language, and in English while its library isn't installed.
+if [[ -r /usr/local/lib/mainstream-tr.sh ]]; then
+    # shellcheck source=/dev/null
+    source /usr/local/lib/mainstream-tr.sh
+fi
+if declare -F tr_init >/dev/null; then
+    tr_init
+else
+    t()  { printf '%s' "$1"; }
+    tf() { local fmt="$1"; shift; printf -- "$fmt" "$@"; }
+fi
+
 action="${1:-}"
 case "$action" in
-    logout)          summary_wait="Logging out";   summary_cancel="Log out canceled" ;;
-    poweroff)        summary_wait="Shutting down"; summary_cancel="Shut down canceled" ;;
-    reboot|firmware) summary_wait="Restarting";    summary_cancel="Restart canceled" ;;
-    gaming)          summary_wait="Switching to Gaming Mode"; summary_cancel="Gaming Mode canceled" ;;
+    logout)          summary_wait="$(t "Logging out")";   summary_cancel="$(t "Log out canceled")" ;;
+    poweroff)        summary_wait="$(t "Shutting down")"; summary_cancel="$(t "Shut down canceled")" ;;
+    reboot|firmware) summary_wait="$(t "Restarting")";    summary_cancel="$(t "Restart canceled")" ;;
+    gaming)          summary_wait="$(t "Switching to Gaming Mode")"; summary_cancel="$(t "Gaming Mode canceled")" ;;
     *) echo "usage: end-session.sh logout|poweroff|reboot|firmware|gaming" >&2; exit 2 ;;
 esac
 
@@ -193,14 +205,14 @@ while any_open; do
         replace=()
         [[ "$notice" =~ ^[0-9]+$ ]] && replace=(-r "$notice")
         notify-send "${replace[@]}" -a "Mainstream" "$summary_cancel" \
-            "$(open_names) did not close. Save your work there, then try again." 2>/dev/null
+            "$(tf "%s didn't close. Save your work there, then try again." "$(open_names)")" 2>/dev/null
         exit 1
     fi
     # Said only once closing takes long enough to notice, which is when an
     # app is most likely asking something.
     if [[ -z "$notice" ]] && (( SECONDS >= notice_at )); then
         notice="$(notify-send -p -a "Mainstream" "$summary_wait" \
-            "Waiting for $(open_names) to close. If it is asking to save your work, answer it there." 2>/dev/null)" || notice="-"
+            "$(tf "Waiting for %s to close. If it's asking to save your work, answer it there." "$(open_names)")" 2>/dev/null)" || notice="-"
     fi
     sleep 0.25
 done
@@ -236,7 +248,7 @@ case "$action" in
                   systemctl --user stop --no-block hyprland-session.target 2>/dev/null || true
               else
                   systemctl --user import-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null
-                  notify-send -a "Mainstream" "$summary_cancel" "Couldn't switch sessions. A system update may be needed." 2>/dev/null
+                  notify-send -a "Mainstream" "$summary_cancel" "$(t "Couldn't switch sessions. A system update may be needed.")" 2>/dev/null
                   false
               fi ;;
 esac || rm -f "$ENDING"
