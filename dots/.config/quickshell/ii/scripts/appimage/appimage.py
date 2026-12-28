@@ -421,7 +421,8 @@ def installed_apps():
         size = os.path.getsize(path) if os.path.exists(path) else 0
         apps.append({"desktopId": file.stem, "name": entry.get("Name") or file.stem, "icon": entry.get("Icon", ""),
                      "path": path, "bytes": size, "missing": not os.path.exists(path), "kind": "appimage",
-                     "identity": unescape_desktop(entry.get(ID_KEY, ""))})
+                     "identity": unescape_desktop(entry.get(ID_KEY, "")),
+                     "wmClass": unescape_desktop(entry.get("StartupWMClass", ""))})
     return apps
 
 

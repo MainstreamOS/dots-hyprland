@@ -260,6 +260,71 @@ def process_program(pid: int) -> str:
     return flatpak_app_id(pid) or program_name(read_cmdline(pid))
 
 
+def window_program(window: dict) -> str:
+    """The name process_program() gave the window's process."""
+    return window.get("program") or program_name(window["cmdline"])
+
+
+# The runtime's name for its mount. TMPDIR decides which folder that is in.
+_APPIMAGE_MOUNT_RE = re.compile(r"(/.*/\.mount_[^/]+)/")
+
+
+def read_environ(pid: int) -> dict[str, str]:
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return {}
+    return dict(e.split("=", 1) for e in raw.decode("utf-8", "replace").split("\0") if "=" in e)
+
+
+def installed_appimage(cls: str) -> str:
+    """The AppImage whose launcher entry claims the window class."""
+    folder = str(Path(__file__).resolve().parent.parent / "appimage")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from appimage import installed_apps
+    for app in installed_apps():
+        names = (app["wmClass"], app["desktopId"], app["identity"].removesuffix(".desktop"))
+        if not app["missing"] and cls.lower() in (n.lower() for n in names):
+            return app["path"]
+    return ""
+
+
+def outside_appimage(pid: int, cls: str, cmdline: list[str]) -> list[str]:
+    """The command as it is, or one that starts the AppImage it came from: the
+    program inside is only there while the AppImage runs."""
+    if not cmdline:
+        return cmdline
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        exe = ""
+    # What runs: the program, or the script given to a runtime of the system's.
+    program = [exe, cmdline[0]]
+    if _RUNTIME_RE.match(os.path.basename(cmdline[0])):
+        program.append(next((a for a in cmdline[1:] if not a.startswith("-")), ""))
+    env = read_environ(pid)
+    mount, image = env.get("APPDIR", "").rstrip("/"), env.get("APPIMAGE", "")
+    integrated = "DESKTOPINTEGRATION" in env
+    if not mount or not image:
+        # Chromium and Electron write their title over the environment.
+        found = next(filter(None, map(_APPIMAGE_MOUNT_RE.match, program)), None)
+        mount, image = (found[1], installed_appimage(cls)) if found else ("", "")
+        integrated = True
+    # An app opened from an AppImage inherits its variables, so they alone say nothing.
+    if not mount or not os.path.isfile(image) or not any(p.startswith(mount + "/") for p in program):
+        return cmdline
+    inside = [i for i, a in enumerate(cmdline) if mount + "/" in a]
+    args = cmdline[max(inside, default=0) + 1:]
+    # The AppImage's own launcher may put options in front, and will again on every start.
+    for n in range(len(args) // 2, 0, -1):
+        if args[:n] == args[n:2 * n]:
+            args = args[n:]
+            break
+    # Without it, which its launcher entry sets too, an older AppImage asks to add an entry of its own.
+    return [*(["env", "DESKTOPINTEGRATION=1"] if integrated else []), image, *args]
+
+
 def workspace_selector(ws: dict) -> str:
     """The workspace as a rule string. Numbered workspaces go by id, special
     ones by their special:name, and named ones need the name: prefix — without
@@ -307,6 +372,9 @@ def capture_windows() -> list[dict] | None:
         pid = c.get("pid") or 0
         app_id = flatpak_app_id(pid)
         cmdline = ["flatpak", "run", app_id] if app_id else read_cmdline(pid)
+        program = program_name(cmdline)
+        if not app_id:
+            cmdline = outside_appimage(pid, cls, cmdline)
         if not cmdline:
             log("snapshot", f"skip {cls} — no launch command for pid {pid}")
             continue
@@ -334,6 +402,7 @@ def capture_windows() -> list[dict] | None:
             "pinned": bool(c.get("pinned")),
             "fullscreen": c.get("fullscreen") or 0,
             "cmdline": cmdline,
+            "program": program,
             # Windows sharing a pid came from one process: it gets launched
             # once however many windows it had.
             "pid": pid,
@@ -394,10 +463,10 @@ def held_windows(mapped: list[dict]) -> list[dict]:
     except (OSError, ValueError):
         return []
     # One opened by hand in the meantime stands for one of them.
-    opened = [(g[0]["class"], program_name(g[0]["cmdline"])) for g in group_windows(mapped)]
+    opened = [(g[0]["class"], window_program(g[0])) for g in group_windows(mapped)]
     waiting = []
     for group in group_windows(held):
-        key = (group[0]["class"], program_name(group[0]["cmdline"]))
+        key = (group[0]["class"], window_program(group[0]))
         if key in opened:
             opened.remove(key)
         else:
@@ -830,7 +899,7 @@ def wait_for_login_entries(groups: list[list[dict]], apps: dict[str, dict]) -> N
     be there before restore decides whether that app still needs launching."""
     due: dict[str, float] = {}
     for group in groups:
-        for unit in apps.get(program_name(group[0]["cmdline"]), {}).get("units", ()):
+        for unit in apps.get(window_program(group[0]), {}).get("units", ()):
             # By when it started, as the unit is over already if all it ran was a
             # launcher and the app has moved out.
             state = unit_properties(unit, "Job", "ExecMainStartTimestampMonotonic")
@@ -948,7 +1017,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
     apps = keyring_apps()
     groups = group_windows(saved)
     # By class, because that is how launch_groups tells what is already open.
-    waiting = {g[0]["class"] for g in groups if program_name(g[0]["cmdline"]) in apps}
+    waiting = {g[0]["class"] for g in groups if window_program(g[0]) in apps}
     if args.dry_run or not waiting:
         launch_groups(groups, args.dry_run)
         return 0
