@@ -544,13 +544,16 @@ provision_desktop() {  # $1 = user
 if [[ -n "$_cjk_ime" ]]; then
     _pu_log "Configuring the $_cjk_ime input method for $u..."
     _ime_env="$home/.config/hypr/custom/env.lua"
-    if [[ -f "$_ime_env" ]] && ! _pu_lua_has "$u" 'im=fcitx' "$_ime_env"; then
-        _pu_as "$u" tee -a "$_ime_env" >/dev/null << 'IMEENVEOF'
-hl.env({ name = "XMODIFIERS", value = "@im=fcitx" })
-hl.env({ name = "QT_IM_MODULE", value = "fcitx" })
-hl.env({ name = "QT_IM_MODULES", value = "wayland;fcitx" })
-hl.env({ name = "SDL_IM_MODULE", value = "fcitx" })
-hl.env({ name = "GLFW_IM_MODULE", value = "ibus" })
+    if [[ -f "$_ime_env" ]]; then
+        # hl.env takes the name and value as two strings. The table earlier
+        # versions wrote here sets nothing and errors on every config load.
+        _pu_as "$u" sed -i --follow-symlinks -E 's/^hl\.env\(\{ name = "(XMODIFIERS|QT_IM_MODULES?|SDL_IM_MODULE|GLFW_IM_MODULE)", value = "(@im=fcitx|(wayland;)?fcitx|ibus)" \}\)$/hl.env("\1", "\2")/' "$_ime_env"
+        _pu_lua_has "$u" 'im=fcitx' "$_ime_env" || _pu_as "$u" tee -a "$_ime_env" >/dev/null << 'IMEENVEOF'
+hl.env("XMODIFIERS", "@im=fcitx")
+hl.env("QT_IM_MODULE", "fcitx")
+hl.env("QT_IM_MODULES", "wayland;fcitx")
+hl.env("SDL_IM_MODULE", "fcitx")
+hl.env("GLFW_IM_MODULE", "ibus")
 IMEENVEOF
     fi
     _ime_execs="$home/.config/hypr/custom/execs.lua"

@@ -325,6 +325,18 @@ _cfgmig_game_mode_tearing() {
   python3 -B "$py" --file "$file" --reset general:allow_tearing >/dev/null 2>&1 || true
 }
 
+# The installer wrote the input method's variables as a table, which hl.env refuses, so they
+# were never set and every login showed Hyprland's error bar.
+_cfgmig_input_method_env() {
+  local file="${HOME}/.config/hypr/custom/env.lua" fix
+  fix='s/^hl\.env\(\{ name = "(XMODIFIERS|QT_IM_MODULES?|SDL_IM_MODULE|GLFW_IM_MODULE)", value = "(@im=fcitx|(wayland;)?fcitx|ibus)" \}\)$/hl.env("\1", "\2")/'
+  [[ -f "$file" ]] || return 0
+  sed -E "$fix" "$file" | cmp -s - "$file" && return 0
+  sed -i --follow-symlinks -E "$fix" "$file" 2>/dev/null \
+    && _cfgmig_note "Repaired the input method lines in custom/env.lua, which Hyprland could not read"
+  return 0
+}
+
 # KDE apps kept their dark colors in Light until the palette was written into kdeglobals too. The
 # next color change does that, but someone who stays with their colors makes none.
 _cfgmig_kde_colors() {
@@ -354,6 +366,7 @@ config_migrations_run() {
     _CFGMIG_NOTES=()
     _cfgmig_titlebars
     _cfgmig_game_mode_tearing
+    _cfgmig_input_method_env
     (( hypr_only )) || _cfgmig_config_json "$cfg"
     (( hypr_only )) || _cfgmig_kde_colors "$cfg"
     _cfgmig_say_notes
