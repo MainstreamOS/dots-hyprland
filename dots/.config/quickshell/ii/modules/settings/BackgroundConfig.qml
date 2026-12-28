@@ -182,7 +182,7 @@ ContentPage {
         ConfigSpinBox {
             icon: "loupe"
             text: Translation.tr("Preferred wallpaper zoom (%)")
-            value: Config.options.background.parallax.workspaceZoom * 100
+            value: Math.round(Config.options.background.parallax.workspaceZoom * 100)
             from: 10
             to: 200
             stepSize: 1
