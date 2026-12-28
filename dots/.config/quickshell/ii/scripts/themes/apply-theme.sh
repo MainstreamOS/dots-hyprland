@@ -560,11 +560,16 @@ if [ -f "$IFACE_JSON" ] && command -v gsettings >/dev/null 2>&1; then (
     }
     [ -n "$GTK_THEME" ]    && iface_set gtk-theme    "$GTK_THEME"
     [ -n "$ICON_THEME" ]   && { bash "$SCRIPT_DIR/apply-icon-theme.sh" "$ICON_THEME" || true; }
-    [ -n "$CURSOR_THEME" ] && iface_set cursor-theme "$CURSOR_THEME"
+    # A cursor that isn't installed anymore is left out, so the one in use stays.
+    for ICONS in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons; do
+        [ -n "$CURSOR_THEME" ] && [ -d "$ICONS/$CURSOR_THEME/cursors" ] || continue
+        iface_set cursor-theme "$CURSOR_THEME"
+        break
+    done
     [ -n "$CURSOR_SIZE" ]  && iface_set cursor-size  "$CURSOR_SIZE" raw
     # gsettings alone doesn't repaint the Hyprland cursor — push it live.
-    [ -n "$CURSOR_THEME" ] && [ -n "$CURSOR_SIZE" ] && command -v hyprctl >/dev/null 2>&1 \
-        && hyprctl setcursor "$CURSOR_THEME" "$CURSOR_SIZE" >/dev/null 2>&1 || true
+    [ -n "$CURSOR_THEME" ] && command -v hyprctl >/dev/null 2>&1 \
+        && bash "$SCRIPT_DIR/../cursor/apply-cursor.sh" || true
 ) & fi
 
 # ── 5c. Mirror the theme's shell fonts into the GTK/Qt interface fonts ──────
