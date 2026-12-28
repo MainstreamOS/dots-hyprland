@@ -111,24 +111,37 @@ ContentSection {
             && String(d.args || "").trim() === tArgs)
     }
 
+    // An unbind left by an earlier edit, or written by hand, keeps the default off.
+    function _defaultWorks(bind) {
+        const combo = HyprlandKeybindsRaw._comboKey(bind.mods, bind.key)
+        return _matchesDefault(bind) && !(HyprlandKeybindsRaw.userData.unbinds || [])
+            .some(u => HyprlandKeybindsRaw._comboKey(u.mods, u.key) === combo)
+    }
+
     function actionAdd(bind) {
-        if (_matchesDefault(bind))
+        if (_defaultWorks(bind))
             return
         _editFile("append", { bind: bind })
     }
 
     function actionEdit(oldBind, newBind) {
         // Edited back to a default: the user line and its unbind go, and the
-        // reload brings the default back.
+        // reload brings the default back. The line stays if another unbind keeps it off.
         if (_matchesDefault(newBind)) {
-            actionDelete(oldBind)
+            _editFile("restore_default", {
+                lineNumber: oldBind.lineNumber,
+                raw: oldBind.raw,
+                mods: oldBind.mods,
+                key: oldBind.key,
+                bind: newBind
+            })
             return
         }
         _editFile("replace", { lineNumber: oldBind.lineNumber, raw: oldBind.raw, bind: newBind })
     }
 
     function actionOverride(lockedBind, newBind) {
-        if (_matchesDefault(newBind))
+        if (_defaultWorks(newBind))
             return
         _editFile("override", { bind: newBind, origMods: lockedBind.mods, origKey: lockedBind.key })
     }

@@ -5,6 +5,7 @@
 
     append                     {bind}
     replace                    {lineNumber, raw, bind}
+    restore_default            {lineNumber, raw, mods, key, bind}
     override                   {bind, origMods, origKey}
     delete_with_unbind_cleanup {lineNumber, raw, mods, key}
 
@@ -19,8 +20,8 @@ import os
 import re
 import sys
 
-from get_keybinds_raw import DESCRIPTION_KEYS, map_dispatcher_back, match_bind, parse_opts
-from keybind_lua import DPMS_ACTIONS, FLAG_OPTS, HIDDEN_TAG, LOCK_ACTIONS, lua_str, scan
+from get_keybinds_raw import DESCRIPTION_KEYS, HL_UNBIND_RE, map_dispatcher_back, match_bind, parse_lua_key, parse_opts
+from keybind_lua import DPMS_ACTIONS, FLAG_OPTS, HIDDEN_TAG, LOCK_ACTIONS, lua_str, lua_unescape, scan
 
 OVERRIDE_TAG = "-- settings override"
 UNBIND_RE = re.compile(r'^\s*hl\.unbind\(')
@@ -225,24 +226,65 @@ def insert_at_end(lines, new_lines):
     lines[at:at] = new_lines
 
 
+def combo(mods, key):
+    return sorted(m.lower() for m in mods or [] if m), (key or "").lower()
+
+
+def unbound_from(lines, start, bind):
+    """Whether a line from start on takes the bind's shortcut away again."""
+    for line in lines[start:]:
+        found = HL_UNBIND_RE.match(line)
+        keys = lua_unescape(found.group(2)) if found else None
+        if keys is not None and combo(*parse_lua_key(keys)) == combo(bind.get("mods"), bind.get("key")):
+            return True
+    return False
+
+
+def override_unbind_above(lines, idx):
+    return idx > 0 and UNBIND_RE.match(lines[idx - 1]) and lines[idx - 1].rstrip().endswith(OVERRIDE_TAG)
+
+
+def rewrite(lines, idx, bind):
+    line = fmt_bind(bind, allow_raw=True, original=lines[idx])
+    # An indented line is part of a block, which it can't leave.
+    if lines[idx][:1].isspace() or not unbound_from(lines, idx + 1, bind):
+        lines[idx] = line
+        return
+    first = idx - 1 if override_unbind_above(lines, idx) else idx
+    moved = lines[first:idx]
+    del lines[first:idx + 1]
+    insert_at_end(lines, moved + [line])
+
+
+def delete(lines, idx, mods, key):
+    del lines[idx]
+    # An override that moved a default to another key unbinds the old
+    # key right above the new bind; that unbind goes with it.
+    if override_unbind_above(lines, idx):
+        del lines[idx - 1]
+    unbind = fmt_unbind(mods, key)
+    lines[:] = [l for l in lines if code_of(l) != unbind]
+
+
 def apply(op, lines, data):
     if op == "append":
         insert_at_end(lines, [fmt_bind(data["bind"], allow_raw=False)])
     elif op == "replace":
-        idx = locate(lines, data)
-        lines[idx] = fmt_bind(data["bind"], allow_raw=True, original=lines[idx])
+        rewrite(lines, locate(lines, data), data["bind"])
+    elif op == "restore_default":
+        idx, bind = locate(lines, data), data["bind"]
+        # With options of its own the line does more than the default would.
+        if not all(map(is_description, kept_from(lines[idx], bind)[0])):
+            rewrite(lines, idx, bind)
+            return
+        delete(lines, idx, data["mods"], data["key"])
+        if unbound_from(lines, 0, bind):
+            insert_at_end(lines, [fmt_bind(bind, allow_raw=True)])
     elif op == "override":
         unbind = fmt_unbind(data["origMods"], data["origKey"]) + "  " + OVERRIDE_TAG
         insert_at_end(lines, [unbind, fmt_bind(data["bind"], allow_raw=False)])
     elif op == "delete_with_unbind_cleanup":
-        idx = locate(lines, data)
-        del lines[idx]
-        # An override that moved a default to another key unbinds the old
-        # key right above the new bind; that unbind goes with it.
-        if idx > 0 and UNBIND_RE.match(lines[idx - 1]) and lines[idx - 1].rstrip().endswith(OVERRIDE_TAG):
-            del lines[idx - 1]
-        unbind = fmt_unbind(data["mods"], data["key"])
-        lines[:] = [l for l in lines if code_of(l) != unbind]
+        delete(lines, locate(lines, data), data["mods"], data["key"])
     else:
         raise Refused("unknown op: " + op)
 
