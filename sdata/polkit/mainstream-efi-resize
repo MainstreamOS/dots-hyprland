@@ -870,6 +870,33 @@ retire_old_esp() {
     hand_over_esp_id "$mp" "$old_dev" "$dev" "$guid"
 }
 
+# Whether retire_old_esp will leave files on the old partition, mounted at $1 now. It keeps its
+# volume id then, and a snapshot from before the resize mounts it with Mainstream's boot files gone.
+esp_has_other_files() {
+    local o="$1" f g name mid
+    mid="$(tr -d '[:space:]' < /etc/machine-id 2>/dev/null || true)"
+    mid="${mid,,}"
+    [[ "$mid" =~ ^[0-9a-f]{32}$ ]] || mid="none"
+    while IFS= read -r -d '' f; do
+        name="${f#"$o"/}"
+        name="${name,,}"
+        case "$name" in
+            efi|efi/boot|efi/linux|loader|efi/limine|efi/limine/*|limine.conf|limine.conf.old|limine.conf.new) ;;
+            loader/random-seed|loader/boot-secret-mixin|"$mid"|"$mid"/*) ;;
+            efi/linux/mainstream_*.efi|efi/linux/mainstream.efi|efi/linux/mainstream-*.efi|efi/linux/"$mid"_*.efi) ;;
+            .~tmp~|.~tmp~/*|efi/linux/.~tmp~|efi/linux/.~tmp~/*|efi/boot/.~tmp~|efi/boot/.~tmp~/*) ;;
+            efi/boot/bootx64.efi)
+                for g in "$o"/EFI/limine/* /usr/share/limine/BOOTX64.EFI; do
+                    [[ -f "$g" ]] && cmp -s -- "$g" "$f" && continue 2
+                done
+                return 0
+                ;;
+            *) return 0 ;;
+        esac
+    done < <(find "$o" -mindepth 1 -print0 2>/dev/null)
+    return 1
+}
+
 # Mounts the old partition, with partition id $1, in a folder of its own and sets the caller's
 # old_dev and o. Returns 1 when it is $2, is not an EFI partition or is mounted, and 2 when it
 # cannot be mounted.
@@ -1666,13 +1693,17 @@ cmd_resize() {
     rmdir "$TMP_ESP_MNT"
     TMP_ESP_MNT=""
 
+    local note=""
+    if esp_has_other_files "$ESP_MNT"; then
+        note=" Another system's files are still on the old partition, so snapshots from before this resize can no longer be restored."
+    fi
     emit_progress "cutover" 93 "Recording the EFI switch so it can finish after a restart..."
     write_cutover_state "$ESP_MNT" "$old_guid" "$new_guid" "$new_uuid" "$loader"
     finish_cutover
 
     local final_bytes
     final_bytes="$(lsblk -bdno SIZE "$new_esp_dev" 2>/dev/null | tr -d ' ' || echo 0)"
-    emit_progress "done" 100 "EFI boot partition expanded to $(( final_bytes / (1024 * 1024) )) MB on ${new_esp_dev}."
+    emit_progress "done" 100 "EFI boot partition expanded to $(( final_bytes / (1024 * 1024) )) MB on ${new_esp_dev}.${note}"
 }
 
 case "${1:-}" in

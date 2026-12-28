@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # mainstream-efi-resize.test.sh: test suite for the old EFI partition mirror in
-# sdata/polkit/mainstream-efi-resize: mirror_old_esp, old_esp_loaders_match and retire_old_esp.
+# sdata/polkit/mainstream-efi-resize: mirror_old_esp, old_esp_loaders_match, retire_old_esp and
+# esp_has_other_files.
 #
 # Everything runs on temporary directories and stand-ins: nothing is mounted and no root is needed.
 set -u
@@ -48,6 +49,7 @@ lift() {
 lift old_esp_loaders_match
 lift mirror_old_esp
 lift retire_old_esp
+lift esp_has_other_files
 
 PASS=0 FAIL=0
 chk() {
@@ -330,6 +332,28 @@ killset
 put "$W/old/EFI/Linux/.~tmp~x/keep" "x"
 chk retire-other-name-kept "$(retire_copy)" 0
 chk retire-other-name-file "$(rd "$W/rcopy/EFI/Linux/.~tmp~x/keep")" x
+
+# What the resize says about older snapshots matches what retiring the partition does later: a
+# partition left with files keeps its volume id, an emptied one hands it over.
+own_esp() {
+    rm -rf -- "${W:?}/old"
+    put "$W/old/EFI/limine/BOOTX64.EFI" "Limine 9"
+    put "$W/old/EFI/BOOT/BOOTX64.EFI" "Limine 9"
+    put "$W/old/limine.conf" "menu"; put "$W/old/limine.conf.old" "menu"
+    put "$W/old/EFI/Linux/${MID}_a.efi" "uki"; put "$W/old/EFI/Linux/Mainstream-performance.efi" "uki"
+    put "$W/old/$MID/mainstream/vmlinuz-mainstream" "kernel"
+    put "$W/old/loader/random-seed" "seed"
+}
+agree() {  # agree <name> <yes|no>
+    chk "keeps-id-$1" "$(esp_has_other_files "$W/old" && echo yes || echo no)" "$2"
+    chk "keeps-id-$1-as-retired" "$( [[ "$(retire_copy)" == 1 ]] && echo no || echo yes)" "$2"
+}
+own_esp; agree ours no
+own_esp; put "$W/old/EFI/Microsoft/Boot/bootmgfw.efi" "windows"; agree windows yes
+own_esp; put "$W/old/EFI/BOOT/BOOTX64.EFI" "windows"; agree windows-fallback yes
+own_esp; put "$W/old/EFI/Dell/logs/a.txt" "x"; agree vendor yes
+own_esp; put "$W/old/EFI/Linux/arch-linux.efi" "uki"; agree other-uki yes
+own_esp; put "$W/old/loader/entries/arch.conf" "x"; agree other-loader yes
 
 # Other systems' .~tmp~ folders stay, success or failure; only the copy's own staging is cleared.
 for run in ok fail; do
