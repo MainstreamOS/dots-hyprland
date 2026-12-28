@@ -13,13 +13,14 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / 'sdata/update/updatems-system').read_text()
-FUNCTIONS = ('_source_url', '_sgit', '_source_refuse', '_source_level', '_release_name', '_use_own_copy')
+FUNCTIONS = ('_source_url', '_sgit', '_source_refuse', '_source_level', '_release_name', '_clone_own_copy',
+             '_checkout_own_copy', '_own_copy_idle', '_use_own_copy')
 
 
 def lifted(tmp):
     body = ''
     for name in FUNCTIONS:
-        match = re.search(rf'(?ms)^{name}\(\) {{\n.*?^}}\n', SOURCE) or re.search(rf'(?m)^{name}\(\) {{ .*}}\n', SOURCE)
+        match = re.search(rf'(?ms)^{name}\(\) {{(?:  #[^\n]*)?\n.*?^}}\n', SOURCE) or re.search(rf'(?m)^{name}\(\) {{ .*}}\n', SOURCE)
         assert match, name
         body += match.group(0)
     swaps = (
@@ -141,6 +142,43 @@ class OwnCopyTests(unittest.TestCase):
         self.official.rename(self.tmp / 'official.away')
         self.assertEqual(self.install('1.1.0'), (False, 'two'))
         self.assertEqual(self.install('1.0.0'), (True, None))
+
+    def lock_left_behind(self):
+        """What a power cut during a checkout leaves in root's copy."""
+        lock = self.tmp / 'state/dots-hyprland/.git/index.lock'
+        lock.write_text('')
+        (lock.parent / 'left-by-the-cut').write_text('')
+        return lock
+
+    def test_a_copy_a_power_cut_left_locked_is_downloaded_again(self):
+        self.install('1.0.0')
+        lock = self.lock_left_behind()
+        self.assertEqual(self.install('1.1.0'), (False, 'two'))
+        self.assertFalse(lock.exists())
+        self.assertFalse((lock.parent / 'left-by-the-cut').exists())
+        self.assertEqual(self.name, '1.1.0')
+
+    def test_offline_a_locked_copy_is_kept_for_the_next_run(self):
+        self.install('1.1.0')
+        lock = self.lock_left_behind()
+        self.official.rename(self.tmp / 'official.away')
+        self.assertEqual(self.install('1.1.0'), (True, None))
+        self.assertTrue((lock.parent / 'left-by-the-cut').exists())
+
+    def test_a_copy_another_run_is_checking_out_is_left_alone(self):
+        self.install('1.0.0')
+        lock = self.lock_left_behind()
+        with lock.open('a'):
+            self.assertEqual(self.install('1.1.0'), (True, None))
+        self.assertTrue((lock.parent / 'left-by-the-cut').exists())
+
+    def test_a_commit_that_is_not_in_the_repository_never_costs_the_copy(self):
+        self.install('1.1.0')
+        lock = self.lock_left_behind()
+        (self.clone / 'file').write_text('local\n')
+        git('commit', '-qam', 'local', cwd=self.clone)
+        self.assertEqual(self.install('HEAD'), (True, None))
+        self.assertTrue((lock.parent / 'left-by-the-cut').exists())
 
     def test_a_release_from_before_the_own_copy_is_refused_even_on_a_first_run(self):
         self.assertEqual(self.install('0.9.0'), (True, None), 'its own updatems-system would install from the clone')

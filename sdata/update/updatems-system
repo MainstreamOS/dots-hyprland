@@ -227,6 +227,26 @@ _source_refuse() {
     exit 1
 }
 
+_clone_own_copy() {  # $1 = URL
+    rm -rf -- "$SOURCE_DIR"
+    say "$(t "Mainstream is downloading its own copy of the release...")"
+    _sgit clone -q --filter=blob:none --no-checkout -- "$1" "$SOURCE_DIR" \
+        || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
+}
+
+_checkout_own_copy() {  # $1 = commit
+    _sgit -C "$SOURCE_DIR" -c advice.detachedHead=false checkout -q --force --detach "$1" \
+        && _sgit -C "$SOURCE_DIR" clean -q -ffdx \
+        && _sgit -C "$SOURCE_DIR" submodule -q update --init --recursive --force
+}
+
+# Another run of this script holds no lock, but git keeps its own open while it checks out.
+_own_copy_idle() {
+    local rc=0
+    fuser -s "$SOURCE_DIR/.git/index.lock" 2>/dev/null || rc=$?
+    (( rc == 1 ))
+}
+
 # Sets SOURCE_COMMIT and points REPO_DIR at the copy, checked out at that commit.
 _use_own_copy() {
     local clone=$1 owner want url head last="" tagged=0 official=0 tag newest level
@@ -238,10 +258,7 @@ _use_own_copy() {
     umask 022
     mkdir -p -m 0755 /var/lib/mainstream/update
     if [[ ! -d $SOURCE_DIR/.git || -L $SOURCE_DIR || "$(stat -c %u "$SOURCE_DIR" 2>/dev/null)" != 0 ]]; then
-        rm -rf -- "$SOURCE_DIR"
-        say "$(t "Mainstream is downloading its own copy of the release...")"
-        _sgit clone -q --filter=blob:none --no-checkout -- "$url" "$SOURCE_DIR" \
-            || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
+        _clone_own_copy "$url"
     fi
     # Offline, a copy that already holds the commit still does.
     local fetched=1
@@ -280,9 +297,10 @@ _use_own_copy() {
             && _sgit -C "$SOURCE_DIR" merge-base --is-ancestor "$last" "$want" 2>/dev/null; } \
             || _source_refuse "$(t "The current version of the desktop files isn't a newer official Mainstream release.")"
     fi
-    _sgit -C "$SOURCE_DIR" -c advice.detachedHead=false checkout -q --force --detach "$want" \
-        && _sgit -C "$SOURCE_DIR" clean -q -ffdx \
-        && _sgit -C "$SOURCE_DIR" submodule -q update --init --recursive --force \
+    # A power cut during a checkout leaves a copy no later one works in, so it is downloaded
+    # again, once and only when the repository can be reached.
+    _checkout_own_copy "$want" \
+        || { (( fetched )) && _own_copy_idle && _clone_own_copy "$url" && _checkout_own_copy "$want"; } \
         || _source_refuse "$(t "Mainstream couldn't set up its own copy of the release.")"
     SOURCE_COMMIT=$want
     REPO_DIR=$SOURCE_DIR
