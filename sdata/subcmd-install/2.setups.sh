@@ -1663,6 +1663,35 @@ CUPSPOLICYEOF
 showfun setup_printing
 v setup_printing
 
+# Settings and the network panel need NetworkManager. Another manager may be what keeps this PC
+# online while setup runs, so it isn't replaced here, and the end of setup says how to switch.
+function setup_network_manager(){
+  [[ "$OS_GROUP_ID" == "arch" ]] || return 0
+  systemctl cat NetworkManager.service >/dev/null 2>&1 || return 0
+  ! systemctl is-enabled --quiet NetworkManager.service 2>/dev/null || return 0
+  local units=(systemd-networkd.service iwd.service dhcpcd.service 'dhcpcd@*.service' connman.service
+    'netctl@*.service' 'netctl-auto@*.service' 'netctl-ifplugd@*.service' 'wpa_supplicant@*.service')
+  local others
+  # Read both ways: the installer's chroot has no running units to list.
+  others="$({ systemctl list-units --plain --no-legend --state=active "${units[@]}"
+              systemctl list-unit-files --no-legend --state=enabled "${units[@]}"; } 2>/dev/null \
+            | awk '{ sub(/\.service$/, "", $1); print $1 }' | sort -u | paste -sd ' ' -)" || others=""
+  if [[ -z "$others" ]]; then
+    echo -e "${STY_CYAN}[$0]: Turning on NetworkManager...${STY_RST}"
+    # The dispatcher tells Sharing when the network changes.
+    try sudo systemctl enable NetworkManager.service NetworkManager-dispatcher.service
+    return 0
+  fi
+  MS_END_NOTES+=(
+    "Wi-Fi in Settings needs NetworkManager, but your PC is using ${others// / and }."
+    "To switch, run these commands, restart, and reconnect to Wi-Fi:"
+  )
+  for others in $others; do MS_END_NOTES+=("  sudo systemctl disable $others"); done
+  MS_END_NOTES+=("  sudo systemctl enable NetworkManager NetworkManager-dispatcher")
+}
+showfun setup_network_manager
+v setup_network_manager
+
 # NetworkManager-wait-online delays boot until the network is up — a desktop
 # doesn't need it (NM brings the network up asynchronously after login). Disable
 # it to shave boot time. Best-effort: harmless if it isn't enabled.
@@ -1753,3 +1782,6 @@ v teardown_pacman_nopasswd
 
 showfun setup_gamescope
 v setup_gamescope
+
+# ./setup install shows these once the files step is done.
+if [[ "${SUBCMD_NAME:-}" != install || "${SKIP_ALLFILES:-}" == true ]]; then ms_end_notes; fi
