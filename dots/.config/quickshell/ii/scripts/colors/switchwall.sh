@@ -86,7 +86,8 @@ set_sddm_background() {
 
     # For video wallpapers, use the thumbnail instead
     if is_video "$wallpaper_path"; then
-        local thumb="$THUMBNAIL_DIR/$(basename "$wallpaper_path").jpg"
+        local thumb
+        thumb="$(still_path_for "$wallpaper_path")"
         [[ -f "$thumb" ]] && wallpaper_path="$thumb" || return
     fi
 
@@ -258,6 +259,13 @@ cache_key_for() {
     # across the boundary.
     local safe="${1//$'\t'/ }"
     printf '%s:%s' "${safe//$'\n'/ }" "$meta"
+}
+# A video's first frame. Every theme calls its video wallpaper.mp4, and the shell
+# only reads the still again when its path changes, so the name follows the file.
+still_path_for() {
+    local key
+    key="$(cache_key_for "$1")" || return 1
+    printf '%s/%s.%s.jpg' "$THUMBNAIL_DIR" "$(basename "$1")" "$(printf '%s' "$key" | sha256sum | cut -c1-16)"
 }
 # Answers through $cache_value rather than stdout: at 64 short lines the shell
 # reads the whole store for less than the fork a command substitution costs.
@@ -513,7 +521,8 @@ set_scrolloverview_wallpaper() {
     local plugin_path="$path"
     local src="$path"
     if is_video "$src"; then
-        local thumb="$THUMBNAIL_DIR/$(basename "$src").jpg"
+        local thumb
+        thumb="$(still_path_for "$src")"
         [[ -f "$thumb" ]] && src="$thumb"
     fi
     if [[ -f "$src" && "$screen_width" =~ ^[0-9]+$ && "$screen_height" =~ ^[0-9]+$ ]]; then
@@ -702,17 +711,17 @@ switch() {
                 printf '%s' "$playing" > "$MPVPAPER_STATE" 2>/dev/null
             fi
 
-            # Extract first frame for color generation. Only when the video is
-            # not the one the thumbnail was taken from: two videos can share a
-            # name, so the source is noted beside it rather than trusted from
-            # the file name. Leaving an unchanged thumbnail alone also keeps
-            # the overview's scaled copy, which is checked against its date.
-            thumbnail="$THUMBNAIL_DIR/$(basename "$imgpath").jpg"
-            local thumb_src
-            thumb_src="$(cache_key_for "$imgpath")" || thumb_src=""
-            if [[ ! -s "$thumbnail" || -z "$thumb_src" || "$(cat "$thumbnail.src" 2>/dev/null)" != "$thumb_src" ]]; then
-                ffmpeg -y -i "$imgpath" -vframes 1 "$thumbnail" 2>/dev/null \
-                    && [[ -n "$thumb_src" ]] && printf '%s' "$thumb_src" > "$thumbnail.src" 2>/dev/null
+            # Extract first frame for color generation, once per video. A video
+            # that is gone keeps the still it last had.
+            local named_still
+            named_still="$(jq -r '.background.thumbnailPath // ""' "$SHELL_CONFIG_FILE" 2>/dev/null)"
+            thumbnail="$(still_path_for "$imgpath")" || thumbnail="$named_still"
+            if [[ ! -s "$thumbnail" ]]; then
+                # Moved into place whole, since a run can be stopped halfway.
+                ffmpeg -y -i "$imgpath" -vframes 1 "$thumbnail.tmp.jpg" 2>/dev/null \
+                    && mv -f "$thumbnail.tmp.jpg" "$thumbnail"
+                ls -1t "$THUMBNAIL_DIR"/*.jpg 2>/dev/null | grep -vxF -e "$thumbnail" -e "$named_still" \
+                    | tail -n +33 | while IFS= read -r stale; do rm -f "$stale" "$stale.src"; done
             fi
 
             # Set thumbnail path. Written under apply-theme.sh as well: it
