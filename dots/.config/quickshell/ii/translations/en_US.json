@@ -4021,6 +4021,8 @@
   "Couldn't save the key": "Couldn't save the key",
   "The login keyring is still locked. Add the key again and enter the keyring password when asked.": "The login keyring is still locked. Add the key again and enter the keyring password when asked.",
   "API keys are locked\nClick to unlock the login keyring": "API keys are locked\nClick to unlock the login keyring",
+  "Settings couldn't be read": "Settings couldn't be read",
+  "There's a mistake in config.json, so Mainstream is using the default settings. The original file is saved as %1. To get your settings back, fix the mistake in that copy and save it as config.json.": "There's a mistake in config.json, so Mainstream is using the default settings. The original file is saved as %1. To get your settings back, fix the mistake in that copy and save it as config.json.",
   "Your saved passwords are locked with a different password, so it wasn't changed.": "Your saved passwords are locked with a different password, so it wasn't changed.",
   "Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them.": "Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them.",
   "The root account used the same password, so Mainstream updated it too.": "The root account used the same password, so Mainstream updated it too.",

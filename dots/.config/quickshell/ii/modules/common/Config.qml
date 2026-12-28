@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common.functions
+import qs.services.core
 
 Singleton {
     id: root
@@ -353,6 +354,30 @@ Singleton {
         }
     }
 
+    // An unreadable file leaves every option at its default, and the next change writes those
+    // over it. So it is kept aside first, under a name that stays the same while the text does.
+    function _keepUnreadable() {
+        unreadableCopy.path = `${root.filePath}.broken-${Qt.md5(configFileView.text()).slice(0, 8)}`;
+        unreadableCopy.setData(configFileView.data());
+    }
+
+    FileView {
+        id: unreadableCopy
+        preload: false
+        blockWrites: true
+        onSaved: unreadableNotice.start()
+    }
+
+    // Translations load after this file, and at login the shell's notifications come up later still.
+    Timer {
+        id: unreadableNotice
+        interval: 2000
+        onTriggered: Quickshell.execDetached(["bash", "-c",
+            'gdbus wait --session --timeout 60 org.freedesktop.Notifications; exec notify-send -a Mainstream -i preferences-desktop "$1" "$2"',
+            "unreadable-config", Translation.tr("Settings couldn't be read"),
+            Translation.tr("There's a mistake in config.json, so Mainstream is using the default settings. The original file is saved as %1. To get your settings back, fix the mistake in that copy and save it as config.json.").arg(unreadableCopy.path)])
+    }
+
     // No blockLoading: ready must be false while a soft reload matches objects, or
     // the new shell, which starts unlocked, takes over the session lock and unlocks it.
     FileView {
@@ -371,13 +396,15 @@ Singleton {
         onSaved: root._saveFailed = false
         onSaveFailed: root._saveFailed = true
         onLoaded: {
+            const stored = root._parseStoredConfig()
+            if (!root.ready && configFileView.text().trim() && (typeof stored !== "object" || !stored || Array.isArray(stored)))
+                root._keepUnreadable()
             root.ready = true
             // Memory matches disk again, so later writes are not stale.
             root._writeStale = false
             // _reloading may still be set here and swallow onAdapterUpdated's write, so the
             // save is requested directly. Each migration fires only for an older file: a startup
             // write would overwrite the wallpaper path a first login seeds from outside.
-            const stored = root._parseStoredConfig()
             const seeded = stored !== null && root.seedBarLayoutFromLegacySwitches(stored)
             const scrubbed = root.scrubRetiredBarModules()
             const united = stored !== null && root.migrateWeatherUnits(stored)
