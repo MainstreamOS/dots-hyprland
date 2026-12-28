@@ -22,7 +22,7 @@ for dev in /sys/class/drm/card[0-9]*/device; do
   [[ "${vendor,,}" == "0x10de" ]] || continue
   if [[ -r "$dev/power_state" ]]; then
     state=$(<"$dev/power_state")
-    if [[ "$state" == "d3cold" ]]; then
+    if [[ "${state,,}" == "d3cold" ]]; then
       name="" vram_total=0 power_limit=null
       if [[ -r "$CACHE_FILE" ]]; then
         {

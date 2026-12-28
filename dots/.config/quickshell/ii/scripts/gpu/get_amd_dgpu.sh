@@ -72,8 +72,9 @@ if [[ -z "$CARD_PATH" ]]; then
   fi
 
   # lspci reads the card's config space, which wakes a sleeping card.
-  if [[ -r "$CARD_PATH/power_state" && "$(<"$CARD_PATH/power_state")" == "d3cold" ]]; then
-    print_asleep "AMD GPU"
+  if [[ -r "$CARD_PATH/power_state" ]]; then
+    state=$(<"$CARD_PATH/power_state")
+    [[ "${state,,}" != "d3cold" ]] || print_asleep "AMD GPU"
   fi
 
   # Extract clean GPU name from lspci once and cache it
@@ -138,7 +139,7 @@ fi
 # A sleeping card stays listed without being read.
 if [[ -r "$CARD_PATH/power_state" ]]; then
   state=$(<"$CARD_PATH/power_state")
-  if [[ "$state" == "d3cold" ]]; then
+  if [[ "${state,,}" == "d3cold" ]]; then
     print_asleep "$gpu_name"
   fi
 fi

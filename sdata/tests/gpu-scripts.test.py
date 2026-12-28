@@ -97,7 +97,7 @@ class GpuScriptTests(unittest.TestCase):
         self.assertEqual(awake['vramTotalGB'], 8.0)
         self.assertTrue(self.calls(), 'an awake card is asked')
 
-        (nvidia / 'power_state').write_text('D3cold\n'.lower())
+        (nvidia / 'power_state').write_text('D3cold\n')
         asleep = self.run_script()
         self.assertEqual(self.calls(), [], 'a sleeping card is never asked')
         self.assertEqual(asleep['vendor'], 'nvidia')
@@ -111,7 +111,7 @@ class GpuScriptTests(unittest.TestCase):
     def test_a_card_asleep_from_the_start_is_listed(self):
         self.tool('nvidia-smi', NVIDIA_SMI)
         self.card(0, '0x8086')
-        self.card(1, '0x10de', power_state='d3cold')
+        self.card(1, '0x10de', power_state='D3cold')
         for _ in range(2):  # the scan, then the cached path
             asleep = self.run_script()
             self.assertEqual(asleep['vendor'], 'nvidia')
@@ -137,7 +137,7 @@ class GpuScriptTests(unittest.TestCase):
 
     def test_sleeping_amd_card_is_not_woken_for_its_name(self):
         self.tool('lspci', LSPCI)
-        amd = self.card(1, '0x1002', mem_info_vram_total=8 * 2**30, power_state='d3cold')
+        amd = self.card(1, '0x1002', mem_info_vram_total=8 * 2**30, power_state='D3cold')
         asleep = self.run_script()
         self.assertEqual((asleep['vendor'], asleep['asleep'], asleep['name']), ('amd', True, 'AMD GPU'),
                          'a card asleep from the start is listed')
@@ -150,7 +150,7 @@ class GpuScriptTests(unittest.TestCase):
         self.assertEqual(len(self.calls()), 1)
         self.run_script()
         self.assertEqual(self.calls(), [], 'the name is cached')
-        (amd / 'power_state').write_text('d3cold\n')
+        (amd / 'power_state').write_text('D3cold\n')
         asleep = self.run_script()
         self.assertEqual((asleep['asleep'], asleep['name']), (True, 'Radeon RX 7600 XT'), 'and kept while it sleeps')
         self.assertEqual(self.calls(), [])
