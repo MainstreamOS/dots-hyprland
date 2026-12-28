@@ -183,3 +183,91 @@ write_last_entry() {  # $1 = the entry's path in the menu
     got=$(tail -c +5 -- "$LAST_ENTRY_VAR" 2>/dev/null | tr -d '\0') || return 1
     [[ $got == "$new" ]]
 }
+
+# One step on a Hyprland plugin in a home. It runs alone in another shell as the account the home
+# belongs to (plugin_step_as), so it uses nothing else from this file. Returns 3 when there is
+# nothing to do and 4 when the plugin's path goes through a link.
+_plugin_step() {  # $1 = step, $2 = the plugin's path, $3 = Hyprland version, $4 = source commit
+    local step=$1 so=${2##*/} home=${2%/.local/share/hyprland/plugins/*} version=$3 commit=$4 built=()
+    # Names from here on are in the folder entered, whatever its path is made to lead to.
+    cd -P -- "${2%/*}" || return 3
+    if [[ $step == find ]]; then
+        [[ -f $so || -f $so.stale ]] || return 3
+        return 0
+    fi
+    [[ ! -f $so.builtfor ]] || mapfile -t built < <(head -c 512 -- "$so.builtfor")
+    if [[ $step == current ]]; then
+        [[ -f $so && ${built[0]:-} == "$version" && ${built[1]:-} == "$commit" ]] || return 3
+        return 0
+    fi
+
+    home=$(realpath -e -- "$home") || return 1
+    [[ $PWD == "$home/.local/share/hyprland/plugins" && ! -L $so ]] || return 4
+    case $step in
+        set-aside)
+            [[ -f $so && ${built[0]:-} != "$version" ]] || return 3
+            mv -fT -- "$so" "$so.stale" && printf '%s\n' "${built[0]:-}"
+            ;;
+        place)
+            tmp=""
+            trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
+            trap 'exit 1' TERM
+            put() {  # $1 = mode, $2 = name; the content comes on standard input
+                tmp=$(mktemp ".$so.new.XXXXXX") && cat >"$tmp" && [[ -s $tmp ]] \
+                    && chmod "$1" -- "$tmp" && mv -fT -- "$tmp" "$2" && tmp=""
+            }
+            put 755 "$so" || return 1
+            put 644 "$so.builtfor" < <(printf '%s\n%s\n' "$version" "$commit") || return 1
+            # Gone means the login check set the new build aside before its stamp was written.
+            [[ ! -f $so ]] || rm -f -- "$so.stale"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+# An account can turn any path in its home into a link or a pipe at any moment, so root opens
+# nothing there: the step runs as the account, and one that stalls is given up on for the rest
+# of the run (124). The line the step printed, or for "place" the reason it failed, ends up in
+# PLUGIN_SAID.
+plugin_step_as() {  # $1 = step, $2 = the plugin's path, $3 = version, $4 = commit, $5 = file for its standard input
+    local uid gid rc=0 waited=0 LC_ALL=C
+    PLUGIN_SAID=""
+    [[ -n ${PLUGIN_IDS[$2]:-} ]] || return 124
+    read -r uid gid <<<"${PLUGIN_IDS[$2]}"
+    # Read with limits of its own: the account can get at the other end of this pipe. The rest is
+    # read too, since a step cut off while it still prints would look like a stalled one.
+    {
+        IFS= read -r -t 30 -n 200 PLUGIN_SAID || waited=$?
+        (( waited > 128 )) || timeout -k 2 20 cat >/dev/null || true
+    } < <(exec 2>/dev/null
+        [[ $1 != place ]] || exec 2>&1
+        exec timeout -k 2 20 env -i PATH="$PATH" \
+        setpriv --reuid="$uid" --regid="$gid" --clear-groups --inh-caps=-all --no-new-privs \
+        bash -c "$(declare -f _plugin_step)"$'\n_plugin_step "$@"' bash "$1" "$2" "${3:-}" "${4:-}" \
+        <"${5:-/dev/null}")
+    wait "$!" || rc=$?
+    PLUGIN_SAID=${PLUGIN_SAID//[^[:print:]]/?}
+    if (( waited > 128 || rc == 124 || rc > 128 )); then
+        rc=124
+        PLUGIN_IDS[$2]=""
+        log "Skipped $2: its account took too long to answer"
+    fi
+    return "$rc"
+}
+
+# The accounts in /home that have the plugin, or a copy of it that was set aside: the plugin's
+# path in TARGETS, and the uid and gid behind each path in PLUGIN_IDS.
+find_plugin_targets() {  # $1 = the plugin's file name
+    local home so uid gid
+    TARGETS=()
+    declare -gA PLUGIN_IDS=()
+    for home in /home/*; do
+        [[ -d $home ]] || continue
+        # Root and system accounts have no session to load a plugin in.
+        uid=$(stat -Lc %u -- "$home" 2>/dev/null) && (( uid >= 1000 && uid != 65534 )) || continue
+        gid=$(id -g -- "+$uid" 2>/dev/null) || continue
+        so="$home/.local/share/hyprland/plugins/$1"
+        PLUGIN_IDS[$so]="$uid $gid"
+        ! plugin_step_as find "$so" || TARGETS+=("$so")
+    done
+}

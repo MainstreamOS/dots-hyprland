@@ -199,7 +199,7 @@ function install_dir__sync_exclude(){
 # The version both halves of the ABI guard are stamped with. pacman first
 # because it reports pkgrel and pkg-config does not; a pkgrel-only rebuild
 # changes the plugin ABI while the bare version stays put. Kept identical to
-# the rebuild scripts under sdata/*/rebuild.sh — the guard in
+# the *-rebuild.sh scripts of mainstream-system: the guard in
 # dots/.config/hypr/hyprland/plugins.lua compares what they write, so a format
 # that drifts between them fails closed.
 function _hyprland_stamp_version(){
@@ -384,11 +384,13 @@ _install_plugin_rebuild_hook(){
     echo -e "${STY_GREEN}[$0]: Using packaged pacman rebuild hook for $name (mainstream-system).${STY_RST}"
     return 0
   fi
-  local _rebuild_src="$REPO_ROOT/sdata/$name/rebuild.sh"
+  local _system_src="$REPO_ROOT/sdata/dist-arch/mainstream-system"
+  local _rebuild_src="$_system_src/$name-rebuild.sh"
   local _hook_src="$REPO_ROOT/sdata/$name/95-$name-rebuild.hook"
   local _conf_src="$REPO_ROOT/sdata/$name/$name.conf"
   if [[ -f "$_rebuild_src" && -f "$_hook_src" ]]; then
     echo -e "${STY_CYAN}[$0]: Installing pacman rebuild hook for $name...${STY_RST}"
+    try sudo install -Dm644 "$_system_src/helper-common.sh" "/usr/local/lib/$name/helper-common.sh"
     try sudo install -Dm755 "$_rebuild_src" "/usr/local/lib/$name/rebuild.sh"
     try sudo install -Dm644 "$_hook_src"    "/etc/pacman.d/hooks/95-$name-rebuild.hook"
     if [[ -f "$_conf_src" && ! -f "/etc/$name.conf" ]]; then
@@ -396,7 +398,7 @@ _install_plugin_rebuild_hook(){
     fi
     echo -e "${STY_GREEN}[$0]: Hook installed — $name will auto-rebuild on hyprland upgrades.${STY_RST}"
   else
-    echo -e "${STY_YELLOW}[$0]: rebuild hook sources missing under sdata/$name/ — skipping auto-rebuild setup.${STY_RST}"
+    echo -e "${STY_YELLOW}[$0]: rebuild hook sources missing from the repo, skipping auto-rebuild setup.${STY_RST}"
     echo -e "${STY_YELLOW}[$0]:   You will need to manually rebuild $name after each hyprland upgrade.${STY_RST}"
   fi
 }

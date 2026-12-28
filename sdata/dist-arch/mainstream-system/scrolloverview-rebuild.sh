@@ -84,6 +84,14 @@ WALK_DEPTH=15
 # shellcheck disable=SC1090
 [[ -r "$CONFIG_FILE" ]] && . "$CONFIG_FILE"
 
+# Beside this script in the source tree, one folder up in the package.
+_here=$(readlink -f -- "${BASH_SOURCE[0]}")
+_common="${_here%/*}/helper-common.sh"
+[[ -f "$_common" ]] || _common="${_here%/*/*}/helper-common.sh"
+# shellcheck source=helper-common.sh
+. "$_common"
+unset _here _common
+
 log() { echo "$LOG_PFX $*"; }
 err() { echo "$LOG_PFX ERROR: $*" >&2; }
 
@@ -93,13 +101,7 @@ if [[ -f /run/archiso/bootmnt/arch/version ]] || mountpoint -q /run/archiso 2>/d
 fi
 
 # Find users with an existing scrolloverview.so before doing any work.
-shopt -s nullglob
-TARGETS=()
-for home_dir in /home/*; do
-    [[ -d "$home_dir" ]] || continue
-    so="$home_dir/.local/share/hyprland/plugins/scrolloverview.so"
-    [[ -f "$so" || -f "$so.stale" ]] && TARGETS+=("$so")
-done
+find_plugin_targets scrolloverview.so
 
 if (( ${#TARGETS[@]} == 0 )); then
     log "No user has scrolloverview.so installed — nothing to rebuild."
@@ -142,6 +144,7 @@ mkdir -p "$(dirname "$SRC_DIR")"
 # ------------------------------------------------------------------
 build_at_ref() {
     local ref="$1"
+    rm -f -- "$SRC_DIR/scrolloverview.so.builtfor"
     git -C "$SRC_DIR" reset --hard >/dev/null 2>&1 || true
     git -C "$SRC_DIR" clean -fdx >/dev/null 2>&1 || true
 
@@ -209,29 +212,15 @@ auto_detect_refs() {
 # ------------------------------------------------------------------
 # Status-file helpers
 # ------------------------------------------------------------------
-# The home is user-owned. Reject targets that are reached through a link
-# inside it, while still accepting a quarantined plugin whose file is absent.
-target_has_local_path() {
-    local target="$1" home="$2" expected
-    expected="$(realpath -e -- "$home" 2>/dev/null)" || return 1
-    [[ "$(realpath -e -- "${target%/*}" 2>/dev/null)" == "$expected/.local/share/hyprland/plugins" && ! -L "$target" ]]
-}
-
 # A stale plugin built for an older Hyprland segfaults the compositor at
 # dlopen — a missing one only produces a load-error banner. When a rebuild
 # fails for a NEW Hyprland version, move version-mismatched plugins aside so
 # the next login survives; a later successful rebuild reinstalls them.
 quarantine_stale_targets() {
-    local hypr_ver="$1" target built_for stamp
+    local hypr_ver="$1" target
     for target in "${TARGETS[@]}"; do
-        [[ -f "$target" ]] && target_has_local_path "$target" "${target%/.local/share/hyprland/plugins/scrolloverview.so}" || continue
-        stamp="$target.builtfor"
-        built_for=""
-        # First line only: the stamp gained a second line holding the source
-        # commit, and reading the pair would never equal a bare version.
-        [[ -r "$stamp" ]] && built_for="$(sed -n '1p' "$stamp" 2>/dev/null)"
-        if [[ "$built_for" != "$hypr_ver" ]]; then
-            mv -fT "$target" "$target.stale" &&                 log "quarantined $target (built for ${built_for:-unknown}, Hyprland is $hypr_ver)"
+        if plugin_step_as set-aside "$target" "$hypr_ver"; then
+            log "quarantined $target (built for ${PLUGIN_SAID:-unknown}, Hyprland is $hypr_ver)"
         fi
     done
 }
@@ -298,14 +287,13 @@ first_resolvable_sha() {
 # A stamp written before the commit line existed reports an empty one, which
 # never matches and so pulls that install onto the current sources once.
 plugin_is_current() {
-    local want_sha="$1" target stamp
+    local want_sha="$1" target rc
     [[ -n "$want_sha" ]] || return 1
-    (( ${#TARGETS[@]} )) || return 1
     for target in "${TARGETS[@]}"; do
-        stamp="$target.builtfor"
-        [[ -f "$target" && -r "$stamp" ]] || return 1
-        [[ "$(sed -n '1p' "$stamp" 2>/dev/null)" == "$HYPR_VER"  ]] || return 1
-        [[ "$(sed -n '2p' "$stamp" 2>/dev/null)" == "$want_sha" ]] || return 1
+        rc=0
+        plugin_step_as current "$target" "$HYPR_VER" "$want_sha" || rc=$?
+        # A stalled account gets nothing this run, so it is no reason to build.
+        (( rc == 0 || rc == 124 )) || return 1
     done
     return 0
 }
@@ -412,33 +400,31 @@ strip --strip-debug "$BUILT_SO" 2>/dev/null || true
 mkdir -p "$(dirname "$LAST_GOOD_FILE")"
 BUILT_SHA="$(git -C "$SRC_DIR" rev-parse HEAD)"
 printf '%s\n' "$BUILT_SHA" > "$LAST_GOOD_FILE"
+# Account setup takes this build only when its stamp names the installed Hyprland.
+printf '%s\n%s\n' "$HYPR_VER" "$BUILT_SHA" > "$BUILT_SO.builtfor"
 
-# Distribute. Preserve owner so Hyprland (running as the user) can read it.
-STAMP_TMP="$(mktemp)"
+# Distribute, each copy written by the account it is for.
+updated=0
+failed=0
 for target in "${TARGETS[@]}"; do
-    user_home="${target%/.local/share/hyprland/plugins/scrolloverview.so}"
-    if ! target_has_local_path "$target" "$user_home"; then
+    rc=0
+    plugin_step_as place "$target" "$HYPR_VER" "$BUILT_SHA" "$BUILT_SO" || rc=$?
+    if (( rc == 0 )); then
+        updated=$((updated + 1))
+        log "Updated $target (owner: $(id -un -- "+${PLUGIN_IDS[$target]% *}"))"
+    elif (( rc == 4 )); then
         log "Skipped $target: its path goes through a link"
-        continue
+    elif (( rc == 3 )); then
+        log "Skipped $target: its folder is gone"
+    elif (( rc != 124 )); then
+        failed=1
+        err "could not write $target${PLUGIN_SAID:+ ($PLUGIN_SAID)}"
     fi
-    user="$(stat -c '%U' "$user_home")"
-    group="$(id -g "$user")"
-    install -m 755 -o "$user" -g "$group" "$BUILT_SO" "$target"
-    # Version first so the quarantine check keeps reading line one, then the
-    # commit, which is what lets the next run tell "same sources" from
-    # "nothing has been built here yet".
-    # Written beside root and put in place with install, which replaces the
-    # name rather than writing through a link the user left there.
-    printf '%s\n%s\n' "$HYPR_VER" "$BUILT_SHA" > "$STAMP_TMP"
-    install -m 644 -o "$user" -g "$group" "$STAMP_TMP" "$target.builtfor"
-    # Gone means the login check set the new build aside before its stamp was written.
-    [[ ! -f "$target" ]] || rm -f "$target.stale"
-    log "Updated $target (owner: $user)"
 done
-rm -f "$STAMP_TMP"
-
+# The status is about the build, which every account shares, and that worked.
 clear_or_recovered_status "$HYPR_VER"
+(( ! failed )) || exit 1
 
-log "Done. ${#TARGETS[@]} user(s) updated against Hyprland $HYPR_VER."
+log "Done. $updated user(s) updated against Hyprland $HYPR_VER."
 log "Built ref: $SUCCESS_REF (resolved to $(git -C "$SRC_DIR" rev-parse --short HEAD))."
 log "Note: relaunch Hyprland for the new plugin to take effect."

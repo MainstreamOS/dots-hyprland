@@ -166,37 +166,30 @@ echo "$*" >> "{log}"
 
     def test_rebuild_never_loses_a_plugin(self):
         # `reload`: the login check sets the new build aside before its stamp is written. `stop`: nothing gets placed.
-        place = {'done': 'cp "$built" "$so"', 'reload': 'cp "$built" "$so"; mv "$so" "$so.stale"', 'stop': 'exit 1'}
-        for script in ['scrolloverview/rebuild.sh', 'hyprbars/rebuild.sh', 'dist-arch/mainstream-system/scrolloverview-rebuild.sh',
-                       'dist-arch/mainstream-system/hyprbars-rebuild.sh', 'subcmd-install/3.files.sh']:
-            text = (ROOT / 'sdata' / script).read_text()
-            name = 'scrolloverview' if 'scrolloverview' in script else 'hyprbars'
-            so = self.plugins / f'{name}.so'
-            if 'files' in script:
-                step = lift(text, '  mv -f "$_staged_so"').split('  echo')[0]
-                step = step.replace('mv -f "$_staged_so" "$plugin_dir/$so_filename"', 'place')
-            else:
-                at = text.index('    install -m 755 ')
-                step = text[text.rindex('\nfor target in', 0, at):text.index('\ndone\n', at) + 6]
-                step = re.sub(r'^    install -m 755 .*$', '    place', step, flags=re.M)
+        place = {'done': '', 'reload': 'command mv "$so" "$so.stale"', 'stop': 'exit 1'}
+        setup = lift((ROOT / 'sdata/subcmd-install/3.files.sh').read_text(), '  mv -f "$_staged_so"').split('  echo')[0]
+        step = function((ROOT / 'sdata/dist-arch/mainstream-system/helper-common.sh').read_text(), '_plugin_step')
+        steps = {'setup': setup, 'rebuild': step + '_plugin_step place "$so" 0.58.0-1 abc < "$built"\n'}
+        for script, step in steps.items():
+            so = self.plugins / 'hyprbars.so'
             for event, action in place.items():
                 for start in ['so', 'so.stale']:
                     with self.subTest(script, event=event, start=start):
                         self.clear()
-                        (self.plugins / f'{name}.{start}').write_text('old\n')
+                        (self.plugins / f'hyprbars.{start}').write_text('old\n')
                         (self.home / 'built').write_text('new\n')
+                        (self.home / 'staged').write_text('new\n')
+                        # The step that puts the plugin itself in place is the first rename.
                         script_text = f'''set -uo pipefail
-so={so}; built={self.home}/built; TARGETS=("$so"); STAMP_TMP={self.home}/stamp; HYPR_VER=0.58.0-1; BUILT_SHA=abc
-plugin_dir={self.plugins}; so_filename={name}.so
-place() {{ {action}; }}
-log() {{ :; }}; chown() {{ :; }}; install() {{ cp "${{@: -2}}"; }}; target_has_local_path() {{ return 0; }}
+so={so}; built={self.home}/built; _staged_so={self.home}/staged; plugin_dir={self.plugins}; so_filename=hyprbars.so
+mv() {{ [[ {event} != stop ]] || exit 1; command mv "$@"; [[ -v placed ]] || {{ placed=1; {action or ':'}; }}; }}
 _hyprland_stamp_version() {{ echo 0.58.0-1; }}
 {step}'''
                         subprocess.run(['bash', '-c', script_text], capture_output=True, env=self.env)
-                        self.assertEqual(len(self.files()), 1)
+                        self.assertEqual(len(self.files()), 1, self.files())
                         if event != 'stop':
                             self.assertEqual((self.plugins / self.files()[0]).read_text(), 'new\n')
-                            self.assertEqual((self.plugins / f'{name}.so.builtfor').read_text().split('\n')[0], '0.58.0-1')
+                            self.assertEqual((self.plugins / 'hyprbars.so.builtfor').read_text().split('\n')[0], '0.58.0-1')
 
     def test_setup_counts_one_set_aside(self):
         text = (ROOT / 'sdata/subcmd-install/3.files.sh').read_text()
