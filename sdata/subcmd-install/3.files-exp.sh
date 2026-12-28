@@ -158,6 +158,9 @@ case "$ask" in
   *) wizard_update_preferences ;;
 esac
 
+# envsubst below only sees exported variables.
+export XDG_CONFIG_HOME XDG_DATA_HOME
+
 # Read patterns from YAML file
 readarray patterns < <(yq -o=j -I=0 '.patterns[]' "$CONFIG_FILE")
 
@@ -208,8 +211,8 @@ for pattern in "${patterns[@]}"; do
     continue
   fi
 
-  # Ensure destination directory exists for files
-  if [[ -f "$from" ]]; then
+  # rsync and cp only make the last folder of a path.
+  if [[ ! -d "$(dirname "$to")" ]]; then
     v mkdir -p "$(dirname "$to")"
   fi
 
