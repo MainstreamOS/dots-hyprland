@@ -435,8 +435,9 @@ config_jq() {
         tmp="$(mktemp "$SHELL_CONFIG_FILE.XXXXXX" 2>/dev/null)" || return 0
         if jq "$@" "$SHELL_CONFIG_FILE" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
             # An edit that changes nothing is not written: every rewrite has
-            # each Quickshell process reload the file.
-            if cmp -s "$tmp" "$SHELL_CONFIG_FILE"; then
+            # each Quickshell process reload the file. Compared as jq prints
+            # it, since the shell indents the file differently.
+            if cmp -s "$tmp" <(jq . "$SHELL_CONFIG_FILE" 2>/dev/null); then
                 rm -f "$tmp"
                 return 0
             fi
@@ -724,10 +725,11 @@ switch() {
                     | tail -n +33 | while IFS= read -r stale; do rm -f "$stale" "$stale.src"; done
             fi
 
-            # Set thumbnail path. Written under apply-theme.sh as well: it
-            # stages the wallpaper but not this, which only exists once ffmpeg
-            # has run, and an unchanged path isn't rewritten.
-            set_thumbnail_path "$thumbnail"
+            # Written under apply-theme.sh as well, which can't stage a still that isn't made yet.
+            # Bringing the video back as the shell starts leaves config.json alone.
+            if [[ -z "$picture_only_flag" || -z "$noswitch_flag" || ! -s "$named_still" ]]; then
+                set_thumbnail_path "$thumbnail"
+            fi
 
             if [ -f "$thumbnail" ]; then
                 palette_img="$thumbnail"
