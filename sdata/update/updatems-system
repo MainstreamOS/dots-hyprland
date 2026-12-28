@@ -781,14 +781,16 @@ if getent group gamemode >/dev/null 2>&1; then
 fi
 
 # ── Proton Mainstream ──────────────────────────────────────────────────────
-# Mainstream's own Proton, which pacman keeps current from here on. Installs
-# from before it existed only have the GE-Proton the installer downloaded.
-# updatems makes it Steam's default for people still on that one. Optional,
-# so a failure here does not fail the update.
-if command -v steam >/dev/null 2>&1 \
-   && ! pacman -Qq proton-mainstream >/dev/null 2>&1 \
-   && pacman -Si proton-mainstream >/dev/null 2>&1; then
+# For installs from before Mainstream had its own Proton; updatems makes it Steam's default. Offered
+# once per machine, and both installers write the same stamp, so one removed or not picked stays out.
+PROTON_STAMP=/var/lib/mainstream/proton-mainstream-offered
+if [[ -e "$PROTON_STAMP" ]]; then
+    :
+elif pacman -Qq proton-mainstream >/dev/null 2>&1; then
+    mkdir -p "${PROTON_STAMP%/*}" && : > "$PROTON_STAMP"
+elif command -v steam >/dev/null 2>&1 && pacman -Si proton-mainstream >/dev/null 2>&1; then
     if _pacman_needed proton-mainstream; then
+        mkdir -p "${PROTON_STAMP%/*}" && : > "$PROTON_STAMP"
         ok "$(t "Installed Proton Mainstream for Steam")"
     else
         warn "$(t "Couldn't install Proton Mainstream; the next update will try again")"

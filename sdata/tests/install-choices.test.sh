@@ -219,5 +219,57 @@ chk "the old name is added while the repositories carry only that" \
   "-S --needed --noconfirm linux-mainstream linux-mainstream-headers"
 chk "nothing is added when neither is offered with its headers" "$(add_step "mainstream linux-mainstream" mainstream)" ""
 
+# What the choice of Protons leaves for the updater, whose one-time install and default are for
+# people who were never asked.
+STAMP="$WORK/proton/offered" STATE="$WORK/proton/home/.local/state/mainstream/proton-mainstream-default"
+proton() {  # $1 = the choice, $2 = Protons that fail to install, $3 = steam-compat-default's exit code
+  rm -rf "$WORK/proton"; mkdir -p "$WORK/proton/home"
+  env -i PATH=/usr/bin:/bin HOME="$WORK/proton/home" STAMP="$STAMP" MS_INSTALL_PROTONS="$1" FAILING="$2" \
+    SET_RC="$3" STEAM="${STEAM:-yes}" bash -c '
+    set -e
+    source "$1/sdata/lib/functions.sh"
+    eval "$(sed -n "/^function _steam_set_default()/,/^}/p; /^function _note_proton_choice()/,/^}/p; /^function setup_proton()/,/^}/p" \
+      "$1/sdata/subcmd-install/3.files.sh")"
+    REPO_ROOT=$1
+    command() { [[ "$*" == "-v steam" ]] && { [[ $STEAM == yes ]]; return; }; builtin command "$@"; }
+    x() { "$@"; }
+    # The stamp goes to a scratch file, and nothing else runs as root.
+    sudo() { [[ "$*" == "install -Dm644 /dev/null /var/lib/mainstream/proton-mainstream-offered" ]] && install -Dm644 /dev/null "$STAMP"; }
+    record_installed() { :; }
+    python3() { return "$SET_RC"; }
+    _install_proton_mainstream() { [[ " $FAILING " != *" mainstream "* ]]; }
+    _install_ge_proton() { [[ " $FAILING " != *" ge "* ]] && tool_name=GE-Proton1; }
+    _install_proton_cachyos() { [[ " $FAILING " != *" cachyos "* ]] && tool_name=proton-cachyos-1; }
+    setup_proton' bash "$ROOT" </dev/null >/dev/null 2>&1 || printf 'exit %s ' "$?"
+  printf '%s,%s' "$([[ -f "$STAMP" ]] && echo asked || echo due)" "$(cut -d' ' -f2 "$STATE" 2>/dev/null)"
+}
+chk "no Proton leaves nothing for the updater" "$(proton "" "" 0)" "asked,none"
+chk "nor does GE-Proton alone" "$(proton ge "" 0)" "asked,GE-Proton1"
+chk "nor one that failed to install" "$(proton ge ge 0)" "asked,none"
+chk "nor one Steam can't take yet" "$(proton ge "" 2)" "asked,GE-Proton1"
+chk "nor Proton Mainstream in place" "$(proton "mainstream ge" "" 0)" "asked,proton-mainstream"
+chk "Proton Mainstream that failed is still due" "$(proton mainstream mainstream 0)" "due,"
+chk "also when another Proton took its place" "$(proton "mainstream ge" mainstream 0)" "due,"
+chk "a default Steam can't take yet is still due" "$(proton mainstream "" 2)" "due,"
+chk "a PC without Steam was never asked" "$(STEAM=no proton "" "" 0)" "due,"
+
+# The updater's side of it: installed once where it was never offered, and never again after that.
+offer=$(sed -n '/^PROTON_STAMP=/,/^fi$/p' "$ROOT/sdata/update/updatems-system" | sed "s#/var/lib/mainstream/#$WORK/proton/#")
+update_proton() {  # $1 = asked when the stamp is there, $2 = installed or not, $3 = whether pacman works
+  rm -rf "$WORK/proton"; [[ "$1" != asked ]] || { mkdir -p "$WORK/proton"; : > "$WORK/proton/proton-mainstream-offered"; }
+  (
+    command() { [[ "$*" == "-v steam" ]]; }; t() { :; }; ok() { :; }; warn() { :; }
+    pacman() { [[ "$1" != -Qq || "$HAVE" == installed ]]; }
+    _pacman_needed() { printf 'installs '; [[ "$WORKS" == yes ]]; }
+    HAVE=$2 WORKS=$3; eval "$offer"
+  )
+  [[ -f "$WORK/proton/proton-mainstream-offered" ]] && echo asked || echo due
+}
+chk "the updater's stamp is the installers'" "$(grep -c "^PROTON_STAMP=$WORK/proton/proton-mainstream-offered$" <<<"$offer")" 1
+chk "an install from before it gets it once" "$(update_proton due missing yes)" "installs asked"
+chk "a failed install is tried again" "$(update_proton due missing no)" "installs due"
+chk "one already there counts as offered" "$(update_proton due installed yes)" "asked"
+chk "a removed or never picked one stays out" "$(update_proton asked missing yes)" "asked"
+
 echo "install-choices: $((CASES - FAILS))/$CASES passed"
 (( FAILS == 0 ))

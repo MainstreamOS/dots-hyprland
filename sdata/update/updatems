@@ -148,10 +148,8 @@ _steam_running() {
     return 1
 }
 
-# Once updatems-system has installed Proton Mainstream, it replaces the
-# GE-Proton the installer made Steam's default. Once only, and only over that
-# or no default at all: a tool the person picked is theirs. Steam running
-# means waiting for the next update.
+# Makes Proton Mainstream Steam's default, once, and only over the installer's GE-Proton or no default:
+# a tool the person picked is theirs, and installers that ask write the same state. Waits while Steam runs.
 PROTON_DEFAULT_STATE="$HOME/.local/state/mainstream/proton-mainstream-default"
 proton_mainstream_default() {
     [[ -e "$PROTON_DEFAULT_STATE" ]] && return 0

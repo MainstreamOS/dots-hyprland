@@ -875,6 +875,15 @@ function _steam_set_default(){
   else
     echo -e "${STY_YELLOW}[$0]: Could not patch $config_vdf, set the Proton version in Steam.${STY_RST}"
   fi
+  return "$rc"
+}
+
+function _note_proton_choice(){
+  # Updates install Proton Mainstream and make it Steam's default once, for
+  # installs from before it existed. After a choice made here, neither is due.
+  local state="$HOME/.local/state/mainstream/proton-mainstream-default"
+  try sudo install -Dm644 /dev/null /var/lib/mainstream/proton-mainstream-offered
+  mkdir -p "${state%/*}" && printf '%s %s\n' "$(date -Iseconds)" "${1:-none}" > "$state" || true
 }
 
 function setup_proton(){
@@ -884,11 +893,12 @@ function setup_proton(){
     echo -e "${STY_BLUE}[$0]: Steam not installed, skipping Proton.${STY_RST}"
     return 0
   fi
-  local steam_store="$HOME/.local/share/Steam" tool_name="" default_tool="" proton
+  local steam_store="$HOME/.local/share/Steam" tool_name="" default_tool="" proton default_rc=0
   local -a chosen=()
   read -ra chosen <<< "${MS_INSTALL_PROTONS-mainstream}"
   if (( ${#chosen[@]} == 0 )); then
     echo -e "${STY_BLUE}[$0]: No Proton was chosen; Steam keeps its own Proton.${STY_RST}"
+    _note_proton_choice
     return 0
   fi
   for proton in mainstream ge cachyos; do
@@ -901,8 +911,13 @@ function setup_proton(){
     esac
     [[ -n "$default_tool" || -z "$tool_name" ]] || default_tool=$tool_name
   done
+  [[ -z "$default_tool" ]] || _steam_set_default "$steam_store" "$default_tool" || default_rc=$?
+  # Proton Mainstream chosen but not installed, or not Steam's default yet, is
+  # still due at the next update.
+  if [[ " ${chosen[*]} " != *" mainstream "* ]] || { [[ "$default_tool" == proton-mainstream ]] && (( default_rc == 0 )); }; then
+    _note_proton_choice "$default_tool"
+  fi
   [[ -n "$default_tool" ]] || return 0
-  _steam_set_default "$steam_store" "$default_tool"
 
   # ── Link ~/.steam to the Steam data dir ────────────────────────────────────
   x mkdir -p "$HOME/.steam"
