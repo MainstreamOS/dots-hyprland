@@ -824,7 +824,7 @@ cmd_sb_after_restore() {
     log "sb-after-restore: signing could not be set up; removing the boot menu checksum so the restored system starts"
     unenroll_limine_copies || \
         die 1 "the boot loader could not be made to accept the restored boot menu; do not restart, restore the snapshot again"
-    die 5 "signing could not be set up in the restored system; turn Secure Boot off in UEFI setup, then set it up again in Settings"
+    die 5 "signing could not be set up in the restored system; turn Secure Boot off in UEFI setup"
 }
 
 cmd_sb_sign() {

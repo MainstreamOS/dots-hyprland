@@ -206,7 +206,9 @@ Singleton {
         if (code === 4)
             return Translation.tr("Couldn't install a required package. Check your internet connection and try again.");
         if (code === 3 && action === "sb-restore" && root.unsupportedText.length === 0)
-            return Translation.tr("Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.");
+            return root.antiCheatOffered
+                ? Translation.tr("Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
+                : Translation.tr("Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup.");
         if (code === 3) {
             return root.unsupportedText.length > 0
                 ? root.unsupportedText

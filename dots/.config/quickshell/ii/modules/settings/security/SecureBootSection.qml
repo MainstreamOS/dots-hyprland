@@ -172,7 +172,9 @@ ContentSection {
             materialIcon: "warning"
             text: SystemSecurity.signingKeysKept
                 ? Translation.tr("Secure Boot is on, but this restored system isn't signing its boot files. Your keys are still saved; restore signing now before a future update prevents your PC from booting.")
-                : Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
+                : SystemSecurity.antiCheatOffered
+                ? Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup, or clear the keys there and set up Secure Boot again.")
+                : Translation.tr("Secure Boot is on, but this system no longer has its signing keys (usually after restoring an older snapshot). A future update could prevent booting. Turn Secure Boot off in UEFI setup.")
         }
 
         NoticeBox {

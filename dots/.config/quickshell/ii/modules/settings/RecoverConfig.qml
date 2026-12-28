@@ -406,7 +406,9 @@ ContentPage {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: Translation.tr("Couldn't restore Secure Boot signing for this snapshot, so it can only boot with Secure Boot off. Disable Secure Boot in UEFI setup on restart, then set it up again in Settings > Gaming.")
+                    text: SystemSecurity.antiCheatOffered
+                        ? Translation.tr("Couldn't restore Secure Boot signing for this snapshot, so it can only boot with Secure Boot off. Disable Secure Boot in UEFI setup on restart, then set it up again in Settings > Gaming.")
+                        : Translation.tr("Couldn't restore Secure Boot signing for this snapshot. It won't boot with Secure Boot on, so turn Secure Boot off in UEFI setup when restarting.")
                     color: Appearance.colors.colOnLayer1
                 }
 
