@@ -325,6 +325,16 @@ _cfgmig_game_mode_tearing() {
   python3 -B "$py" --file "$file" --reset general:allow_tearing >/dev/null 2>&1 || true
 }
 
+# KDE apps kept their dark colors in Light until the palette was written into kdeglobals too. The
+# next color change does that, but someone who stays with their colors makes none.
+_cfgmig_kde_colors() {
+  local colors="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated/colors.json"
+  local py="${_CFGMIG_ROOT}/dots/.config/quickshell/ii/scripts/colors/generate_kvantum_theme.py"
+  [[ -n "$_CFGMIG_ROOT" && -f "$py" && -s "$colors" ]] || return 0
+  [[ "$(jq -r '.appearance.wallpaperTheming.enableQtApps' "$1" 2>/dev/null)" != false ]] || return 0
+  python3 -B "$py" --only-kde --colors "$colors" >/dev/null 2>&1 || true
+}
+
 config_migrations_run() {
   local hypr_only=0 cfg
   if [[ "${1:-}" == --hypr-only ]]; then hypr_only=1; shift; fi
@@ -345,6 +355,7 @@ config_migrations_run() {
     _cfgmig_titlebars
     _cfgmig_game_mode_tearing
     (( hypr_only )) || _cfgmig_config_json "$cfg"
+    (( hypr_only )) || _cfgmig_kde_colors "$cfg"
     _cfgmig_say_notes
   ) || true
   return 0

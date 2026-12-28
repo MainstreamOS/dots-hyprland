@@ -121,6 +121,8 @@ function install_file(){
     warning_overwrite
     if [[ "$t" == *-flags.conf ]] && merged=$(flags_with_camera "$s" "$t"); then
       s="$merged"
+    elif [[ "$t" == */kdeglobals ]] && merged=$(kdeglobals_with_own_colors "$s" "$t"); then
+      s="$merged"
     fi
   fi
   v cp_file "$s" "$t"

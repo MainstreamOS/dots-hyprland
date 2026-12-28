@@ -388,10 +388,21 @@ _install_repo_file() {
 # that path, which means the user never changed it. EXP_BASE_BLOBS holds the
 # blob of each path in the releases the update starts from (exp_base_load).
 exp_home_is_stock() {
-  local home_file="$1" repo_rel="$2" blob
+  local home_file="$1" repo_rel="$2" blob base merged rc=1
   [[ -n "${EXP_BASE_BLOBS[$repo_rel]:-}" && -f "$home_file" ]] || return 1
   blob=$(git -C "$REPO_ROOT" hash-object --no-filters -- "$home_file" 2>/dev/null) || return 1
-  [[ " ${EXP_BASE_BLOBS[$repo_rel]} " == *" ${blob} "* ]]
+  [[ " ${EXP_BASE_BLOBS[$repo_rel]} " != *" ${blob} "* ]] || return 0
+  # The colors in kdeglobals come from the wallpaper, so a copy that differs only there is stock too.
+  [[ "$repo_rel" == */kdeglobals ]] && base=$(mktemp) || return 1
+  for blob in ${EXP_BASE_BLOBS[$repo_rel]}; do
+    git -C "$REPO_ROOT" cat-file blob "$blob" >"$base" 2>/dev/null || continue
+    merged=$(kdeglobals_with_own_colors "$base" "$home_file") || continue
+    ! cmp -s "$merged" "$home_file" || rc=0
+    rm -f "$merged"
+    (( rc )) || break
+  done
+  rm -f "$base"
+  return $rc
 }
 
 # The unattended backup-and-replace. A file still as the last release shipped
@@ -1394,6 +1405,8 @@ apply_repo_file() {
     if [[ "$home_file" == *-flags.conf ]] && merged=$(flags_with_camera "$repo_file" "$home_file"); then
       repo_file="$merged"
     elif [[ "$home_file" == */hypr/hypridle.conf ]] && merged=$(hypridle_with_own_times "$repo_file" "$home_file"); then
+      repo_file="$merged"
+    elif [[ "$home_file" == */kdeglobals ]] && merged=$(kdeglobals_with_own_colors "$repo_file" "$home_file"); then
       repo_file="$merged"
     fi
     if cmp -s "$repo_file" "$home_file"; then

@@ -119,14 +119,14 @@ apply_anyterm() {
 }
 
 apply_kvantum() {
-  # Kvantum paints Qt widgets from a static SVG and its own [GeneralColors];
-  # neither follows the palette, so both are re-derived from it.
+  # Kvantum doesn't follow the palette by itself, so its theme is made from it. Not from
+  # material_colors.scss, which stays dark for the terminals in Light.
   if [ ! -f "$SCRIPT_DIR/generate_kvantum_theme.py" ]; then
     echo "Generator not found for Kvantum theme. Skipping that."
     return
   fi
   python3 "$SCRIPT_DIR/generate_kvantum_theme.py" \
-    --scss "$STATE_DIR/user/generated/material_colors.scss"
+    --colors "$STATE_DIR/user/generated/colors.json"
 }
 
 apply_term() {

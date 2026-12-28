@@ -526,6 +526,28 @@ function dedup_and_sort_listfile(){
   fi
 }
 
+# Prints the path of a copy of a release's kdeglobals with the wallpaper's colors from the home copy.
+# Returns 1 when there is nothing to carry over, or when that copy names a scheme picked in KDE.
+kdeglobals_with_own_colors() {
+  local repo_file="$1" home_file="$2" tmp
+  grep -qxF 'ColorScheme=MaterialYouDark' "$home_file" 2>/dev/null || return 1
+  tmp=$(mktemp) || return 1
+  if cp -p "$repo_file" "$tmp" && awk -F= '
+      FNR == 1 { release = (FILENAME == ARGV[2]); group = "" }
+      /^\[/ { group = $0 }
+      group ~ /^\[Color(s|Effects):/ && /^((Background|Foreground|Decoration)[A-Za-z]+|Color)=#/ {
+        if (!release) color[group, $1] = $0
+        else if ((group, $1) in color) { print color[group, $1]; next }
+      }
+      release
+    ' "$home_file" "$repo_file" >"$tmp" && ! cmp -s "$repo_file" "$tmp"; then
+    printf '%s' "$tmp"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
 # Prints the path of a copy of a release's hypridle.conf with the times in the home copy, which Settings
 # writes there, and the waits gpu-config.sh adds for NVIDIA. Returns 1 when there is nothing to carry over.
 hypridle_with_own_times() {
