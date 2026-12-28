@@ -37,7 +37,7 @@ tryRequire("custom.env")
 if not dontLoadDefaultExecs    then require("hyprland.execs") end
 if not dontLoadDefaultGeneral  then require("hyprland.general") end
 if not dontLoadDefaultRules    then require("hyprland.rules") end
-if not dontLoadDefaultRules    then require("hyprland.games") end
+if not dontLoadDefaultRules    then tryRequire("hyprland.games") end
 if not dontLoadDefaultColors   then require("hyprland.colors") end
 if not dontLoadDefaultKeybinds then require("hyprland.keybinds") end
 
