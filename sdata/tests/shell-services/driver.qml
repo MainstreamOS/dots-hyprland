@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs
 import qs.services
+import qs.services.settings
 import qs.modules.common
 
 // Runs one case of shell-services.test.py against the real services, offscreen. Each case is a
@@ -243,6 +244,20 @@ ShellRoot {
         }});
     }
 
+    function foldersCase() {
+        const names = ["$(hyprctl ran)", "`hyprctl ran`", 'a" ]; hyprctl ran; [ "', "plain folder"];
+        t.step({ until: () => Config.ready, then: () => {
+            for (const name of names) Quickshell.execDetached(["mkdir", "-p", `${t.ctl}/${name}`]);
+        }});
+        for (const name of names) {
+            t.step({ after: 300, then: () => Wallpapers.setDirectory(`${t.ctl}/${name}`) });
+            t.step({ after: 300, then: () => {
+                t.eq(decodeURIComponent(String(Wallpapers.directory)), `file://${t.ctl}/${name}`, "the wallpaper picker opens the folder");
+                t.eq(t.calls("hyprctl ran").length, 0, `and runs nothing in its name: ${name}`);
+            }});
+        }
+    }
+
     function gpuCase() {
         t.step({ until: () => Config.ready, then: () => { GpuUsage.islandWatchers = 1; } });
         t.step({ until: () => GpuUsage.dGpuAvailable, then: () => {
@@ -325,6 +340,7 @@ ShellRoot {
             "phone": t.phoneCase,
             "gpu": t.gpuCase,
             "notices": t.noticesCase,
+            "folders": t.foldersCase,
         };
         if (!cases[t.caseName]) {
             t.fail(`no case named "${t.caseName}"`);

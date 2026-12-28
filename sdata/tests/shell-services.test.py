@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shell services that poll or start processes (HyprlandData, TimerService, DateTime,
 ResourceUsage, PhoneCalls, GpuUsage) run only as often as what they show needs, and PluginNotices
-says once that a plugin is missing and once that it's back.
+says once that a plugin is missing and once that it's back. Wallpapers opens a folder whatever its name.
 
 The cases in shell-services/driver.qml run against the real services in Quickshell, started
 offscreen with an empty environment, a home of its own, no session or system bus, and a PATH that
@@ -30,8 +30,8 @@ QUIET = ['sudo', 'pkexec', 'run0', 'pacman', 'systemctl', 'quickshell', 'qs', 'n
          'git', 'pidof', 'cava', 'lscpu', 'ddcutil', 'brightnessctl', 'nvidia-smi', 'lspci',
          'intel_gpu_top', 'pw-play', 'paplay', 'ffplay', 'wpctl', 'pactl', 'setxkbmap', 'id',
          'pkill', 'pgrep', 'loginctl', 'flock', 'setsid', 'systemd-inhibit', 'checkupdates']
-CASES = ['hyprland', 'stopwatch', 'uptime', 'disk', 'phone', 'gpu', 'notices']
-WATCHED = re.compile(r'svctest|HyprlandData|TimerService|DateTime|ResourceUsage|PhoneCalls|GpuUsage|Cava|PluginNotices')
+CASES = ['hyprland', 'stopwatch', 'uptime', 'disk', 'phone', 'gpu', 'notices', 'folders']
+WATCHED = re.compile(r'svctest|HyprlandData|TimerService|DateTime|ResourceUsage|PhoneCalls|GpuUsage|Cava|PluginNotices|Wallpapers')
 
 
 class Bench:
