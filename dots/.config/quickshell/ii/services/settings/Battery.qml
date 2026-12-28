@@ -97,9 +97,26 @@ Singleton {
     }
 
     onIsSuspendingAndNotChargingChanged: {
-        if (root.available && isSuspendingAndNotCharging) {
-            Quickshell.execDetached(["bash", "-c", `systemctl suspend || loginctl suspend`]);
+        if (root.available && isSuspendingAndNotCharging)
+            suspender.running = true;
+        else
+            suspendRetry.stop();
+    }
+
+    // Refused while an update holds sleep off, so it's asked again for as long as the
+    // battery is this low. Once it has worked, the next one waits for a new low.
+    Process {
+        id: suspender
+        command: ["bash", "-c", "systemctl suspend || loginctl suspend"]
+        onExited: exitCode => {
+            if (exitCode !== 0 && root.isSuspendingAndNotCharging)
+                suspendRetry.restart();
         }
+    }
+    Timer {
+        id: suspendRetry
+        interval: 30000
+        onTriggered: suspender.running = true
     }
 
     onIsFullAndChargingChanged: {

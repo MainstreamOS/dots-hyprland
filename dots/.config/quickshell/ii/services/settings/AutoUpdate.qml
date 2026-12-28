@@ -1020,6 +1020,12 @@ Singleton {
 
     // ---- launch and result ----
 
+    // The charge at which this PC suspends on battery, in percent; 0 when it never does.
+    function suspendLevel() {
+        return root.main && Battery.available && !Battery.testMode && Battery.allowAutomaticSuspend
+            ? Config.options.battery.suspend : 0;
+    }
+
     function launch(now, facts) {
         if (root.launching || record.runSlot > 0 || record.pendingSlot <= 0)
             return;
@@ -1049,6 +1055,7 @@ Singleton {
             launcher.gaveUp = false;
             launcher.command = ["bash", Quickshell.shellPath("scripts/update/auto-update-launch.sh"),
                 Directories.updateStateDir, String(slot)].concat(root.helperFlags(finishing));
+            launcher.environment = { MAINSTREAM_SUSPEND_LEVEL: String(root.suspendLevel()) };
             launcher.running = true;
         });
         root.save();

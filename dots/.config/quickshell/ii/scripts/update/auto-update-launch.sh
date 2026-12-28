@@ -7,6 +7,9 @@
 # The tag comes back in the run's result (auto-update-result.sh), so the
 # scheduler can tell which of its launches a result belongs to.
 #
+# MAINSTREAM_SUSPEND_LEVEL is the charge at which the shell suspends on battery, in
+# percent. At that level the update stops holding sleep off; 0 or unset, never.
+#
 # Exit codes:
 #   0    started
 #   2    could not be launched
@@ -26,6 +29,8 @@ here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # Tests keep the system's files under a folder of their own.
 root=""; (( EUID )) && root="${MAINSTREAM_AUTO_UPDATE_TEST_ROOT:-}"
 entry="$root/usr/lib/mainstream/auto-update"
+level="${MAINSTREAM_SUSPEND_LEVEL:-0}"
+[[ "$level" =~ ^[0-9]+$ ]] || level=0
 
 # Asked first, and the answer is final: the launch below begins by wiping the
 # last run's record, which a start that is then refused must leave to be read.
@@ -51,7 +56,16 @@ rc=$?
 # reach of Stop's signal; refused, the run goes on without it.
 setsid -f systemd-inhibit --no-ask-password --what=sleep --mode=block --who="Mainstream OS" --why="Installing updates" \
     bash -c '
-        live="$1"; pidf="$2"; exitf="$3"
+        live="$1"; pidf="$2"; exitf="$3"; level="$4"
+        # Discharging, and down to the level the shell suspends at.
+        battery_out() {
+            local kind charge state
+            { read -r kind charge && read -r kind state; } < <(busctl --system --timeout=3 get-property \
+                org.freedesktop.UPower /org/freedesktop/UPower/devices/DisplayDevice \
+                org.freedesktop.UPower.Device Percentage State 2>/dev/null) || return 1
+            charge="${charge%.*}"
+            [[ "$state" == [23] && "$charge" =~ ^[0-9]+$ ]] && (( charge <= level ))
+        }
         # The pid file is written a moment after the launcher returns. A run
         # that is already over has left its exit code instead.
         for ((i = 0; i < 30; i++)); do
@@ -64,11 +78,13 @@ setsid -f systemd-inhibit --no-ask-password --what=sleep --mode=block --who="Mai
         while (( misses < 2 )); do
             if bash "$live" "$pidf" >/dev/null 2>&1; then
                 misses=0
+                # Kept awake, the PC would lose power mid-update. Not while pacman installs.
+                (( level > 0 )) && battery_out && ! pidof pacman >/dev/null && exit 0
                 sleep 5
             else
                 misses=$((misses + 1))
                 sleep 2
             fi
         done
-    ' bash "$here/update-live.sh" "$dir/update.pid" "$dir/update.exit" </dev/null >/dev/null 2>&1
+    ' bash "$here/update-live.sh" "$dir/update.pid" "$dir/update.exit" "$level" </dev/null >/dev/null 2>&1
 exit 0
