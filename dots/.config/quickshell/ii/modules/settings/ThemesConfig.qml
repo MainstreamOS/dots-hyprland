@@ -969,6 +969,12 @@ def entry(tar, name, obj):
     info.mode = 0o644
     tar.addfile(info, io.BytesIO(blob))
 
+# tar would record the login name and ids of whoever exports.
+def nameless(info):
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    return info
+
 raw = json.load(open(os.path.join(theme_dir, "config.json")))
 images = slideshow_images(slideshow_folder(raw)) if include else []
 cfg = portable(raw)
@@ -990,9 +996,9 @@ with tarfile.open(out_path, "w:gz", compresslevel=1, dereference=True) as tar:
     for n in sorted(os.listdir(theme_dir)):
         p = os.path.join(theme_dir, n)
         if os.path.isfile(p) and (n in KEEP or (n.startswith("wallpaper.") and (not own_wp or n == own_wp))):
-            tar.add(p, arcname=n)
+            tar.add(p, arcname=n, filter=nameless)
     for p in images:
-        tar.add(p, arcname="slideshow/" + os.path.basename(p))
+        tar.add(p, arcname="slideshow/" + os.path.basename(p), filter=nameless)
     ANIM_OK = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
     adir = os.path.join(theme_dir, "animations")
     if os.path.isdir(adir):
@@ -1000,7 +1006,7 @@ with tarfile.open(out_path, "w:gz", compresslevel=1, dereference=True) as tar:
             p = os.path.join(adir, n)
             stem = n[:-4] if n.endswith(".lua") else ""
             if stem and all(c in ANIM_OK for c in stem) and os.path.isfile(p) and os.path.getsize(p) <= 262144:
-                tar.add(p, arcname="animations/" + n)
+                tar.add(p, arcname="animations/" + n, filter=nameless)
 print("OK|" + out_path)
 ` +
             `PY\n`
