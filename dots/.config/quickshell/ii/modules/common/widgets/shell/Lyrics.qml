@@ -87,8 +87,8 @@ Item {
                 color: root.dimColor
                 font.pixelSize: Appearance.font.pixelSize.small
                 text: root.unreachable
-                    ? (LyricsService.isYoutube ? Translation.tr("Couldn't reach YouTube") : Translation.tr("Couldn't reach LRCLIB"))
-                    : (LyricsService.isYoutube ? Translation.tr("No captions") : Translation.tr("No lyrics found"))
+                    ? (LyricsService.source === "youtube" ? Translation.tr("Couldn't reach YouTube") : Translation.tr("Couldn't reach LRCLIB"))
+                    : (LyricsService.isYoutube ? Translation.tr("No lyrics or captions found") : Translation.tr("No lyrics found"))
             }
             StyledText {
                 Layout.alignment: Qt.AlignHCenter

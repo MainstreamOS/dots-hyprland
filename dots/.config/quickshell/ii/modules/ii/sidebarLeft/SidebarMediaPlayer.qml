@@ -752,7 +752,7 @@ Item {
                         Config.options.sidebar.media.showLyrics = !Config.options.sidebar.media.showLyrics;
                     }
                     StyledToolTip {
-                        text: LyricsService.isYoutube ? Translation.tr("Captions") : Translation.tr("Lyrics")
+                        text: LyricsService.source === "youtube" ? Translation.tr("Captions") : Translation.tr("Lyrics")
                     }
                 }
 

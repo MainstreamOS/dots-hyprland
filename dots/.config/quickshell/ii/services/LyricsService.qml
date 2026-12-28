@@ -8,10 +8,10 @@ import Quickshell.Services.Mpris
 import qs.modules.common
 import qs.modules.common.functions
 
-// Synced lyrics from LRCLIB for whatever the active player is playing. The
-// song's title and artist leave the machine only while a lyrics view is on
-// screen: each Lyrics view counts itself in through addViewer while it is
-// shown, and with nobody counted in nothing is looked up at all.
+// Synced lyrics from LRCLIB, or a YouTube video's captions, for whatever the
+// active player is playing. What that is leaves the machine only while a
+// lyrics view is on screen: each Lyrics view counts itself in through addViewer
+// while it is shown, and with nobody counted in nothing is looked up at all.
 Singleton {
     id: root
 
@@ -48,6 +48,11 @@ Singleton {
         return match ? match[1] : "";
     }
     readonly property bool isYoutube: root.youtubeId !== ""
+    readonly property bool isYoutubeMusic: root.isYoutube && /^https?:\/\/music\.youtube\.com\//.test(root.trackUrl)
+    // The service the status is about, lrclib or youtube: the one that answered,
+    // or the one asked first while there is no answer.
+    property string answeredBy: ""
+    readonly property string source: root.answeredBy || (root.isYoutube && !root.isYoutubeMusic ? "youtube" : "lrclib")
     // Which song the lyrics belong to, and what answers are filed under. A
     // player change and a track change both come down to this changing. The
     // length is left out: some players only learn it once the song is under
@@ -102,7 +107,8 @@ Singleton {
         return result
     }
 
-    function show(key, status, lines) {
+    function show(key, status, lines, source = "") {
+        root.answeredBy = source;
         root.loadedKey = key;
         root.lyricsLines = lines;
         root.activeIndex = -1;
@@ -126,16 +132,16 @@ Singleton {
     }
 
     // An answer already had, or a pause LRCLIB asked for, settles a song
-    // without a request.
+    // without a request. A video's captions can still be asked for meanwhile.
     function answerFromMemory(key) {
         const known = root.cache.get(key);
         if (known) {
             root.remember(key, known);
-            root.show(key, known.status, known.lines);
+            root.show(key, known.status, known.lines, known.source);
             return true;
         }
-        if (root.retryAt > Date.now()) {
-            root.show(key, "rate_limited", []);
+        if (!root.isYoutube && root.retryAt > Date.now()) {
+            root.show(key, "rate_limited", [], "lrclib");
             root.retryWhenAllowed();
             return true;
         }
@@ -165,11 +171,12 @@ Singleton {
             StringUtils.cleanMusicTitle(root.trackTitle) || root.trackTitle,
             root.trackArtist,
             String(Math.round(root.trackLength)),
-            root.youtubeId
+            root.youtubeId,
+            root.isYoutubeMusic ? "music" : ""
         ]);
     }
 
-    // Asks again for the song on show after LRCLIB could not be reached.
+    // Asks again for the song on show after a service could not be reached.
     function retry() {
         if (root.status === "offline" || root.status === "rate_limited") {
             retryTimer.stop();
@@ -268,7 +275,7 @@ Singleton {
         lyricsProc.requestKey = next.key;
         lyricsProc.answered = false;
         lyricsProc.stopping = false;
-        lyricsProc.command = next.command;
+        lyricsProc.command = next.command.concat(String(root.retryAt));
         retryTimer.stop();
         lyricsProc.running = true;
         watchdog.restart();
@@ -281,24 +288,26 @@ Singleton {
             const seconds = parseInt(trimmed.split("§")[1]);
             root.retryAt = Date.now() + (isNaN(seconds) ? 60 : Math.max(1, seconds)) * 1000;
             if (key === root.loadedKey) {
-                root.show(key, "rate_limited", []);
+                root.show(key, "rate_limited", [], "lrclib");
                 root.scheduleRetry(key);
             }
             return;
         }
         const current = key === root.trackKey && key === root.loadedKey;
-        if (trimmed === "no_info" || trimmed === "offline") {
+        const parts = trimmed.split("§")
+        if (parts[0] === "no_info" || parts[0] === "offline") {
             if (current) {
-                root.show(key, trimmed, []);
-                if (trimmed === "offline")
+                root.show(key, parts[0], [], parts[1]);
+                if (parts[0] === "offline")
                     root.scheduleRetry(key);
             }
             return;
         }
 
         let lines = []
+        let source = ""
         if (trimmed !== "not_found") {
-            const parts = trimmed.split("§")
+            source = parts.pop()
             if (parts.length < 3) return
             if (parts[parts.length - 1].trim() !== "ok") return
 
@@ -312,11 +321,11 @@ Singleton {
         // Kept even when the song has moved on since it was asked about, so
         // coming back to it does not ask again.
         const status = lines.length > 0 ? "ok" : "not_found";
-        root.remember(key, { status: status, lines: lines });
+        root.remember(key, { status: status, lines: lines, source: source });
         if (current) {
             retryTimer.stop();
             root.retryCount = 0;
-            root.show(key, status, lines);
+            root.show(key, status, lines, source);
         }
     }
 

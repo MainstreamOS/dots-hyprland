@@ -1,0 +1,49 @@
+#!/usr/bin/python3
+"""Stands in for curl in lyrics.test.py: answers as LRCLIB or YouTube would from
+$LYR_CTL/answers.json, logs which one was asked, and never opens a connection."""
+import json
+import os
+from pathlib import Path
+import sys
+import urllib.parse
+
+CTL = Path(os.environ['LYR_CTL'])
+ANSWERS = json.loads((CTL / 'answers.json').read_text())
+
+
+def log(name, line):
+    with open(CTL / name, 'a') as f:
+        f.write(line + '\n')
+
+
+def reply(body='', code=200, retry_after=''):
+    print(f'{body}\n{code}\n{retry_after}', end='')
+    sys.exit(0)
+
+
+url = urllib.parse.urlsplit(sys.argv[-1])
+query = dict(urllib.parse.parse_qsl(url.query))
+if url.hostname == 'www.youtube.com' and url.path == '/youtubei/v1/player':
+    video = json.loads(sys.argv[sys.argv.index('--data-raw') + 1])['videoId']
+    log('calls.log', f'youtube {video}')
+    answer = ANSWERS['youtube'].get(video, 'none')
+    if answer == 'fail':
+        sys.exit(7)
+    tracks = [{'baseUrl': f'https://www.youtube.com/api/timedtext?v={video}', 'languageCode': 'en'}]
+    reply(json.dumps({'captions': {'playerCaptionsTracklistRenderer': {'captionTracks': tracks}}}
+                     if answer == 'captions' else {}))
+if url.hostname == 'www.youtube.com' and url.path == '/api/timedtext':
+    reply('<timedtext><body><p t="0">caption one</p><p t="2000">caption two</p></body></timedtext>')
+if url.hostname == 'lrclib.net' and url.path in ('/api/get', '/api/search'):
+    log('calls.log', f'lrclib {query["track_name"]}')
+    answer = ANSWERS['lrclib'].get(query['track_name'], 'none')
+    if answer == 'fail':
+        sys.exit(7)
+    if answer == 'limit':
+        reply(code=429, retry_after='30')
+    records = [] if answer == 'none' else [{'syncedLyrics': '[00:00.00]line one\n[00:02.00]line two', **answer}]
+    if url.path == '/api/search':
+        reply(json.dumps(records))
+    reply(code=404)
+log('refused.log', sys.argv[-1])
+sys.exit(99)

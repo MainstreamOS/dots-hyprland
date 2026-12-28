@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Synced lyrics for one song from LRCLIB (https://lrclib.net) or YouTube captions.
 
-Usage: lyrics.py <title> <artist> <duration in seconds, 0 when unknown> [youtube_id]
+Usage: lyrics.py <title> <artist> <duration in seconds, 0 when unknown>
+                 [youtube_id] [music, for a song on YouTube Music]
+                 [time in ms since the epoch before which LRCLIB wants no requests]
 
-Prints a single line:
-    <time>§<text>§<time>§<text>§...§ok    the song's synced lyrics or captions
-    not_found                             no synced lyrics or captions found
-    no_info                               the title or the artist is missing
-    offline                               the service could not be reached
-    rate_limited§<seconds>                LRCLIB asked for no requests until then
+A YouTube video's captions come first and LRCLIB second. On YouTube Music it is
+the other way around.
+
+Prints a single line, where <source> is lrclib or youtube:
+    <time>§<text>§<time>§<text>§...§ok§<source>    the song's synced lyrics or captions
+    not_found                      no synced lyrics or captions found
+    no_info                        the title or the artist is missing
+    offline§<source>               the service could not be reached
+    rate_limited§<seconds>         LRCLIB asked for no requests until then. When
+                                   captions were found, they follow on a second line.
 """
 import email.utils
 import html
@@ -144,7 +150,25 @@ def _is_match(record, title: str, artist: str) -> bool:
     return title_match and artist_match
 
 
-def fetch_lrclib(title: str, artist: str, duration: float) -> list:
+def _words(text) -> list:
+    return re.findall(r"\w+", (text or "").casefold())
+
+
+def _is_same_song(record, title: str, channel: str) -> bool:
+    """_is_match for an ordinary video, which may only share a word with a song."""
+    if not isinstance(record, dict) or not record.get("syncedLyrics"):
+        return False
+    name, artist = _words(record.get("trackName")), _words(record.get("artistName"))
+    video, uploader = _words(title), _words(channel)
+    if not name or not artist or not uploader:
+        return False
+    if video in (artist + name, name + artist):
+        return True
+    return video == name and (set(artist) <= set(uploader) or set(uploader) <= set(artist)
+                              or "".join(uploader) == "".join(artist) + "vevo")
+
+
+def fetch_lrclib(title: str, artist: str, duration: float, is_match=_is_match) -> list:
     """Asks for the exact song first and searches once only if that fails.
 
     LRCLIB tells versions of a song apart by their length, so without one
@@ -158,11 +182,11 @@ def fetch_lrclib(title: str, artist: str, duration: float) -> list:
         record = _get("get", params, user_agent)
         if isinstance(record, dict) and record.get("instrumental"):
             return []
-        if _is_match(record, title, artist):
+        if is_match(record, title, artist):
             return _parse_lrc(record["syncedLyrics"])
     results = _get("search", {"track_name": title, "artist_name": artist}, user_agent)
     if isinstance(results, list):
-        record = next((r for r in results if _is_match(r, title, artist)), None)
+        record = next((r for r in results if is_match(r, title, artist)), None)
         if record:
             return _parse_lrc(record["syncedLyrics"])
     return []
@@ -252,37 +276,52 @@ def fetch_youtube_captions(video_id: str) -> list:
 
 
 def main():
-    youtube_id = sys.argv[4].strip() if len(sys.argv) >= 5 else ""
-    if not youtube_id and (len(sys.argv) < 4 or not sys.argv[1] or not sys.argv[2]):
-        print("no_info", flush=True)
-        return
-    title = sys.argv[1] if len(sys.argv) > 1 else ""
-    artist = sys.argv[2] if len(sys.argv) > 2 else ""
+    title, artist, length, youtube_id, music, retry_at = (sys.argv[1:] + [""] * 6)[:6]
     try:
-        duration = float(sys.argv[3]) if len(sys.argv) > 3 else 0
+        duration = float(length)
     except ValueError:
         duration = 0
-    try:
-        lines = fetch_youtube_captions(youtube_id) if youtube_id else fetch_lrclib(title, artist, duration)
-    except RateLimited as limit:
-        print(f"rate_limited§{limit.seconds}", flush=True)
+
+    def ask_lrclib():
+        pause = float(retry_at or 0) / 1000 - time.time()
+        if pause > 0:
+            raise RateLimited(math.ceil(pause))
+        return fetch_lrclib(title, artist, duration, _is_same_song if youtube_id and not music else _is_match)
+
+    sources = []
+    if youtube_id:
+        sources.append(("youtube", lambda: fetch_youtube_captions(youtube_id)))
+    if title and artist:
+        sources.insert(0 if music else len(sources), ("lrclib", ask_lrclib))
+    if not sources:
+        print("no_info", flush=True)
         return
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        # Unreachable, timed out, a server error or an answer that was not
-        # JSON: nothing says the song has no lyrics.
-        detail = str(error) if isinstance(error, RequestFailure) else type(error).__name__
-        print(f"Lyrics lookup failed: {detail}", file=sys.stderr, flush=True)
-        print("offline", flush=True)
-        return
-    if not lines:
-        print("not_found", flush=True)
-        return
-    parts = []
-    for line in lines:
-        parts.append(str(line["time"]))
-        parts.append(line["text"].replace("§", ""))
-    parts.append("ok")
-    print("§".join(parts), flush=True)
+
+    answer = "not_found"
+    for source, ask in sources:
+        try:
+            lines = ask()
+        except RateLimited as limit:
+            answer = f"rate_limited§{limit.seconds}"
+            continue
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            # Unreachable, timed out, a server error or an answer that was not
+            # JSON: nothing says the song has no lyrics.
+            detail = str(error) if isinstance(error, RequestFailure) else type(error).__name__
+            print(f"Lyrics lookup failed: {detail}", file=sys.stderr, flush=True)
+            if answer == "not_found":
+                answer = f"offline§{source}"
+            continue
+        if lines:
+            if answer.startswith("rate_limited"):
+                print(answer)
+            parts = []
+            for line in lines:
+                parts.append(str(line["time"]))
+                parts.append(line["text"].replace("§", ""))
+            print("§".join([*parts, "ok", source]), flush=True)
+            return
+    print(answer, flush=True)
 
 
 if __name__ == "__main__":
