@@ -2,8 +2,9 @@
 """The update helper's automatic run: it never hands --edge to the system half, since an app in
 the account picks the flags of a run, and topgrade's root steps are noted and left for a manual
 update instead of going to sudo, which has no rule then, or to a password prompt nobody
-answers. Blocks of the helper are lifted out and run with every privileged tool on PATH
-replaced by a stub that only records being reached."""
+answers. It also stops when the page asks, notes that it ended, and clears its build caches.
+Blocks of the helper are lifted out and run with every privileged tool on PATH replaced by a
+stub that only records being reached."""
 import getpass
 import os
 import pathlib
@@ -202,6 +203,36 @@ class LeftoverLockTests(unittest.TestCase):
     def test_without_fuser_the_lock_stays(self):
         self.start(before='fuser() { return 127; }\n')
         self.assertTrue(self.lock.exists())
+
+
+class BuildHomeTests(unittest.TestCase):
+    KEPT = ('.cache/yay/tool/.git/HEAD', '.cache/yay/tool/PKGBUILD', '.cache/yay/vcs.json', '.cache/paru/clone/app/.git/HEAD',
+            '.cache/paru/clone/app/PKGBUILD', '.cache/paru/aur.txt', '.gnupg/pubring.kbx', '.config/yay/config.json',
+            '.local/state/paru/devel.toml')
+    GONE = ('.cache/yay/tool/src/go/mod/x.go', '.cache/yay/tool/tool-1.pkg.tar.zst', 'go/pkg/mod/a@v1/a.go', '.cargo/registry/b',
+            '.npm/_cacache/c', '.cache/go-build/d', '.cache/electron/e.zip', '.local/share/pnpm/f', '.bash_history', '-rf')
+
+    def test_what_builds_download_goes_and_what_the_next_one_needs_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp) / 'home'
+            home.mkdir()
+            for tree in ('.cache/yay/tool', '.cache/paru/clone/app'):
+                subprocess.run(['git', 'init', '-q', str(home / tree)], check=True, timeout=30)
+                (home / tree / 'PKGBUILD').write_text('x\n')
+                subprocess.run(['git', '-C', str(home / tree), 'add', 'PKGBUILD'], check=True, timeout=30)
+            for name in self.KEPT + self.GONE:
+                (home / name).parent.mkdir(parents=True, exist_ok=True)
+                if not (home / name).exists():
+                    (home / name).write_text('x\n')
+            # As Go leaves its module cache.
+            for folder in ('go/pkg/mod/a@v1', '.cache/yay/tool/src/go/mod'):
+                (home / folder).chmod(0o555)
+            subprocess.run(['bash', '-c', 'as_build() { ( cd -- "$BUILD_HOME" && exec "$@" ); }\n'
+                            + function(SOURCE, 'clean_build_trees') + 'clean_build_trees\n'], check=True, timeout=30,
+                           env={'PATH': '/usr/bin:/bin', 'HOME': str(home), 'BUILD_HOME': str(home)})
+            self.assertEqual([n for n in self.KEPT if not (home / n).exists()], [])
+            self.assertEqual([n for n in self.GONE if (home / n).exists()], [])
+            self.assertEqual(sorted(p.name for p in home.iterdir()), ['.cache', '.config', '.gnupg', '.local'])
 
 
 if __name__ == '__main__':

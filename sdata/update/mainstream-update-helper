@@ -581,12 +581,15 @@ aur_step() {
 
 # What the AUR helpers leave behind once a package is installed (downloads, work trees and
 # packages that run to gigabytes) sits where Settings > Storage cannot show it, so it goes.
-# Each package's clone stays, so the next build only fetches what changed.
+# Each package's clone stays, so the next build only fetches what changed, as do signing keys
+# and the AUR helpers' own records. Go makes its module cache read-only.
 clean_build_trees() {
-    as_build /bin/bash -c '
+    as_build /bin/bash -O extglob -O dotglob -O nullglob -c '
+        find . -type d ! -perm -u=w -exec chmod u+w {} +
         for d in .cache/yay/*/ .cache/paru/clone/*/; do
             [[ -d "$d.git" ]] && git -C "$d" clean -ffdxq
         done
+        rm -rf -- !(.cache|.config|.gnupg|.local) .cache/!(yay|paru) .local/!(state)
         exit 0' >/dev/null 2>&1
 }
 
