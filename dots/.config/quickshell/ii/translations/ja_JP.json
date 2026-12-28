@@ -1217,7 +1217,7 @@
   "Hide": "隠す",
   "Horizontal": "水平",
   "Host and share/path are required.": "ホストと共有名／パスを入力してください。",
-  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control it's audio, move to another workspace, pin or unpin, and close every window at once.": "ドックにポインターを合わせるとアイコンが拡大します。起動中のアプリをクリックするとウィンドウをプレビューでき、プレビューをクリックするとそのワークスペースに移動します。右クリックでメニューが開き、新規ウィンドウ、音量調整、別のワークスペースへの移動、ピン留めやピン留め解除、全ウィンドウの一括終了など、よく使う操作を選べます。",
+  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control its audio, move to another workspace, pin or unpin, and close every window at once.": "ドックにポインターを合わせるとアイコンが拡大します。起動中のアプリをクリックするとウィンドウをプレビューでき、プレビューをクリックするとそのワークスペースに移動します。右クリックでメニューが開き、新規ウィンドウ、音量調整、別のワークスペースへの移動、ピン留めやピン留め解除、全ウィンドウの一括終了など、よく使う操作を選べます。",
   "How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.": "概要でのワークスペースプレビューの縮小率です。値が小さいほど多くのワークスペースを表示できます。既定値は 50% です。",
   "If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.": "Qt の更新で Quickshell の ABI 互換性が失われた場合、他の更新処理がすべて終了した後に、該当するパッケージを自動で再ビルドします。",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "複数のモニターのうち一つだけに通知を表示するには、有効にして下にモニター名（例：eDP-1）を入力してください",

@@ -1217,7 +1217,7 @@
   "Hide": "숨기기",
   "Horizontal": "가로",
   "Host and share/path are required.": "호스트와 공유 이름/경로를 입력해야 합니다.",
-  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control it's audio, move to another workspace, pin or unpin, and close every window at once.": "독에 포인터를 올리면 아이콘이 확대됩니다. 실행 중인 앱을 클릭하면 창을 미리 볼 수 있고, 미리 보기를 클릭하면 해당 작업 공간으로 바로 이동합니다. 오른쪽 클릭 메뉴에서 새 창 열기, 오디오 조절, 다른 작업 공간으로 이동, 고정 및 해제, 모든 창 닫기 등의 주요 동작을 사용할 수 있습니다.",
+  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control its audio, move to another workspace, pin or unpin, and close every window at once.": "독에 포인터를 올리면 아이콘이 확대됩니다. 실행 중인 앱을 클릭하면 창을 미리 볼 수 있고, 미리 보기를 클릭하면 해당 작업 공간으로 바로 이동합니다. 오른쪽 클릭 메뉴에서 새 창 열기, 오디오 조절, 다른 작업 공간으로 이동, 고정 및 해제, 모든 창 닫기 등의 주요 동작을 사용할 수 있습니다.",
   "How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.": "개요에서 작업 공간 미리 보기를 줄이는 비율입니다. 낮을수록 화면에 더 많이 표시됩니다. 기본값은 50%입니다.",
   "If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.": "Qt 업데이트로 Quickshell의 ABI 호환성이 깨지면 다른 모든 업데이트 단계가 끝난 후 해당 패키지를 자동으로 다시 빌드합니다.",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "모니터가 여러 개일 때 하나에만 알림을 표시하려면 켜고 아래에 모니터 이름(예: eDP-1)을 입력하세요",

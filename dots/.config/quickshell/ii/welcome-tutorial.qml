@@ -5464,7 +5464,7 @@ ApplicationWindow {
             // Left: title + body
             CardLeftColumn {
                 title: Translation.tr("Click and right-click your dock apps")
-                body: Translation.tr("Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control it's audio, move to another workspace, pin or unpin, and close every window at once.")
+                body: Translation.tr("Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control its audio, move to another workspace, pin or unpin, and close every window at once.")
             }
 
             // Right: animated mockup

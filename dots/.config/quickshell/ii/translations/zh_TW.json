@@ -1228,7 +1228,7 @@
   "Hide": "隱藏",
   "Horizontal": "水平",
   "Host and share/path are required.": "必須填寫主機與共用名稱／路徑。",
-  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control it's audio, move to another workspace, pin or unpin, and close every window at once.": "將游標停留在停靠區上，圖示就會放大。按一下已開啟的應用程式可預覽視窗，再按一下預覽即可直接跳至其工作區。按右鍵會開啟快顯選單，提供常用指令：開啟新視窗、控制音訊、移至其他工作區、釘選或取消釘選，以及一次關閉所有視窗。",
+  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control its audio, move to another workspace, pin or unpin, and close every window at once.": "將游標停留在停靠區上，圖示就會放大。按一下已開啟的應用程式可預覽視窗，再按一下預覽即可直接跳至其工作區。按右鍵會開啟快顯選單，提供常用指令：開啟新視窗、控制音訊、移至其他工作區、釘選或取消釘選，以及一次關閉所有視窗。",
   "How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.": "概覽中每個工作區預覽的縮小程度。數值越低，螢幕可容納越多工作區。預設為 50%。",
   "If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.": "若 Qt 更新造成 Quickshell 的 ABI 不相容，會在所有其他更新階段完成後自動重新編譯所屬套件。",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "如有多台顯示器，且只想在其中一台顯示通知，請啟用此選項並在下方輸入顯示器名稱（例如 eDP-1）",

@@ -1217,7 +1217,7 @@
   "Hide": "隐藏",
   "Horizontal": "水平",
   "Host and share/path are required.": "必须填写主机和共享资源/路径。",
-  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control it's audio, move to another workspace, pin or unpin, and close every window at once.": "悬停在停靠栏上会放大图标。点击已打开的应用可预览窗口，点击预览直接进入它所在的工作区。右键菜单提供常用命令：新建窗口、控制音频、移至其他工作区、固定或取消固定，以及一次关闭所有窗口。",
+  "Hover the dock and the icons magnify. Click an open app to peek at its window — click the preview to jump straight to its workspace. Right-click to open a context menu with the app's most useful commands: a new window, control its audio, move to another workspace, pin or unpin, and close every window at once.": "悬停在停靠栏上会放大图标。点击已打开的应用可预览窗口，点击预览直接进入它所在的工作区。右键菜单提供常用命令：新建窗口、控制音频、移至其他工作区、固定或取消固定，以及一次关闭所有窗口。",
   "How much each workspace preview shrinks in the overview. Lower = more workspaces fit on screen. Default 50%.": "概览中各工作区预览的缩放比例。越小，屏幕可容纳的工作区越多。默认为 50%。",
   "If a Qt update breaks Quickshell's ABI, rebuild the owning package automatically after all other update steps finish.": "如果 Qt 更新破坏 Quickshell 的 ABI，在其他更新步骤完成后自动重建所属软件包。",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "如果有多个显示器，且希望通知只在其中一个显示，请启用并在下方输入显示器名称（例如 eDP-1）",
