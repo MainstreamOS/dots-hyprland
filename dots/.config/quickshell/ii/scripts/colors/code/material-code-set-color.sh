@@ -18,16 +18,14 @@ new_color=$(cat "$COLOR_FILE_PATH")
 
 # Loop through each settings file path
 for CODE_SETTINGS_PATH in "${settings_paths[@]}"; do
-    if [[ -f "$CODE_SETTINGS_PATH" ]]; then
-        # Try to update the key if it exists
-        if grep -q '"material-code.primaryColor"' "$CODE_SETTINGS_PATH"; then
-            sed -i -E \
-                "s/(\"material-code.primaryColor\"\s*:\s*\")[^\"]*(\")/\1${new_color}\2/" \
-                "$CODE_SETTINGS_PATH"
-        else # If the key is not already there, add it
-            sed -i '$ s/}/,\n  "material-code.primaryColor": "'${new_color}'"\n}/' "$CODE_SETTINGS_PATH"
-            sed -i '$ s/,\n,/,/' "$CODE_SETTINGS_PATH"
-        fi
+    # Only a file that already has the key is touched: these files allow comments and
+    # trailing commas, so adding one by hand could leave a file the editor won't save to.
+    if [[ -f "$CODE_SETTINGS_PATH" ]] && grep -q '"material-code.primaryColor"' "$CODE_SETTINGS_PATH"; then
+        # The second expression takes out a stray comma before the key, which the editor can't read.
+        sed -i -z -E \
+            -e "s/(\"material-code.primaryColor\"\s*:\s*\")[^\"]*(\")/\1${new_color}\2/g" \
+            -e 's/(^|\n)(([^/\n]|\/[^/\n])*[{,])[ \t\r]*\n?,\n(  "material-code\.primaryColor")/\1\2\n\4/' \
+            "$CODE_SETTINGS_PATH"
     fi
 done
 
