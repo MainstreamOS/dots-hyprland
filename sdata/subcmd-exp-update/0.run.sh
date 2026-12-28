@@ -398,8 +398,10 @@ exp_home_is_stock() {
 # it is replaced without a backup, since there is nothing of the user's in it;
 # one they changed is backed up first and named in the summary at the end.
 _backup_and_replace() {
-  local repo_file="$1" home_file="$2"
-  if [[ "$NON_INTERACTIVE" == true ]] && exp_home_is_stock "$home_file" "${repo_file#"$REPO_ROOT"/}"; then
+  local repo_file="$1" home_file="$2" rel="${1#"$REPO_ROOT"/}"
+  # What was carried over from the home copy is in a temporary file.
+  [[ "$rel" != /* ]] || rel="dots/${home_file#"$HOME"/}"
+  if [[ "$NON_INTERACTIVE" == true ]] && exp_home_is_stock "$home_file" "$rel"; then
     if [[ "$DRY_RUN" != true ]] && _install_repo_file "$repo_file" "$home_file"; then
       log_success "Replaced $home_file with repository version"
     fi
@@ -1390,6 +1392,8 @@ apply_repo_file() {
       return 0
     fi
     if [[ "$home_file" == *-flags.conf ]] && merged=$(flags_with_camera "$repo_file" "$home_file"); then
+      repo_file="$merged"
+    elif [[ "$home_file" == */hypr/hypridle.conf ]] && merged=$(hypridle_with_own_times "$repo_file" "$home_file"); then
       repo_file="$merged"
     fi
     if cmp -s "$repo_file" "$home_file"; then

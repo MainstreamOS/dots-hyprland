@@ -526,6 +526,52 @@ function dedup_and_sort_listfile(){
   fi
 }
 
+# Prints the path of a copy of a release's hypridle.conf with the times in the home copy, which Settings
+# writes there, and the waits gpu-config.sh adds for NVIDIA. Returns 1 when there is nothing to carry over.
+hypridle_with_own_times() {
+  local repo_file="$1" home_file="$2" tmp
+  tmp=$(mktemp) || return 1
+  if cp -p "$repo_file" "$tmp" && awk '
+      function kind(line) {
+        if (line ~ /on-timeout.*lock-session/) return "lock"
+        if (line ~ /on-timeout.*dpms.*(off|disable)/) return "blank"
+        return line ~ /on-timeout.*suspend/ ? "suspend" : ""
+      }
+      function put(line,   key) {
+        key = line; gsub(/^[[:space:]]*|[[:space:]]*=.*/, "", key)
+        if (key in waits && line !~ /=[[:space:]]*sleep/) sub(/=[[:space:]]*/, "&" waits[key], line)
+        print line
+      }
+      FNR == 1 { release = (FILENAME == ARGV[2]); inside = 0 }
+      !release && match($0, /=[[:space:]]*sleep [0-9.]+ && hyprctl dispatch .*dpms/) && /^[[:space:]]*(after_sleep_cmd|on-resume)/ {
+        key = $0; gsub(/^[[:space:]]*|[[:space:]]*=.*/, "", key)
+        wait = $0; sub(/^[^=]*=[[:space:]]*/, "", wait); sub(/hyprctl.*/, "", wait); gsub(/&/, "\\\\&", wait)
+        waits[key] = wait
+      }
+      /^[[:space:]]*listener[[:space:]]*\{/ { inside = 1; n = at = 0; what = "" }
+      inside {
+        block[++n] = $0
+        if (!at && /^[[:space:]]*timeout[[:space:]]*=[[:space:]]*[0-9]/) at = n
+        if (what == "" && !/^[[:space:]]*#/) what = kind($0)
+        if (!/^[[:space:]]*\}[[:space:]]*(#.*)?$/) next
+        inside = 0
+        if (!release) {
+          if (at && what != "" && !(what in times)) { match(block[at], /[0-9]+/); times[what] = substr(block[at], RSTART, RLENGTH) }
+          next
+        }
+        if (at && what in times) sub(/[0-9]+/, times[what], block[at])
+        for (i = 1; i <= n; i++) put(block[i])
+        next
+      }
+      release { put($0) }
+    ' "$home_file" "$repo_file" >"$tmp" && ! cmp -s "$repo_file" "$tmp"; then
+    printf '%s' "$tmp"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
 # Prints the path of a copy of a release's *-flags.conf with the home copy's camera flag in it, which
 # mainstream-hardware-quirks adds only once. Returns 1 when there is nothing to carry over.
 flags_with_camera() {
