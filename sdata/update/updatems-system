@@ -167,9 +167,12 @@ say()  { printf '%s==>%s %s\n' "$c_blue"   "$c_rst" "$*"; }
 ok()   { printf '%s OK%s  %s\n' "$c_green"  "$c_rst" "$*"; }
 warn() { printf '%s ! %s  %s\n' "$c_yellow" "$c_rst" "$*" >&2; }
 
-# The clone belongs to the person this runs for, whether they came
-# through sudo or pkexec, so its owner names them.
-UMS_PERSON="${SUDO_USER:-$(stat -c %U "$REPO_DIR" 2>/dev/null || true)}"
+# The person this runs for, as the update helper names them. Without a caller, or with root
+# as the caller, the clone's owner stands in.
+UMS_PERSON="${SUDO_USER:-}"
+if [[ -z "$UMS_PERSON" || "$UMS_PERSON" == root ]]; then
+    UMS_PERSON="$(stat -c %U "$REPO_DIR" 2>/dev/null || true)"
+fi
 
 # Messages in the caller's language, through the same files the shell reads. Until this
 # update installs the library, they stay in English: the clone's copy is never sourced.
@@ -191,7 +194,7 @@ SOURCE_TAG_REGEX='^[0-9]{1,2}\.[0-9]+\.[0-9]+$'
 SOURCE_COMMIT=""
 # Raised with every change that closes a way around this copy. Root installs no release, and
 # hands over to no updatems-system, that declares a lower one, whether or not a stamp exists.
-UPDATE_SOURCE_LEVEL=1
+UPDATE_SOURCE_LEVEL=2
 
 # The level a copy of this script declares, read from stdin.
 _source_level() { sed -n 's/^UPDATE_SOURCE_LEVEL=\([0-9]\{1,4\}\)$/\1/p' | head -n1; }
@@ -230,7 +233,8 @@ _source_refuse() {
 _clone_own_copy() {  # $1 = URL
     rm -rf -- "$SOURCE_DIR"
     say "$(t "Mainstream is downloading its own copy of the release...")"
-    _sgit clone -q --filter=blob:none --no-checkout -- "$1" "$SOURCE_DIR" \
+    # From /, since git also reads the settings of a repository it is started in.
+    _sgit -C / clone -q --filter=blob:none --no-checkout -- "$1" "$SOURCE_DIR" \
         || _source_refuse "$(t "Mainstream couldn't download the release from its repository.")"
 }
 
@@ -249,10 +253,16 @@ _own_copy_idle() {
 
 # Sets SOURCE_COMMIT and points REPO_DIR at the copy, checked out at that commit.
 _use_own_copy() {
-    local clone=$1 owner want url head last="" tagged=0 official=0 tag newest level
-    owner=$(stat -c %U "$clone" 2>/dev/null) || _source_refuse "$(t "Mainstream couldn't tell who owns the local copy of the desktop files.")"
-    want=$(runuser -u "$owner" -- env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$clone" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)
+    local clone=$1 uid want="" url head last="" tagged=0 official=0 tag newest level
+    # git can run commands a clone's settings name, and the account can swap the path at any moment,
+    # so its owner never picks who git runs as. mainstream-build, a system account, can hold a sudo rule.
+    uid=$(id -u -- "$UMS_PERSON" 2>/dev/null) && (( uid >= 1000 )) \
+        || _source_refuse "$(t "Mainstream couldn't tell who owns the local copy of the desktop files.")"
+    # Read with a limit of its own: the account can get at the other end of this pipe.
+    IFS= read -r -t 70 -n 41 want < <(exec timeout -k 5 60 runuser -u "$UMS_PERSON" -- \
+        env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 \
+        git -c safe.bareRepository=explicit -C "$clone" rev-parse -q --verify 'HEAD^{commit}' \
+        </dev/null 2>/dev/null 8>&-) || true
     [[ $want =~ ^[0-9a-f]{40}$ ]] || _source_refuse "$(t "Mainstream couldn't tell what release the desktop files are currently on.")"
     url=$(_source_url)
     umask 022

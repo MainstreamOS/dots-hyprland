@@ -13,6 +13,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / 'sdata/update/updatems-system').read_text()
+LEVEL = int(re.search(r'(?m)^UPDATE_SOURCE_LEVEL=([0-9]+)$', SOURCE)[1])
 FUNCTIONS = ('_source_url', '_sgit', '_source_refuse', '_source_level', '_release_name', '_clone_own_copy',
              '_checkout_own_copy', '_own_copy_idle', '_use_own_copy')
 
@@ -57,7 +58,12 @@ class OwnCopyTests(unittest.TestCase):
         git('add', '-A', cwd=self.official)
         git('commit', '-qm', 'zero', cwd=self.official)
         git('tag', '0.9.0', cwd=self.official)
+        # Releases with the first safeguards, but not the ones added since.
         script.write_text('#!/bin/bash\nUPDATE_SOURCE_LEVEL=1\n')
+        git('add', '-A', cwd=self.official)
+        git('commit', '-qm', 'level 1', cwd=self.official)
+        git('tag', '0.9.5', cwd=self.official)
+        script.write_text(f'#!/bin/bash\nUPDATE_SOURCE_LEVEL={LEVEL}\n')
         for n, text in enumerate(('one', 'two', 'three')):
             (self.official / 'file').write_text(text + '\n')
             git('add', '-A', cwd=self.official)
@@ -69,28 +75,39 @@ class OwnCopyTests(unittest.TestCase):
         conf.chmod(0o644)
         self.clone = self.tmp / 'clone'
         git('clone', '-q', f'file://{self.official}', str(self.clone))
+        # The test account owns both the clone and root's copy here.
+        self.bin = self.tmp / 'bin'
+        self.bin.mkdir()
+        runuser = self.bin / 'runuser'
+        runuser.write_text(f'#!/bin/bash\nprintf "%s\\n" "$2" >>{self.tmp}/ran-as\nshift 3\nexec "$@"\n')
+        runuser.chmod(0o755)
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def install(self, ref, edge=False, official=None):
+    def ran_as(self):
+        path = self.tmp / 'ran-as'
+        return path.read_text().split() if path.exists() else []
+
+    def install(self, ref, edge=False, level=LEVEL, person='person'):
         """Points the clone at `ref` and runs the check; returns (refused, file in root's copy)."""
-        git('checkout', '-q', '--detach', ref, cwd=self.clone)
+        if ref:
+            git('checkout', '-q', '--detach', ref, cwd=self.clone)
         script = (
             'set -u\nsay() { :; }\nwarn() { printf "%s\\n" "$1" >&2; }\nt() { printf "%s" "$1"; }\n'
-            # The test account owns both the clone and root's copy here.
-            'runuser() { shift 2; [[ $1 == -- ]] && shift; "$@"; }\n'
+            'id() { case ${!#} in person) echo 1000 ;; mainstream-build) echo 950 ;; root) echo 0 ;; *) return 1 ;; esac; }\n'
             f'stat() {{ if [[ $1 == -c && $2 == %u && $3 == {self.tmp}/update-source.conf ]]; then echo 0; else command stat "$@"; fi; }}\n'
             + lifted(self.tmp) +
             f"SOURCE_DIR={self.tmp}/state/dots-hyprland\nSOURCE_STAMP={self.tmp}/state/system-commit\n"
-            "SOURCE_TAG_REGEX='^[0-9]{1,2}\\.[0-9]+\\.[0-9]+$'\nSOURCE_COMMIT=\"\"\nUPDATE_SOURCE_LEVEL=1\n"
+            "SOURCE_TAG_REGEX='^[0-9]{1,2}\\.[0-9]+\\.[0-9]+$'\nSOURCE_COMMIT=\"\"\n"
+            f'UPDATE_SOURCE_LEVEL={level}\nUMS_PERSON="{person}"\n'
             f"EDGE_REQUESTED={int(edge)}\nREPO_DIR={self.clone}\n"
             f'_use_own_copy {self.clone}\n'
             'printf "%s\\n" "$SOURCE_COMMIT" >"$SOURCE_STAMP"\n'
             'cat "$REPO_DIR/file"\nprintf "NAME %s\\n" "$(_release_name)"\n'
         )
         out = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=120,
-                             env={'PATH': '/usr/bin:/bin', 'HOME': str(self.tmp)})
+                             env={'PATH': f'{self.bin}:/usr/bin:/bin', 'HOME': str(self.tmp)})
         if out.returncode != 0:
             return True, None
         lines = out.stdout.strip().splitlines()
@@ -196,6 +213,59 @@ class OwnCopyTests(unittest.TestCase):
     def test_a_source_file_anyone_could_write_is_ignored(self):
         (self.tmp / 'update-source.conf').chmod(0o666)
         self.assertEqual(self.install('1.1.0'), (True, None), 'the official URL, which stands in unreachable here')
+
+
+    def test_the_clones_commit_is_read_as_the_caller_whoever_owns_the_path(self):
+        # The path leads to a folder of root's when its owner is looked up.
+        self.assertEqual(self.install('1.1.0', person='person'), (False, 'two'))
+        self.assertEqual(set(self.ran_as()), {'person'})
+
+    def test_no_account_but_a_persons_reads_the_clone(self):
+        for person in ('root', 'mainstream-build', 'nobody-known', ''):
+            with self.subTest(person=person):
+                self.assertEqual(self.install('1.1.0', person=person), (True, None))
+        self.assertEqual(self.ran_as(), [])
+
+    def test_a_folder_git_takes_for_a_repository_by_its_files_is_refused(self):
+        git('clone', '-q', '--bare', f'file://{self.official}', str(self.tmp / 'bare'))
+        shutil.rmtree(self.clone)
+        (self.tmp / 'bare').rename(self.clone)
+        self.assertEqual(self.install(None, edge=True), (True, None))
+
+    def test_a_commit_the_clone_lacks_starts_no_command_its_settings_name(self):
+        git('config', 'core.repositoryFormatVersion', '1', cwd=self.clone)
+        git('config', 'extensions.partialClone', 'origin', cwd=self.clone)
+        git('config', 'remote.origin.uploadpack', f'touch {self.tmp}/started; false', cwd=self.clone)
+        (self.clone / '.git/HEAD').write_text('1' * 40 + '\n')
+        self.assertEqual(self.install(None), (True, None))
+        self.assertFalse((self.tmp / 'started').exists())
+
+    def test_a_release_without_the_newest_safeguards_is_refused(self):
+        self.assertEqual(self.install('0.9.5'), (True, None))
+        self.assertEqual(self.install('1.1.0'), (False, 'two'))
+        self.assertEqual(self.install('0.9.5', edge=True), (True, None))
+
+    def test_a_pc_at_the_level_before_takes_a_release_with_the_new_one(self):
+        self.assertEqual(self.install('0.9.5', level=1), (False, 'zero'))
+        self.assertEqual(self.install('1.1.0', level=1), (False, 'two'))
+        # The copy it hands over to looks again, at its own level.
+        self.assertEqual(self.install('1.1.0'), (False, 'two'))
+
+
+class PersonTests(unittest.TestCase):
+    def person(self, sudo_user):
+        start = SOURCE.index('\nUMS_PERSON=')
+        block = SOURCE[start:SOURCE.index('\nif [[ -r /usr/local/lib/mainstream-tr.sh', start)]
+        out = subprocess.run(['bash', '-c', 'set -u\nREPO_DIR=/clone\nstat() { echo owner; }\n' + block
+                              + '\nprintf %s "$UMS_PERSON"\n'], capture_output=True, text=True, timeout=30,
+                             env={'PATH': '/usr/bin:/bin'} | ({} if sudo_user is None else {'SUDO_USER': sudo_user}))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_the_caller_comes_first_and_root_is_never_one(self):
+        self.assertEqual(self.person('person'), 'person')
+        for nobody in (None, '', 'root'):
+            self.assertEqual(self.person(nobody), 'owner')
 
 
 class CloneReadTests(unittest.TestCase):
