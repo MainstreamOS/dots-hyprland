@@ -172,6 +172,34 @@ strip_fstab_mountpoint() {  # $1=mountpoint
     die "could not rewrite /etc/fstab, it is unchanged"
 }
 
+# Whether a source from the mount table or fstab is the drive or share $2.
+same_source() {  # $1=listed source  $2=block device, //host/share or host:/export
+    if [[ ! -b "$2" ]]; then
+        # Windows share names ignore case.
+        if [[ "$2" == //* ]]; then set -- "${1,,}" "${2,,}"; fi
+        [[ "${1%/}" == "${2%/}" ]]
+        return
+    fi
+    local dev uuid
+    dev="$(findfs "$1" 2>/dev/null || true)"
+    [[ -n "$dev" ]] || return 1
+    [[ "$(readlink -f "$dev")" != "$(readlink -f "$2")" ]] || return 0
+    # A btrfs filesystem can be listed by any of its devices.
+    uuid="$(blkid -p -s UUID -o value "$2" 2>/dev/null || true)"
+    [[ -n "$uuid" && "$uuid" == "$(blkid -p -s UUID -o value "$dev" 2>/dev/null || true)" ]]
+}
+
+# One folder holds one drive. Mounted over another, the first drive's files would vanish,
+# and only one of the two would come back after a restart.
+ensure_mountpoint_free() {  # $1=mountpoint  $2=what is about to be mounted there
+    local used
+    while IFS= read -r used; do
+        same_source "$(printf '%b' "$used")" "$2" \
+            || die "Another drive or share ($used) is already using $1, so nothing was changed. Pick a different name, or remove the old entry first."
+    done < <(findmnt -nl -t noautofs -o SOURCE --nofsroot -M "$1" 2>/dev/null || true
+             awk -v mp="${1%/}" '$0 !~ /^[[:space:]]*#/ { sub(/\/+$/, "", $2); if ($2 == mp) print $1 }' /etc/fstab 2>/dev/null)
+}
+
 # ── Subcommand: mount-block ───────────────────────────────────────────────
 mount_block() {
     if [[ $# -ne 6 ]]; then
@@ -199,6 +227,8 @@ mount_block() {
         *) die "cannot mount $device: unsupported filesystem (${fstype:-none found})" ;;
     esac
     resolve_caller
+
+    ensure_mountpoint_free "$mountpoint" "$device"
 
     # Optional relabel with the per-fstype labelling utility, only when a new
     # name was asked for. The desktop sends the kernel name of the device (or
@@ -335,6 +365,7 @@ format_mount() {
     [[ -b "$device" ]] || { log "Not a block device: $device"; exit 1; }
     command -v mkfs.ext4 >/dev/null || { log "mkfs.ext4 not found (install e2fsprogs)"; exit 2; }
 
+    ensure_mountpoint_free "$mountpoint" "$device"
     ensure_device_blank "$device"
 
     # Replace any prior setup so a reformat doesn't strand a stale fstab line.
@@ -416,6 +447,7 @@ mount_smb() {
     # fstab column 1). The mount takes the raw source; the fstab write escapes
     # it so a share name with spaces can't shift the row's columns.
     local source="//${host}/${share}"
+    ensure_mountpoint_free "$mountpoint" "$source"
 
     if [[ "$username" == "guest" || -z "$username" ]]; then
         mount_opts="$mount_opts,guest"
@@ -440,8 +472,8 @@ mount_smb() {
 
     if [[ "$fstab_mode" == "fstab" ]]; then
         # Strip any earlier line for the same mountpoint (column 2) — the
-        # source URL might have a different host/share spelling so we key
-        # on the mountpoint instead.
+        # share name might be spelled differently so we key on the
+        # mountpoint instead.
         strip_fstab_mountpoint "$mountpoint"
         printf '%s %s cifs %s 0 0\n' "$(escape_for_fstab "$source")" "$mountpoint" "$mount_opts" >> /etc/fstab
     fi
@@ -478,6 +510,7 @@ mount_nfs() {
     local mount_opts="rw,nofail,nosuid,nodev,_netdev,$gvfs_opts"
 
     local source="${host}:${export_path}"
+    ensure_mountpoint_free "$mountpoint" "$source"
     mkdir -p "$mountpoint"
     mount -t nfs -o "$mount_opts" -- "$source" "$mountpoint"
 
@@ -559,6 +592,11 @@ unlock_mount() {
     if [[ -n "$mounted_at" ]]; then
         echo "Unlocked $device — already mounted at $mounted_at"
         return 0
+    fi
+
+    if ! (ensure_mountpoint_free "$mountpoint" "$mapper_dev"); then
+        close_if_ours
+        exit 22
     fi
 
     # Re-exec for the mount so mount-block runs in a fresh shell where
