@@ -70,6 +70,9 @@ ContentPage {
     // monitors.lua as last read, keyed by monitor name, in pendingChanges'
     // field names. hdrMode and the position offset come from the ii_* comments.
     property var conf: ({})
+    // The fields of each block in monitors.lua as they are written there, keyed by monitor name.
+    // Only blocks made of plain values: a hand-written one may need other parts of that file.
+    property var confBlocks: ({})
     readonly property var confFields: ({
         bitdepth: ["bitdepth", parseInt],
         scale: ["scale", parseFloat],
@@ -293,6 +296,9 @@ ContentPage {
         //
         // Strip surrounding quotes/trailing-comma from a captured Lua value.
         const stripLua = v => String(v).replace(/^\s*"/, "").replace(/"?,?\s*$/, "").trim();
+        const plainField = /^(\w+\s*=\s*("[^"]*"|-?[\d.]+|true|false)\s*,?\s*)?(--.*)?$/;
+        let blocks = {};
+        let blockLines = null;
         let currentBlock = null;
         text.split("\n").forEach(line => {
             let trimmed = line.trim();
@@ -300,6 +306,7 @@ ContentPage {
             // ── hl.monitor({ block start ──────────────────────────────
             if (/^hl\.monitor\s*\(\s*\{/.test(trimmed)) {
                 currentBlock = {};
+                blockLines = /\{\s*(--.*)?$/.test(trimmed) ? [] : null;
                 return;
             }
             if (currentBlock !== null) {
@@ -315,9 +322,12 @@ ContentPage {
                         }
                         let pos = currentBlock["position"] ?? "";
                         if (pos.startsWith("auto-center-")) e.positionMode = pos;
+                        if (blockLines) blocks[name] = blockLines;
                     }
                     currentBlock = null;
                 } else {
+                    if (!plainField.test(trimmed)) blockLines = null;
+                    else if (blockLines) blockLines.push(line);
                     let kv = trimmed.match(/^(\w+)\s*=\s*(.+?),?\s*$/);
                     if (kv) currentBlock[kv[1]] = stripLua(kv[2]);
                 }
@@ -349,6 +359,7 @@ ContentPage {
         });
 
         displayConfigPage.conf = result;
+        displayConfigPage.confBlocks = blocks;
         // Any monitor that already has max_luminance in conf has been calibrated before
         let calibrated = Object.assign({}, displayConfigPage.hdrCalibratedMonitors);
         for (const n in result)
@@ -658,6 +669,23 @@ print(json.dumps(result))
         return lines.join("\n");
     }
 
+    // What monitors.lua already has for a display that isn't connected now. Its fixed position goes
+    // back to a side: as the default it was at 0x0, where the display that stands in for it is.
+    function buildAwayBlock(name) {
+        const c = conf[name] ?? {};
+        const side = (c.positionMode ?? "").startsWith("auto-center-") ? c.positionMode : "auto-center-right";
+        let lines = [];
+        if (c.hdrMode > 0)
+            lines.push(`-- ii_hdr_mode:${name} = ${c.hdrMode}`);
+        if (c.offsetX !== undefined)
+            lines.push(`-- ii_position_offset:${name} = ${side},${c.offsetX},${c.offsetY}`);
+        lines.push(`hl.monitor({`);
+        for (const line of confBlocks[name])
+            lines.push(line.replace(/^(\s*position\s*=\s*)"-?\d+x-?\d+"/, `$1"${side}"`));
+        lines.push(`})`);
+        return lines.join("\n");
+    }
+
     // Writes the entire monitors.lua from current pendingChanges for
     // every monitor at once, then reloads once.
     function applyAllChanges() {
@@ -677,7 +705,10 @@ print(json.dumps(result))
             const p = pendingChanges[mon.name] ?? {};
             return mon.name !== defaultMonitor && !!p.positionMode && isArranged(p);
         }).length > 1;
-        let blocks = [];
+        // First in the file, since the last block that fits a display is the one that counts.
+        const connected = name => monitors.some(mon => mon.name === name
+            || (name.startsWith("desc:") && (mon.description ?? "").startsWith(name.slice(5).trim())));
+        let blocks = Object.keys(confBlocks).filter(name => !connected(name)).map(buildAwayBlock);
         monitors.forEach(mon => {
             blocks.push(buildMonitorBlock(mon.name, pendingChanges[mon.name] ?? {}, layout, literalAuto));
         });
