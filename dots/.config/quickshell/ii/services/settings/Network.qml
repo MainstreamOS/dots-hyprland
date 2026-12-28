@@ -111,6 +111,8 @@ Singleton {
     readonly property bool online: root.ethernet || root.wifiStatus === "connected" || root.wifiStatus === "limited"
     // NetworkManager's check found no way out: no internet, or a sign-in page in front of it.
     property bool internetDoubtful: false
+    // A phone's hotspot, or a connection marked as metered.
+    property bool metered: false
 
     property string networkName: ""
     property int networkStrength: root.active?.strength ?? 0
@@ -595,12 +597,14 @@ Singleton {
     }
 
     function applyStatus(text) {
-        const parts = text.split(/^--(?:devices|active|connectivity)--$/m);
+        const parts = text.split(/^--(?:devices|active|connectivity|metered)--$/m);
         const adapters = (parts[0] ?? "").split("\n").filter(name => name.length > 0);
         const devices = Rates.terseRows(parts[1]).map(f => ({ device: f[0], type: f[1] ?? "", state: f[2] ?? "", connection: f[3] ?? "" }));
         const [connectivity, radio] = Rates.terseRows(parts[3])[0] ?? []; // none, limited, full
         root.wifiEnabled = radio === "enabled";
         root.internetDoubtful = ["none", "portal", "limited"].includes(connectivity);
+        // NMMetered: 1 is yes and 3 a guessed yes.
+        root.metered = /^u [13]$/m.test(parts[4] ?? "");
         const isAdapter = name => adapters.includes(name);
         const wifiDevices = devices.filter(d => d.type === "wifi");
         const ownCards = wifiDevices.filter(d => !isAdapter(d.device)).map(d => d.device);
@@ -685,7 +689,9 @@ Singleton {
             + "while read -r l; do case \"$l\" in PRODUCT=28de/2432/*) echo \"${d##*/}\" ;; esac; done < \"$d/device/uevent\"; done; "
             + "echo --devices--; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION d status; "
             + "echo --active--; nmcli -t -f DEVICE,TYPE,NAME c show --active; "
-            + "echo --connectivity--; nmcli -t -f CONNECTIVITY,WIFI g"]
+            + "echo --connectivity--; nmcli -t -f CONNECTIVITY,WIFI g; "
+            + "echo --metered--; busctl --system --timeout=3 get-property org.freedesktop.NetworkManager "
+            + "/org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null"]
         environment: ({
             LANG: "C",
             LC_ALL: "C"

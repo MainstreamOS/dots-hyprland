@@ -34,6 +34,7 @@ Singleton {
     property bool gameMode: root.main && HyprlandConfig.gameMode
     property bool online: !root.main || Network.online
     property bool internetDoubtful: root.main && Network.internetDoubtful
+    property bool metered: root.main && Network.metered
     property bool batteryLow: root.main && Battery.available && !Battery.testMode && Battery.onBattery && Battery.percentage < 0.5
     // Read when needed rather than bound: ReleaseUpdates reads this singleton back.
     property var releaseFn: () => ({
@@ -198,6 +199,7 @@ Singleton {
         case "fullscreen": return Translation.tr("Waiting for the fullscreen app to close.");
         case "gameMode": return Translation.tr("Waiting for Game mode to turn off.");
         case "offline": return Translation.tr("Waiting for an internet connection.");
+        case "metered": return Translation.tr("Waiting for an unmetered connection. Select Update now to use this connection anyway.");
         case "battery": return Translation.tr("Waiting for your PC to be plugged in or charged past 50%.");
         case "busy": return Translation.tr("Waiting for another update to finish.");
         // Waiting for someone to be at the computer has no more to say than the label does.
@@ -253,8 +255,8 @@ Singleton {
             && offered === String(record.pendingSlot);
     }
 
-    // Starts the pending update without waiting for its time, a fullscreen app, Game mode,
-    // the battery or anyone to be there. It still waits for a connection and for another update.
+    // Starts the pending update without the usual waits, such as its time, a fullscreen app or the battery.
+    // It still waits for a connection and for another update.
     function updateNow(slot) {
         const offered = root.offeredSlot(slot);
         if (!root.main) {
@@ -838,6 +840,8 @@ Singleton {
             return "gameMode";
         if (root.batteryLow)
             return "battery";
+        if (root.metered)
+            return "metered";
         // A launch that was turned away is not tried again for a while.
         if (now >= record.lastLaunchAt && now - record.lastLaunchAt < root.launchBackoff)
             return root.refusal !== "" ? root.refusal : "busy";
