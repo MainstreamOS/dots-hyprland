@@ -4016,6 +4016,7 @@
   "Automatic keyboard toggle": "Automatic keyboard toggle",
   "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.": "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.",
   "Touch keyboard for the login screen": "Touch keyboard for the login screen",
+  "A snapshot restores system packages and settings. The desktop's own files live in the home folder, so they'll stay on the newer release.": "A snapshot restores system packages and settings. The desktop's own files live in the home folder, so they'll stay on the newer release.",
   "Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup.": "Couldn't find your system's signing keys. Turn Secure Boot off in UEFI setup.",
   "Couldn't restore Secure Boot signing for this snapshot. It won't boot with Secure Boot on, so turn Secure Boot off in UEFI setup when restarting.": "Couldn't restore Secure Boot signing for this snapshot. It won't boot with Secure Boot on, so turn Secure Boot off in UEFI setup when restarting.",
   "Mainstream is installing updates, so your PC can't shut down or restart until they finish.": "Mainstream is installing updates, so your PC can't shut down or restart until they finish.",

@@ -258,6 +258,15 @@ ContentPage {
                     color: Appearance.colors.colOnLayer1
                     lineHeight: 1.4
                 }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    wrapMode: Text.Wrap
+                    text: Translation.tr("A snapshot restores system packages and settings. The desktop's own files live in the home folder, so they'll stay on the newer release.")
+                    font.pixelSize: Appearance.font.pixelSize.normal
+                    color: Appearance.colors.colSubtext
+                }
             }
         }
     }
