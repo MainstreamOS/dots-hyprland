@@ -109,9 +109,11 @@ apply_anyterm() {
 
   for file in /dev/pts/*; do
     if [[ $file =~ ^/dev/pts/[0-9]+$ ]]; then
+      # A terminal paused with Ctrl+S takes no output, so the write gives up on
+      # it, and doesn't hold the lock for the next run meanwhile.
       {
-      cat "$STATE_DIR"/user/generated/terminal/sequences.txt >"$file"
-      } & disown || true
+      timeout 2 cat "$STATE_DIR"/user/generated/terminal/sequences.txt >"$file"
+      } 9>&- & disown || true
     fi
   done
 }
