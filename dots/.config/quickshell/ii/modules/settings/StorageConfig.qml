@@ -984,6 +984,7 @@ ContentPage {
 
                         StyledText {
                             text: cleanRow.found.size > 0 ? root.formatSize(cleanRow.found.size)
+                                : cleanRow.found.items.length === 1 ? Translation.tr("1 item")
                                 : Translation.tr("%1 items").arg(cleanRow.found.items.length)
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colOnLayer1

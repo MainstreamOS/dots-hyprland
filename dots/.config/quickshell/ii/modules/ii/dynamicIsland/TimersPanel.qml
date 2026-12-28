@@ -97,6 +97,7 @@ ColumnLayout {
                                 }
                                 if (root.currentMode === 1) {
                                     const lapCount = TimerService.stopwatchLaps?.length ?? 0;
+                                    if (lapCount === 1) return Translation.tr("1 Lap");
                                     if (lapCount > 0) return Translation.tr("%1 Laps").arg(lapCount);
                                     return TimerService.stopwatchRunning ? Translation.tr("Running") : (TimerService.stopwatchTime === 0 ? Translation.tr("Ready") : Translation.tr("Paused"));
                                 }

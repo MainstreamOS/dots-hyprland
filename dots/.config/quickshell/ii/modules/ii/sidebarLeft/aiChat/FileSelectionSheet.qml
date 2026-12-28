@@ -406,7 +406,9 @@ SheetBase {
                     if (root.searchBusy) {
                         return Translation.tr("Searching all files in ~...");
                     }
-                    return Translation.tr("All files in ~ (%1 matches)").arg(attachmentSearch.results.length);
+                    return attachmentSearch.results.length === 1
+                        ? Translation.tr("All files in ~ (1 match)")
+                        : Translation.tr("All files in ~ (%1 matches)").arg(attachmentSearch.results.length);
                 }
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext

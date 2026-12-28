@@ -692,7 +692,9 @@ Item {
                 }
 
                 StyledText {
-                    text: Translation.tr("%1 items").arg(folderModel.count)
+                    text: folderModel.count === 1
+                        ? Translation.tr("1 item")
+                        : Translation.tr("%1 items").arg(folderModel.count)
                     font.pixelSize: Appearance.font.scaled(11)
                     color: Appearance.colors.colSubtext
                 }
@@ -934,7 +936,9 @@ Item {
                     StyledText {
                         id: matchCountText
                         anchors.centerIn: parent
-                        text: Translation.tr("%1 matches").arg(folderModel.count)
+                        text: folderModel.count === 1
+                            ? Translation.tr("1 match")
+                            : Translation.tr("%1 matches").arg(folderModel.count)
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: Appearance.colors.colSubtext
                     }
