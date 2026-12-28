@@ -139,7 +139,7 @@ ContentPage {
             root.isRunning = false;
             root.outputText = root.outputText.replace(/\s+$/, "");
             if (exitCode === 0 && root.keyringMode) {
-                root.outputText += "\n\n" + Translation.tr("Package keys repaired. Updates work again.");
+                root.outputText += "\n\n" + Translation.tr("Mainstream's package keys are working. Run the update again, and it will also get Arch's newest keys if needed.");
             } else if (exitCode === 0) {
                 root.outputText += "\n\n" + Translation.tr("Repair complete. Restart Hyprland for rebuilt components to load.");
             } else if (exitCode === 3 && !root.keyringMode) {

@@ -413,6 +413,18 @@ pacman_system_upgrade() {
     pacman_tx "$op" --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "${OPENCL_ARGS[@]}" "$@"
 }
 
+# Whether pacman refused [mainstream] itself, its database or its key, rather than a package an
+# Arch packager signed. The database is checked first, so a bad key of ours shows up there.
+MAINSTREAM_KEY=D644BEB9C1B7668E3A6C16DA8D567345B265848E
+mainstream_refused() {  # $1 = pacman's output
+    local id
+    grep -qE '^error: mainstream: (key "|signature from |missing required signature)' "$1" && return 0
+    while IFS= read -r id; do
+        (( ${#id} >= 16 )) && [[ "$MAINSTREAM_KEY" == *"$id" ]] && return 0
+    done < <(grep -oE 'key "[0-9A-F]+"' "$1" | cut -d'"' -f2)
+    return 1
+}
+
 # A read-only root fails every step below in its own words, so say why once:
 # a snapshot booted from the boot menu, or the kernel remounted it after an error.
 root_mount="$(findmnt -no OPTIONS,SOURCE / 2>/dev/null || true)"
@@ -784,9 +796,19 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
     PACMAN_UPGRADE_OP="$_upgrade_op" pacman_system_upgrade 2>&1 | tee "$PACMAN_LOG"
     PACMAN_RC=${PIPESTATUS[0]}
     if [[ "$PACMAN_RC" -ne 0 ]]; then
+        # After months without updates, Arch's keyring can lack a packager's key. Its own package
+        # brings the key, and the full upgrade follows at once, so nothing stays half updated.
+        if grep -qE 'key "[^"]*" is unknown|missing required signature|could not be looked up remotely|signature from .* is (unknown|marginal) trust' "$PACMAN_LOG" \
+           && ! mainstream_refused "$PACMAN_LOG"; then
+            echo ""
+            echo "── $(t "A package is signed with a key your PC doesn't have yet. Updating Arch's keys and trying again...")"
+            pacman_tx -S --needed --noconfirm archlinux-keyring
+            pacman_system_upgrade 2>&1 | tee "$PACMAN_LOG"
+            PACMAN_RC=${PIPESTATUS[0]}
+        fi
         # An untrusted [mainstream] key aborts the whole transaction, core and extra
         # included. The key is already on disk, so repair it in place and retry.
-        if grep -qE 'key "[^"]*" is unknown|missing required signature|could not be looked up remotely|GPGME error|invalid or corrupted database \(PGP signature\)|signature from .* is (unknown|marginal) trust' "$PACMAN_LOG"; then
+        if [[ "$PACMAN_RC" -ne 0 ]] && { mainstream_refused "$PACMAN_LOG" || grep -q 'GPGME error' "$PACMAN_LOG"; }; then
             echo ""
             echo "── $(t "The [mainstream] signing key is not trusted here, which blocks every repository. Repairing the keyring and retrying...")"
             if [[ -x /usr/local/bin/mainstream-keyring-repair ]]; then
@@ -796,14 +818,13 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
             else
                 echo "   $(t "No repair tool on this machine, importing the key directly.")"
                 pacman-key --add /usr/local/share/mainstream.pub \
-                    && pacman-key --lsign-key D644BEB9C1B7668E3A6C16DA8D567345B265848E \
+                    && pacman-key --lsign-key "$MAINSTREAM_KEY" \
                     && pacman-key --updatedb
                 rm -f /var/lib/pacman/sync/mainstream.db*
             fi
             pacman_system_upgrade 2>&1 | tee "$PACMAN_LOG"
             PACMAN_RC=${PIPESTATUS[0]}
-            if [[ "$PACMAN_RC" -ne 0 ]] \
-               && grep -qE 'key "[^"]*" is unknown|missing required signature|invalid or corrupted database \(PGP signature\)' "$PACMAN_LOG"; then
+            if [[ "$PACMAN_RC" -ne 0 ]] && mainstream_refused "$PACMAN_LOG"; then
                 # Never fall back to SigLevel = Never. Switching the repo off until
                 # mainstream-keyring-repair keeps the rest of the system updating.
                 echo ""
