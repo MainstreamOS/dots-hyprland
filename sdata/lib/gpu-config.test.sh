@@ -78,6 +78,15 @@ run nv-turing "" "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation T
 chk nv-turing HAS_NVIDIA true; chk nv-turing NVIDIA_PCI_DEC 7815; chk nv-turing NVIDIA_GEN turing
 run nv-maxwell "" "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GM204 [GeForce GTX 970] [10de:13c2] (rev a1)"
 chk nv-maxwell NVIDIA_PCI_DEC 5058; chk nv-maxwell NVIDIA_GEN maxwell
+# Two cards: an RTX 50 one has no driver but the open one, so it settles it from either slot.
+NV_1080="01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GP104 [GeForce GTX 1080] [10de:1b80] (rev a1)"
+NV_5070="0b:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB205 [GeForce RTX 5070] [10de:2f04] (rev a1)"
+run nv-1080-and-5070 "" "$NV_1080"$'\n'"$NV_5070"
+chk nv-1080-and-5070 NVIDIA_PCI_DEC 12036; chk nv-1080-and-5070 NVIDIA_GEN turing
+run nv-5070-and-1080 "" "$NV_5070"$'\n'"$NV_1080"
+chk nv-5070-and-1080 NVIDIA_GEN turing
+run nv-1080-and-4070 "" "$NV_1080"$'\n'"0b:00.0 VGA compatible controller [0300]: NVIDIA Corporation AD104 [GeForce RTX 4070] [10de:2786] (rev a1)"
+chk nv-1080-and-4070 NVIDIA_GEN maxwell
 run nv-kepler "" "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GK208B [GeForce GT 710] [10de:128b] (rev a1)"
 chk nv-kepler NVIDIA_PCI_DEC 4747; chk nv-kepler NVIDIA_GEN kepler
 run nv-fermi "" "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GF100 [GeForce GTX 480] [10de:06c0] (rev a3)"

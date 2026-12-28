@@ -128,6 +128,13 @@ gpu_detect() {
         pci_line="$(grep -iE 'NVIDIA|GeForce|Quadro|Tesla' <<<"$gpu_lines" | head -1 || true)"
         pci_id="$(grep -oE '\[10de:[0-9a-fA-F]{4}\]' <<<"$pci_line" | tail -1 | grep -oE '[0-9a-fA-F]{4}' | tail -1 || true)"
         NVIDIA_PCI_DEC=$((16#${pci_id:-0}))
+        # The RTX 50 series and newer run on the open modules alone, so one of
+        # them settles the driver whatever card comes before it.
+        while read -r pci_id; do
+            (( 16#$pci_id >= 16#2b80 )) || continue
+            NVIDIA_PCI_DEC=$((16#$pci_id))
+            break
+        done < <(sed -n 's/.*\[10de:\([0-9a-fA-F]\{4\}\)\].*/\1/p' <<<"$gpu_lines")
         if   [[ $NVIDIA_PCI_DEC -ge 7682 ]]; then NVIDIA_GEN=turing
         elif [[ $NVIDIA_PCI_DEC -ge 4928 ]]; then NVIDIA_GEN=maxwell
         # Tesla parts above the first Fermi id: G98, the MCP7x and MCP89

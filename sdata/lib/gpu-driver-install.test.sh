@@ -966,6 +966,18 @@ not_due turing "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation TU1
 not_due amd "03:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 22 [Radeon RX 6700 XT] [1002:73df] (rev c1)"
 legacy_reset maxwell; INSTALLED=" mainstream mainstream-headers dkms nvidia-470xx-dkms nvidia-470xx-utils "
 not_due 470xx-installed "$NV_1060"
+# A second card 580xx does not drive keeps what it has; one it drives moves along.
+NV_5080="02:00.0 VGA compatible controller [0300]: NVIDIA Corporation GB203 [GeForce RTX 5080] [10de:2c02] (rev a1)"
+NV_4070="02:00.0 VGA compatible controller [0300]: NVIDIA Corporation AD104 [GeForce RTX 4070] [10de:2786] (rev a1)"
+legacy_reset maxwell
+not_due beside-rtx50 "$NV_1060"$'\n'"$NV_5080"
+legacy_reset maxwell; INSTALLED="${INSTALLED/nvidia-open-dkms/nvidia-open-lts}"
+not_due beside-rtx50-lts "$NV_1060"$'\n'"$NV_5080"
+legacy_reset maxwell; FIX_LSPCI="$NV_1060"$'\n'"$NV_4070"
+update_once
+chk_str adopt-beside-rtx40 "$(all_in "$SET580" && echo yes)|$(pending)" "yes|none"
+legacy_reset maxwell; nouveau_install
+not_due beside-rtx50-on-nouveau "$NV_1060"$'\n'"$NV_5080"
 # NVIDIA's current drivers do not run the card, so a system that kept the image's
 # one, or Arch's, gets the branch in its place.
 legacy_reset maxwell; FIX_LSPCI="$NV_1060"
