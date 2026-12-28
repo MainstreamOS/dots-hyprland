@@ -276,3 +276,105 @@ find_plugin_targets() {  # $1 = the plugin's file name
         ! plugin_step_as find "$so" || TARGETS+=("$so")
     done
 }
+
+# From here on: what only hyprbars-rebuild.sh and scrolloverview-rebuild.sh use. They define log
+# and err after sourcing this file, and set SRC_DIR, STATUS_DIR, STATUS_FILE and HYPR_VER.
+
+# A stale plugin built for an older Hyprland segfaults the compositor at
+# dlopen — a missing one only produces a load-error banner. When a rebuild
+# fails for a NEW Hyprland version, move version-mismatched plugins aside so
+# the next login survives; a later successful rebuild reinstalls them.
+quarantine_stale_targets() {
+    local hypr_ver="$1" target
+    for target in "${TARGETS[@]}"; do
+        if plugin_step_as set-aside "$target" "$hypr_ver"; then
+            log "quarantined $target (built for ${PLUGIN_SAID:-unknown}, Hyprland is $hypr_ver)"
+        fi
+    done
+}
+
+write_status_failed() {
+    local hypr_ver="$1"
+    mkdir -p "$STATUS_DIR"
+    cat > "$STATUS_FILE" <<EOF
+state=failed
+hyprland_version=$hypr_ver
+last_attempt=$(date -Iseconds 2>/dev/null || date)
+EOF
+    chmod 644 "$STATUS_FILE"
+}
+
+# Called after a successful build. Three transitions:
+#   * no prior status     -> nothing to do (file stays absent)
+#   * prior state=failed  -> write state=recovered (one-shot user notification)
+#   * prior state=recovered (or anything unrecognized) -> remove the file so
+#     the next run is a clean slate.
+clear_or_recovered_status() {
+    local hypr_ver="$1"
+    [[ -f "$STATUS_FILE" ]] || return 0
+    local prev_state=""
+    prev_state=$(grep '^state=' "$STATUS_FILE" 2>/dev/null | head -n1 | cut -d= -f2-)
+    if [[ "$prev_state" == "failed" ]]; then
+        local prev_ver=""
+        prev_ver=$(grep '^hyprland_version=' "$STATUS_FILE" 2>/dev/null | head -n1 | cut -d= -f2-)
+        mkdir -p "$STATUS_DIR"
+        cat > "$STATUS_FILE" <<EOF
+state=recovered
+recovered_from=$prev_ver
+hyprland_version=$hypr_ver
+recovered_at=$(date -Iseconds 2>/dev/null || date)
+EOF
+        chmod 644 "$STATUS_FILE"
+    else
+        rm -f "$STATUS_FILE"
+    fi
+}
+
+# The commit the first buildable candidate names, or "" when none of them
+# resolves. Only reads refs — the build itself still decides what works.
+first_resolvable_sha() {
+    local ref sha spec
+    while IFS= read -r ref; do
+        [[ -z "$ref" ]] && continue
+        for spec in "origin/$ref" "$ref" "tags/$ref"; do
+            sha=$(git -C "$SRC_DIR" rev-parse -q --verify "${spec}^{commit}" 2>/dev/null) || continue
+            [[ -n "$sha" ]] && { printf '%s\n' "$sha"; return 0; }
+        done
+    done < <(auto_detect_refs)
+}
+
+# Every target already carries this Hyprland version and this commit, so a rebuild would only
+# compile the same sources again. A stamp from before the commit line existed never matches.
+plugin_is_current() {
+    local want_sha="$1" target rc
+    [[ -n "$want_sha" ]] || return 1
+    for target in "${TARGETS[@]}"; do
+        rc=0
+        plugin_step_as current "$target" "$HYPR_VER" "$want_sha" || rc=$?
+        # A stalled account gets nothing this run, so it is no reason to build.
+        (( rc == 0 || rc == 124 )) || return 1
+    done
+    return 0
+}
+
+# Each copy is written by the account it is for. Sets updated and failed.
+place_plugin_targets() {  # $1 = the built plugin, $2 = the commit it was built from
+    local target rc
+    updated=0
+    failed=0
+    for target in "${TARGETS[@]}"; do
+        rc=0
+        plugin_step_as place "$target" "$HYPR_VER" "$2" "$1" || rc=$?
+        if (( rc == 0 )); then
+            updated=$((updated + 1))
+            log "Updated $target (owner: $(id -un -- "+${PLUGIN_IDS[$target]% *}"))"
+        elif (( rc == 4 )); then
+            log "Skipped $target: its path goes through a link"
+        elif (( rc == 3 )); then
+            log "Skipped $target: its folder is gone"
+        elif (( rc != 124 )); then
+            failed=1
+            err "could not write $target${PLUGIN_SAID:+ ($PLUGIN_SAID)}"
+        fi
+    done
+}
