@@ -411,9 +411,17 @@ case $GPU in nvidia|amd|intel) ;; *) die "unsupported --gpu '$GPU' (use nvidia, 
 info "GPU: ${c_b}${GPU}${c_0}"
 
 # --------------------------------------------------- 2. install the OpenCL runtime
+pkg_installed() { [[ $(pacman -Qq "$1" 2>/dev/null) == "$1" ]]; }  # not one that only provides the name
+# Another package that provides the name will do, such as opencl-nvidia-470xx or
+# opencl-amd, but 580xx's never works beside NVIDIA's current driver.
+opencl_installed() {
+  local have
+  have=$(pacman -Qq "$1" 2>/dev/null) && [[ $have == "$1" || $have != opencl-nvidia-580xx ]]
+}
 opencl_pkg_for() {
   case $1 in
-    nvidia) echo opencl-nvidia ;;
+    # NVIDIA's OpenCL library only works with a kernel module of its own version.
+    nvidia) if pkg_installed nvidia-580xx-utils; then echo opencl-nvidia-580xx; else echo opencl-nvidia; fi ;;
     amd)    echo rocm-opencl-runtime ;;
     intel)  echo intel-compute-runtime ;;
   esac
@@ -426,6 +434,8 @@ is_rdna4() {  # RX 9070/9060-class (Navi 4x, gfx1200/gfx1201) — ROCm 7.2 break
   return 1
 }
 
+OPENCL_DEP=opencl-driver
+PACMAN_CL_ARGS=()
 if [[ $GPU == amd && -z $OPENCL_OVERRIDE ]] && is_rdna4; then
   info "OpenCL runtime: ${c_b}ROCm ${ROCM_VERSION} (pinned)${c_0}"
   warn "RDNA4 GPU detected — ROCm 7.2 breaks Resolve on it, pinning ROCm ${ROCM_VERSION}."
@@ -433,12 +443,23 @@ if [[ $GPU == amd && -z $OPENCL_OVERRIDE ]] && is_rdna4; then
 else
   OPENCL_PKG=${OPENCL_OVERRIDE:-$(opencl_pkg_for "$GPU")}
   info "OpenCL runtime: ${c_b}${OPENCL_PKG}${c_0}"
-  if pacman -Qq "$OPENCL_PKG" >/dev/null 2>&1; then
+  if [[ $OPENCL_PKG == opencl-nvidia* ]]; then
+    # Every branch's package provides opencl-nvidia, but 580xx's provides no opencl-driver,
+    # which a Resolve built earlier asks for.
+    OPENCL_DEP=opencl-nvidia
+    PACMAN_CL_ARGS=(--assume-installed opencl-driver)
+  fi
+  if opencl_installed "$OPENCL_PKG"; then
     step "already installed"
   else
     step "installing $OPENCL_PKG"
     wait_for_package_manager
-    sudo pacman -S --needed "${NOCONFIRM[@]}" "$OPENCL_PKG"
+    # The other branch's OpenCL package has to leave: --ask 4 says yes to that where
+    # --noconfirm would say no, and would turn a typed yes around.
+    swap=()
+    if [[ $OPENCL_PKG == opencl-nvidia?(-580xx) && ${#NOCONFIRM[@]} -gt 0 ]] \
+       && { pkg_installed opencl-nvidia || pkg_installed opencl-nvidia-580xx; }; then swap=(--ask 4); fi
+    sudo pacman -S --needed "${NOCONFIRM[@]}" "${swap[@]}" "${PACMAN_CL_ARGS[@]}" "$OPENCL_PKG"
   fi
   if [[ $GPU == amd && -z $OPENCL_OVERRIDE ]]; then
     warn "AMD OpenCL for Resolve is card-specific. If Resolve won't launch, re-run with"
@@ -447,7 +468,7 @@ else
 fi
 
 # Resolve exits with "Unsupported GPU Processing Mode" when it can see no OpenCL
-# device, and the PKGBUILD only depends on the virtual opencl-driver, which
+# device, and off NVIDIA the PKGBUILD only depends on the virtual opencl-driver, which
 # opencl-mesa satisfies while being useless here — so a clean build proves
 # nothing. Checked before the multi-GB download so a broken stack costs seconds
 # instead of the whole transfer. Advisory only: never changes the exit status,
@@ -596,7 +617,7 @@ KEPT_PKG="$PKG_KEEP_DIR/${PKGNAME}-${VER}-1-x86_64.pkg.tar.zst"
 if ! (( FORCE )) && [[ -s $KEPT_PKG ]]; then
   info "Installing ${PRODUCT} ${VER} from the package kept by an earlier install…"
   wait_for_package_manager
-  if sudo pacman -U "${NOCONFIRM[@]}" "$KEPT_PKG"; then
+  if sudo pacman -U "${NOCONFIRM[@]}" "${PACMAN_CL_ARGS[@]}" "$KEPT_PKG"; then
     (( KEEP )) || rm -f "$ZIP"
     finish_install
     exit 0
@@ -693,7 +714,7 @@ pkgdesc='Professional A/V post-production software suite from Blackmagic Design'
 arch=('x86_64')
 url='https://www.blackmagicdesign.com/products/davinciresolve'
 license=('${LICENSE_REF}')
-depends=('glu' 'fuse2' 'opencl-driver' 'qt5-x11extras' 'qt5-svg'
+depends=('glu' 'fuse2' '${OPENCL_DEP}' 'qt5-x11extras' 'qt5-svg'
          'qt5-quickcontrols2' 'qt5-multimedia' 'libxcrypt-compat' 'xmlsec'
          'jre-openjdk' 'ffmpeg4.4' 'gst-plugins-bad-libs' 'python-numpy' 'onetbb'
          'apr-util' 'luajit' 'libc++' 'libc++abi')

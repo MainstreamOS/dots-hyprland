@@ -393,6 +393,16 @@ eac_nvidia_holds() {
     return 0
 }
 
+# [mainstream]'s opencl-nvidia-580xx provides no opencl-driver, so no other PC is offered it.
+# The AUR's does, and pacman would refuse the whole upgrade over a Resolve that depends on it.
+OPENCL_ARGS=()
+opencl_580xx_args() {
+    OPENCL_ARGS=()
+    if _pkg_installed opencl-nvidia-580xx && pacman -Qqs '^davinci-resolve' >/dev/null 2>&1; then
+        OPENCL_ARGS=(--assume-installed opencl-driver)
+    fi
+}
+
 pacman_system_upgrade() {
     local targets=() replacements=()
     local op="${PACMAN_UPGRADE_OP:--Syu}"
@@ -400,7 +410,7 @@ pacman_system_upgrade() {
     if (( ${#targets[@]} )); then
         replacements=(--ask 4 "${targets[@]}")
     fi
-    pacman_tx "$op" --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "$@"
+    pacman_tx "$op" --noconfirm "${replacements[@]}" "${EAC_HOLD_ARGS[@]}" "${OPENCL_ARGS[@]}" "$@"
 }
 
 # A read-only root fails every step below in its own words, so say why once:
@@ -754,10 +764,11 @@ if [[ "$SKIP_SYSTEM" -eq 0 && "$BOOT_HELD" -eq 0 ]]; then
     # migrations so reboot detection sees the transaction we will actually run.
     mapfile -t _replacement_targets < <(mainstream_replacement_targets)
     eac_nvidia_holds
-    if (( ${#_replacement_targets[@]} || ${#EAC_HOLD_ARGS[@]} )); then
+    opencl_580xx_args
+    if (( ${#_replacement_targets[@]} || ${#EAC_HOLD_ARGS[@]} || ${#OPENCL_ARGS[@]} )); then
         _plan_args=()
         (( ${#_replacement_targets[@]} )) && _plan_args=(--ask 4 "${_replacement_targets[@]}")
-        PLAN_OUT="$(pacman "$_upgrade_op" --print --print-format '%n' --noconfirm "${_plan_args[@]}" "${EAC_HOLD_ARGS[@]}" </dev/null 2>/dev/null | reboot_check plan)"
+        PLAN_OUT="$(pacman "$_upgrade_op" --print --print-format '%n' --noconfirm "${_plan_args[@]}" "${EAC_HOLD_ARGS[@]}" "${OPENCL_ARGS[@]}" </dev/null 2>/dev/null | reboot_check plan)"
     fi
     reboot_marker PLAN "$PLAN_OUT"
     if [[ "${PLAN_OUT%%$'\n'*}" == 1 ]]; then

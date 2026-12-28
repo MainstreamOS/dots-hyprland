@@ -530,6 +530,9 @@ gpu_nvidia_install_legacy() {
     for p in "${NVIDIA_LOCAL_PKGS[@]}"; do
         if [[ -n "${repo[$p]:-}" ]]; then pkgs+=("$p"); fi
     done
+    # The OpenCL package that leaves with the old driver, for DaVinci Resolve and the like.
+    p="opencl-$family"
+    if _gpu_pkg_installed opencl-nvidia && _gpu_pkg_in_repo "$p"; then pkgs+=("$p"); fi
     # The anti-cheat kernel's modules for the branch come in the same
     # transaction, when they are built for the userspace and the kernel that
     # will be installed. Never DKMS for that kernel.

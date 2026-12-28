@@ -633,6 +633,17 @@ chk_str repo-580xx-mainline-gone "$(none_in "nvidia-open-dkms nvidia-utils" && e
 chk_str repo-580xx-module "$(nvidia_module_present $MS && echo yes)" yes
 chk_str repo-580xx-family "$NVIDIA_DRIVER_FAMILY" nvidia-580xx
 chk_str repo-580xx-no-failure "${#GPU_FAILURES[@]}" 0
+# DaVinci Resolve's OpenCL package follows the driver to its branch, when it was there.
+legacy_reset maxwell; REPO+="opencl-nvidia-580xx "; INSTALLED+="opencl-nvidia "
+legacy_once
+chk_str repo-580xx-opencl "$(all_in "$SET580 opencl-nvidia-580xx" && none_in opencl-nvidia && echo yes)|$RC" "yes|0"
+has repo-580xx-opencl-downloaded-first "$(calls)" "pacman -Sw --noconfirm $SET580 opencl-nvidia-580xx|"
+legacy_reset maxwell; REPO+="opencl-nvidia-580xx "
+legacy_once
+chk_str repo-580xx-no-opencl "$(none_in opencl-nvidia-580xx && echo yes)" yes
+legacy_reset maxwell; INSTALLED+="opencl-nvidia "
+legacy_once
+chk_str repo-580xx-opencl-not-offered "$(all_in "$SET580" && echo yes)|$RC" "yes|0"
 # Kepler and Fermi stay on nouveau: no branch to install, nothing touched.
 for _g in kepler fermi; do
     legacy_reset "$_g"
