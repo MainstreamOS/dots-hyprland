@@ -69,6 +69,13 @@ Item {
             text: PolkitService.cleanMessage
         }
 
+        WindowDialogParagraph {
+            Layout.fillWidth: true
+            visible: PolkitService.otherAccount !== ""
+            horizontalAlignment: Text.AlignLeft
+            text: Translation.tr("Enter the password for %1.").arg(PolkitService.otherAccount)
+        }
+
         MaterialTextField {
             id: inputField
             Layout.fillWidth: true

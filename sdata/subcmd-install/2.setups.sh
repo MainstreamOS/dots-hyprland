@@ -133,6 +133,8 @@ function setup_user_manager(){
       /usr/share/polkit-1/actions/org.mainstreamos.user-manager.policy
   x sudo install -Dm644 "${REPO_ROOT}/sdata/polkit/50-user-manager.rules" \
       /usr/share/polkit-1/rules.d/50-user-manager.rules
+  x sudo install -Dm644 "${REPO_ROOT}/sdata/polkit/50-admin-self.rules" \
+      /usr/share/polkit-1/rules.d/50-admin-self.rules
   x sudo install -Dm755 "${REPO_ROOT}/sdata/polkit/change-own-password" \
       /usr/local/bin/change-own-password
   x sudo install -Dm644 "${REPO_ROOT}/sdata/polkit/org.mainstreamos.change-own-password.policy" \

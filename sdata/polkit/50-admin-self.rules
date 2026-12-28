@@ -1,0 +1,6 @@
+// Asks an administrator for their own password. Polkit's rule in 50-default.rules
+// offers every account in wheel, and the first one is asked, whoever is at the PC.
+polkit.addAdminRule(function(action, subject) {
+    if (subject.isInGroup("wheel"))
+        return ["unix-user:" + subject.user];
+});

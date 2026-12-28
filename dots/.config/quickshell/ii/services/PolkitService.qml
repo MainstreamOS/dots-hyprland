@@ -24,6 +24,11 @@ Singleton {
         const usePasswordChars = !PolkitService.flow?.responseVisible ?? true
         return cleanedInputPrompt || (usePasswordChars ? Translation.tr("Password") : Translation.tr("Input"))
     }
+    // The account whose password is asked for, when it isn't the one signed in.
+    readonly property string otherAccount: {
+        const identity = root.flow?.selectedIdentity;
+        return !identity || (!identity.isGroup && identity.string === SystemInfo.username) ? "" : identity.string;
+    }
 
     function cancel() {
         root.flow.cancelAuthenticationRequest()
@@ -43,8 +48,8 @@ Singleton {
 
     PolkitAgent {
         id: polkitAgent
-        onAuthenticationRequestStarted: {
-            root.interactionAvailable = true;
-        }
+        // selectedIdentity is left alone: changing it ends the login that already started for the
+        // first account, which counts as a wrong password there.
+        onAuthenticationRequestStarted: root.interactionAvailable = true
     }
 }
