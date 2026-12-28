@@ -29,7 +29,9 @@
 #   set-password <user>       reads the new password from stdin
 #   set-password <user> verify
 #       Reads the current password first, on its own line, and changes
-#       nothing unless it matches.
+#       nothing unless it matches. For an administrator, root's password
+#       changes too if it was the same one. Prints root=changed, or root=kept
+#       or root=failed when root still has another one.
 #   set-admin <user> yes|no   add to or remove from wheel
 #   set-autologin <user> on|off  only one account can have it, so on moves it here
 #   rename <user> <new name>  change the full name (GECOS), not the login
@@ -368,6 +370,24 @@ _check_current_password() {  # $1 = user  $2 = password
     exec {fd}>&-
 }
 
+# The installer gives root the first administrator's password unless told not to,
+# and root would go on opening the PC with it after that administrator's changes.
+_carry_to_root() {  # $1 = user  $2 = old password  $3 = new password
+    local rc=0
+    [[ " $(id -nG "$1" 2>/dev/null) " == *" wheel "* ]] || return 0
+    _password_matches root "$2" || rc=$?
+    case "$rc" in
+        0)  if printf 'root:%s\n' "$3" | chpasswd; then
+                log "root had the same password as $1, so it was changed too"
+                echo root=changed
+            else
+                log "WARN: could not change root's password, which is still $1's old one"
+                echo root=failed
+            fi ;;
+        1)  echo root=kept ;;
+    esac
+}
+
 cmd_set_password() {  # $1 = user  $2 = "verify" to require the current password first
     local u="${1:-}" mode="${2:-}" old="" pw
     require_human_user "$u"
@@ -383,6 +403,7 @@ cmd_set_password() {  # $1 = user  $2 = "verify" to require the current password
     [[ "$pw" != *$'\n'* ]] || die "a password cannot contain a line break"
     printf '%s:%s\n' "$u" "$pw" | chpasswd || die "could not set the password for $u"
     log "password changed for $u"
+    if [[ "$mode" == verify ]]; then _carry_to_root "$u" "$old" "$pw"; fi
 }
 
 cmd_set_admin() {  # $1 = user  $2 = yes|no

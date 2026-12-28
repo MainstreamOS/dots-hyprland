@@ -197,13 +197,20 @@ ContentPage {
         return HelperUtils.pkexecRefusal(code) || root.helperReason(raw, fallback)
     }
 
-    // What a password change didn't cover, from the lines change_password.sh prints.
+    // What a password change didn't cover, from the lines change_password.sh
+    // and user-manager print.
     function passwordNotes(raw) {
         const notes = []
         if (raw.includes("keyring=kept"))
             notes.push(Translation.tr("Your saved passwords are locked with a different password, so it wasn't changed."))
         if (raw.includes("keyring=failed"))
             notes.push(Translation.tr("Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them."))
+        if (raw.includes("root=changed"))
+            notes.push(Translation.tr("The root account used the same password, so Mainstream updated it too."))
+        if (raw.includes("root=kept"))
+            notes.push(Translation.tr("The root account uses a different password, so it wasn't changed."))
+        if (raw.includes("root=failed"))
+            notes.push(Translation.tr("Mainstream couldn't change the root account's password. It's still set to the old one."))
         return notes
     }
 

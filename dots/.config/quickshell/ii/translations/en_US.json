@@ -4023,6 +4023,9 @@
   "API keys are locked\nClick to unlock the login keyring": "API keys are locked\nClick to unlock the login keyring",
   "Your saved passwords are locked with a different password, so it wasn't changed.": "Your saved passwords are locked with a different password, so it wasn't changed.",
   "Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them.": "Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them.",
+  "The root account used the same password, so Mainstream updated it too.": "The root account used the same password, so Mainstream updated it too.",
+  "The root account uses a different password, so it wasn't changed.": "The root account uses a different password, so it wasn't changed.",
+  "Mainstream couldn't change the root account's password. It's still set to the old one.": "Mainstream couldn't change the root account's password. It's still set to the old one.",
   "Apps will still ask %1 for the old password to unlock their saved passwords.": "Apps will still ask %1 for the old password to unlock their saved passwords.",
   "Couldn't take a screenshot": "Couldn't take a screenshot",
   "Try again. If it keeps happening, restart your PC.": "Try again. If it keeps happening, restart your PC."
