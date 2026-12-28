@@ -217,4 +217,103 @@ class UpdatemsBaseTests(unittest.TestCase):
         self.assertEqual(args, [])
 
 
+class RepairPinTests(unittest.TestCase):
+    """Repair Install's own move of the clone, lifted out of it and run as the test account."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.f = Fixture(self._tmp.name)
+        self.clone = self.f.tmp / 'clone'
+        source = (ROOT / 'sdata/dist-arch/mainstream-system/mainstream-repair').read_text()
+        start = source.index('# Never pin backwards.')
+        self.body = source[start:source.index('\necho\n', start) + 1]
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def pin(self, at, marker, latest='2.1.0', lock=None):
+        """Damages the clone at commit `at`, then pins it; returns (commit, damaged, what it said)."""
+        self.f.git('-C', str(self.clone), 'reset', '-q', '--hard', self.f.commits[at])
+        # A clone no update has gone through yet names nothing here.
+        (self.clone / '.git/info/exclude').write_text('')
+        (self.clone / '.updatems-applied-tag').write_text(marker + '\n')
+        (self.clone / 'dots/.config/a.conf').write_text('damaged\n')
+        if lock:
+            lock.write_text('')
+        out = subprocess.run(
+            ['bash', '-c', 'set -u\nrun_as_user() { "$@"; }\n'
+             "TAG_REGEX='^[0-9]{1,2}\\.[0-9]+\\.[0-9]+$'\n"
+             f'CLONE_DIR={self.clone}\nLATEST_TAG={latest}\n' + self.body],
+            capture_output=True, text=True, env=self.f.env, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        head = self.f.git('-C', str(self.clone), 'rev-parse', 'HEAD').strip()
+        names = {sha: name for name, sha in self.f.commits.items()}
+        return names[head], (self.clone / 'dots/.config/a.conf').read_text() == 'damaged\n', out.stdout
+
+    def test_an_edge_commit_past_the_newest_release_is_repaired_in_place(self):
+        marker = f'edge-{self.f.short("C")}'
+        self.assertEqual(self.pin('C', marker), ('C', False, f'    pinned to {marker}\n'))
+
+    def test_an_edge_commit_the_newest_release_is_past_moves_to_the_release(self):
+        self.assertEqual(self.pin('A', f'edge-{self.f.short("A")}'), ('B', False, '    pinned to 2.1.0\n'))
+
+    def test_an_edge_commit_the_clone_lacks_falls_back_to_the_release(self):
+        self.assertEqual(self.pin('C', 'edge-0123456789'), ('B', False, '    pinned to 2.1.0\n'))
+
+    def test_a_release_is_pinned_as_before(self):
+        self.assertEqual(self.pin('A', '2.0.0'), ('B', False, '    pinned to 2.1.0\n'))
+
+    def test_a_lock_left_behind_does_not_stop_the_repair(self):
+        lock = self.clone / '.git/index.lock'
+        self.assertEqual(self.pin('A', '2.0.0', lock=lock)[:2], ('B', False))
+        self.assertFalse(lock.exists())
+        self.assertIn('auto-stash', self.f.git('-C', str(self.clone), 'stash', 'list'))
+
+    def test_what_updates_keep_in_the_clone_stays_out_of_the_stash(self):
+        kept = ('.updatems-applied-tag', '.update-deferred', '.update-backups/a.conf.bak', '.update-carry/yours/general.lua')
+        for name in kept[1:]:
+            (self.clone / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.clone / name).write_text('kept\n')
+        (self.clone / 'mine.txt').write_text('mine\n')
+        self.pin('A', '2.0.0')
+        for name in kept:
+            self.assertTrue((self.clone / name).exists(), name)
+        self.assertFalse((self.clone / 'mine.txt').exists(), 'a local file still goes into the stash')
+        self.assertEqual((self.clone / '.updatems-applied-tag').read_text(), '2.0.0\n')
+
+    def test_a_damaged_clone_set_aside_hands_over_what_updates_left(self):
+        source = (ROOT / 'sdata/dist-arch/mainstream-system/mainstream-repair').read_text()
+        start = source.index('_recover_corrupt_clone() {')
+        body = source[start:source.index('\n}\n', start) + 3]
+        for name in ('.updatems-applied-tag', '.update-deferred', '.update-carry/yours/general.lua'):
+            (self.clone / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.clone / name).write_text('kept\n')
+        old = self.f.tmp / 'sound'
+        shutil.copytree(self.clone / '.git', old / '.git')
+        out = subprocess.run(['bash', '-c', 'set -u\nrun_as_user() { "$@"; }\n'
+                              f'CLONE_DIR={self.clone}\nREPO_URL={old}\nREPO_BRANCH=$(git -C {old} branch --show-current)\n'
+                              + body + '_recover_corrupt_clone'],
+                             capture_output=True, text=True, env=self.f.env, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(len(list(self.f.tmp.glob('clone.corrupt-*'))), 1)
+        for name in ('.updatems-applied-tag', '.update-deferred', '.update-carry/yours/general.lua'):
+            self.assertEqual((self.clone / name).read_text(), 'kept\n', name)
+
+    def test_limine_is_repaired_only_where_it_is_mainstreams(self):
+        source = (ROOT / 'sdata/dist-arch/mainstream-system/mainstream-repair').read_text()
+        start = source.index('SETUP_ARGS="--force"')
+        body = source[start:source.index('\nrun_as_user', start)]
+        limine = self.f.tmp / 'limine'
+        self.assertIn(' /etc/default/limine ', body)
+        body = body.replace('/etc/default/limine', str(limine)) + '\nprintf %s "$SETUP_ARGS"\n'
+        for text, want in ((None, '--force --skip-limine'), ('TARGET_OS_NAME="CachyOS"\n', '--force --skip-limine'),
+                           ('#TARGET_OS_NAME="Mainstream OS"\n', '--force --skip-limine'),
+                           ('ESP_PATH="/boot"\nTARGET_OS_NAME="Mainstream OS"\n', '--force')):
+            with self.subTest(text=text):
+                if text:
+                    limine.write_text(text)
+                out = subprocess.run(['bash', '-c', body], capture_output=True, text=True, env=self.f.env, timeout=20)
+                self.assertEqual(out.stdout, want)
+
+
 if __name__ == '__main__': unittest.main()

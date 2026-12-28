@@ -126,6 +126,13 @@ if [[ -n "$LATEST_TAG" && "$APPLIED_TAG" =~ $TAG_REGEX ]] \
     echo "    (the fetch did not bring the current release in; running the current checkout instead)"
     LATEST_TAG=""
 fi
+# An Edge commit that already has that release goes back to itself, since the release's
+# system files are older than the ones this machine runs.
+PIN_REF="$LATEST_TAG" PIN_NAME="$LATEST_TAG"
+if [[ -n "$LATEST_TAG" && "$APPLIED_TAG" =~ ^edge-([0-9a-f]{7,40})$ ]] \
+   && run_as_user git -C "$CLONE_DIR" merge-base --is-ancestor "refs/tags/$LATEST_TAG" "${BASH_REMATCH[1]}^{commit}" 2>/dev/null; then
+    PIN_REF="${BASH_REMATCH[1]}" PIN_NAME="$APPLIED_TAG"
+fi
 if [[ -n "$LATEST_TAG" ]]; then
     # A power cut while the clone moves leaves git's lock behind, and no stash or reset works
     # with it there. A git still at work keeps the lock open.
@@ -138,10 +145,10 @@ if [[ -n "$LATEST_TAG" ]]; then
         grep -qxF -- "$p" "$1/exclude" 2>/dev/null || printf "%s\n" "$p" >>"$1/exclude"
     done' _ "$CLONE_DIR/.git/info" || true
     run_as_user git -C "$CLONE_DIR" stash push --include-untracked -m "mainstream-repair auto-stash" >/dev/null 2>&1 || true
-    if run_as_user git -C "$CLONE_DIR" reset --hard "$LATEST_TAG" >/dev/null 2>&1; then
-        echo "    pinned to $LATEST_TAG"
+    if run_as_user git -C "$CLONE_DIR" reset --hard "$PIN_REF" >/dev/null 2>&1; then
+        echo "    pinned to $PIN_NAME"
     else
-        echo "    could not pin to $LATEST_TAG — running the current checkout"
+        echo "    could not pin to $PIN_NAME, running the current checkout"
     fi
 else
     echo "    no release tag found — running the current checkout"
