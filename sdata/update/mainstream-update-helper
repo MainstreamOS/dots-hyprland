@@ -88,7 +88,8 @@ TEMP_SUDOERS="/etc/sudoers.d/99-mainstream-update-active"
 LEGACY_SUDOERS="/etc/sudoers.d/00-mainstream-update-active"
 # The build account's rule, for an automatic run (see "The build account" below).
 BUILD_SUDOERS="/etc/sudoers.d/99-mainstream-update-build"
-rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
+# Repair's rule too: it holds this lock while it needs the rule, so one still here was left by a killed run.
+rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS" /etc/sudoers.d/99-mainstream-repair-active
 
 # auto-update may start a slot again when a restart or a power cut ended its run, and tells
 # that by the end missing here. The stamp's date is the start, so it stays.

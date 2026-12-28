@@ -45,14 +45,28 @@ cleanup() {
         rm -f /var/lib/pacman/db.lck 2>/dev/null
     fi
 }
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+# A stopped repair ends here: its later steps need the rule cleanup removes.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 if [[ -e /var/lib/pacman/db.lck ]] && pgrep -x pacman >/dev/null 2>&1; then
     echo ">>> Another package manager is running (pacman database is locked). Try again shortly." >&2
     exit 1
 fi
 
+# The trap cannot run after SIGKILL or an OOM kill, so a separate unit sweeps the rules once this
+# process is gone. The next repair may have started by then, and its rule names another run.
+if command -v systemd-run >/dev/null 2>&1; then
+    systemd-run --quiet --collect --unit="mainstream-repair-sudoers-sweep-$$" \
+        /bin/bash -c "while kill -0 $$ 2>/dev/null; do sleep 2; done
+            [[ -e '$TEMP_SUDOERS' ]] && ! grep -qx '# Repair run $$' '$TEMP_SUDOERS' || rm -f '$TEMP_SUDOERS' '$SETUP_SUDOERS'" \
+        2>/dev/null || true
+fi
+
 cat > "$TEMP_SUDOERS" <<EOF
+# Repair run $$
 Defaults:$ORIG_USER verifypw = any
 $ORIG_USER ALL=(ALL) NOPASSWD: ALL
 EOF
@@ -81,9 +95,9 @@ fi
 _recover_corrupt_clone() {
     local aside="${CLONE_DIR}.corrupt-$(date +%Y%m%d-%H%M%S)"
     local marker="$CLONE_DIR/.updatems-applied-tag" saved_marker=""
-    [[ -f "$marker" ]] && saved_marker=$(<"$marker")
+    [[ -f "$marker" ]] && saved_marker=$(run_as_user head -c 64 -- "$marker" 2>/dev/null)
     echo "    the dotfiles clone is damaged; setting it aside as $aside and cloning again"
-    mv "$CLONE_DIR" "$aside" || { echo "    could not move the damaged clone aside" >&2; return 1; }
+    run_as_user mv "$CLONE_DIR" "$aside" || { echo "    could not move the damaged clone aside" >&2; return 1; }
     run_as_user git clone --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || { echo "    git clone failed" >&2; return 1; }
     run_as_user git -C "$CLONE_DIR" submodule update --init --recursive >/dev/null 2>&1 || true
     [[ -n "$saved_marker" ]] && run_as_user tee "$marker" <<<"$saved_marker" >/dev/null
@@ -117,7 +131,7 @@ fi
 # fetched, and resetting a 2.x machine to a 1.x tag is a downgrade dressed up
 # as a repair. Compare with what this machine has applied and refuse to go down.
 APPLIED_TAG=""
-[[ -f "$CLONE_DIR/.updatems-applied-tag" ]] && APPLIED_TAG=$(<"$CLONE_DIR/.updatems-applied-tag")
+[[ -f "$CLONE_DIR/.updatems-applied-tag" ]] && APPLIED_TAG=$(run_as_user head -c 64 -- "$CLONE_DIR/.updatems-applied-tag" 2>/dev/null)
 [[ -z "$APPLIED_TAG" ]] && APPLIED_TAG=$(run_as_user cat "$ORIG_HOME/.local/state/mainstream/dotfiles-tag" 2>/dev/null)
 [[ -z "$APPLIED_TAG" && -r /etc/mainstream-dotfiles-tag ]] && APPLIED_TAG=$(</etc/mainstream-dotfiles-tag)
 if [[ -n "$LATEST_TAG" && "$APPLIED_TAG" =~ $TAG_REGEX ]] \
