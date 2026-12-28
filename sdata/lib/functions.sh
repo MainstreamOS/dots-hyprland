@@ -371,6 +371,23 @@ function auto_update_git_submodule(){
   fi
 }
 
+# Whether this home already has the desktop. The ISO leaves only config.json, a listfile without
+# FIRSTRUN_FILE asks for a first run (resetfirstrun), and end-4's dots leave no mainstream folder.
+function has_mainstream_desktop(){
+  [[ -d "$XDG_CONFIG_HOME/mainstream" ]] || grep -qsF '/.config/mainstream/' "$INSTALLED_LISTFILE" || return 1
+  [[ -f "$FIRSTRUN_FILE" ]] || [[ -f "$DOTS_CORE_CONFDIR/config.json" && ! -f "$INSTALLED_LISTFILE" ]]
+}
+
+# Lines for the person to read once setup is over, when nothing scrolls them away.
+MS_END_NOTES=()
+function ms_end_notes(){
+  local line
+  (( ${#MS_END_NOTES[@]} )) || return 0
+  while IFS= read -r line; do ms_note "$line"; done < <(printf '%s\n' "${MS_END_NOTES[@]}" | fold -sw "$(_ms_col_width)")
+  printf "\n"
+  MS_END_NOTES=()
+}
+
 function backup_clashing_targets(){
   # For non-recursive dirs/files under target_dir, only backup those which clashes with the ones under source_dir
   # However, ignore the ones listed in ignored_list

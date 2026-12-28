@@ -11,12 +11,15 @@ case "${SKIP_MISCCONF}" in
     for i in $(find dots/.config/ -mindepth 1 -maxdepth 1 ! -name 'quickshell' ! -name 'fish' ! -name 'hypr' ! -name 'fontconfig' -exec basename {} \;); do
 #      i="dots/.config/$i"
       echo "[$0]: Found target: dots/.config/$i"
-      case "$i" in
-        # The user's own files live in these too, such as services they enabled,
-        # so nothing is deleted.
-        mainstream|systemd) install_dir "dots/.config/$i" "$XDG_CONFIG_HOME/$i";;
+      # GIMP rewrites its own settings as it runs, and Settings switches startup apps on
+      # and off in autostart, so after a first install only what's missing goes in.
+      case "$INSTALL_FIRSTRUN:$i" in
+        false:GIMP) install_dir__ignore_existing "dots/.config/$i" "$XDG_CONFIG_HOME/$i";;
+        false:autostart) install_dir__skip_ifexist "dots/.config/$i" "$XDG_CONFIG_HOME/$i";;
         *)
-          if [ -d "dots/.config/$i" ];then install_dir__sync "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
+          # The user's own files live in these folders too, such as services they
+          # enabled or their own mpv scripts, so nothing is deleted.
+          if [ -d "dots/.config/$i" ];then install_dir "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
           elif [ -f "dots/.config/$i" ];then install_file "dots/.config/$i" "$XDG_CONFIG_HOME/$i"
           fi;;
       esac
@@ -42,7 +45,12 @@ esac
 case "${SKIP_FISH}" in
   true) true;;
   *)
-    install_dir__sync_exclude dots/.config/fish "$XDG_CONFIG_HOME"/fish "conf.d"
+    # Copied without deletions, as above. fish saves the user's own variables in fish_variables.
+    fish_excludes=(--exclude="conf.d")
+    if [[ "$INSTALL_FIRSTRUN" != true && -f "$XDG_CONFIG_HOME/fish/fish_variables" ]]; then
+      fish_excludes+=(--exclude="/fish_variables")
+    fi
+    v _rsync_to_listfile dots/.config/fish "$XDG_CONFIG_HOME"/fish "${fish_excludes[@]}"
     ;;
 esac
 
@@ -50,7 +58,7 @@ case "${SKIP_FONTCONFIG}" in
   true) true;;
   *)
     case "$FONTSET_DIR_NAME" in
-      "") install_dir__sync dots/.config/fontconfig "$XDG_CONFIG_HOME"/fontconfig ;;
+      "") install_dir dots/.config/fontconfig "$XDG_CONFIG_HOME"/fontconfig ;;
       *) install_dir__sync dots-extra/fontsets/$FONTSET_DIR_NAME "$XDG_CONFIG_HOME"/fontconfig ;;
     esac;;
 esac
@@ -59,7 +67,14 @@ esac
 case "${SKIP_HYPRLAND}" in
   true) true;;
   *)
-    install_dir__sync dots/.config/hypr/hyprland "$XDG_CONFIG_HOME"/hypr/hyprland
+    if [[ "$INSTALL_FIRSTRUN" == true ]]; then
+      install_dir__sync dots/.config/hypr/hyprland "$XDG_CONFIG_HOME"/hypr/hyprland
+    else
+      # Settings keeps the window rules and Game mode in these.
+      install_dir__sync_exclude dots/.config/hypr/hyprland "$XDG_CONFIG_HOME"/hypr/hyprland \
+        "/userrules.json" "/userrules.lua" "/shellOverrides/" "*.lock"
+      install_dir__ignore_existing dots/.config/hypr/hyprland/shellOverrides "$XDG_CONFIG_HOME"/hypr/hyprland/shellOverrides
+    fi
     if [ -f "${XDG_CONFIG_HOME}/hypr/hyprland.conf" ]; then
       mv "${XDG_CONFIG_HOME}/hypr/hyprland.conf" "${XDG_CONFIG_HOME}/hypr/hyprland.conf.old" # disable old config
       echo 'hyprland.conf has been renamed to hyprland.conf.old. This is to allow the new lua config to load.'
@@ -69,6 +84,8 @@ case "${SKIP_HYPRLAND}" in
     # customises per-monitor settings, so a re-install must not clobber
     # their saved layout. hyprlock.conf is similarly user-tweakable.
     for i in hyprlock.conf monitors.lua ; do
+      # end-4's dots load the same file, so the displays set up there stay.
+      if [[ "$i" == monitors.lua && "${FROM_END4:-}" == true && -f "${XDG_CONFIG_HOME}/hypr/$i" ]]; then continue; fi
       install_file__auto_backup "dots/.config/hypr/$i" "${XDG_CONFIG_HOME}/hypr/$i"
     done
     for i in hyprland.lua ; do
@@ -97,8 +114,11 @@ case "${SKIP_HYPRLAND}" in
     install_dir__ignore_existing "dots/.config/hypr/custom" "${XDG_CONFIG_HOME}/hypr/custom"
     # hyprlock helper scripts (caps-lock indicator + status line) and the
     # workspaces config — static repo files the legacy deploy previously skipped.
-    install_dir__sync "dots/.config/hypr/hyprlock" "${XDG_CONFIG_HOME}/hypr/hyprlock"
-    install_file "dots/.config/hypr/workspaces.lua" "${XDG_CONFIG_HOME}/hypr/workspaces.lua"
+    install_dir "dots/.config/hypr/hyprlock" "${XDG_CONFIG_HOME}/hypr/hyprlock"
+    # Settings > Layouts keeps the per-workspace layouts in it.
+    if [[ "$INSTALL_FIRSTRUN" == true || ! -f "${XDG_CONFIG_HOME}/hypr/workspaces.lua" ]]; then
+      install_file "dots/.config/hypr/workspaces.lua" "${XDG_CONFIG_HOME}/hypr/workspaces.lua"
+    fi
     ;;
 esac
 
@@ -116,16 +136,6 @@ file://${HOME}/Videos Videos
 EOF
     record_installed "$BOOKMARKS_FILE"
 fi
-
-# Set Nautilus as default file manager and ensure XDG user dirs exist
-xdg-mime default org.gnome.Nautilus.desktop inode/directory
-# AppImages open in Mainstream's installer unless something other than Gear Lever was chosen.
-case "$(xdg-mime query default application/vnd.appimage 2>/dev/null)" in
-  ""|it.mijorus.gearlever.desktop)
-    xdg-mime default appimage-installer.desktop application/vnd.appimage application/x-iso9660-appimage
-    ;;
-esac
-xdg-user-dirs-update
 
 install_dir "dots/.local/share/icons" "${XDG_DATA_HOME}"/icons
 # The Files items for sharing a folder on the network. Copied without

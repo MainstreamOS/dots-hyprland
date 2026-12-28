@@ -213,12 +213,20 @@ for pattern in "${patterns[@]}"; do
     v mkdir -p "$(dirname "$to")"
   fi
 
+  # What a rerun replaces is kept, as in 3.files-legacy.sh.
+  if [[ -n "$RUN_BACKUP_DIR" ]]; then
+    kept="${to#"$HOME"/}"
+    if [[ -f "$from" ]]; then kept="$(dirname "$kept")"; fi
+    excludes+=(--checksum --backup --backup-dir="$RUN_BACKUP_DIR/$kept")
+  fi
+
   # Execute based on mode
   case "$mode" in
     "sync")
       if [[ -d "$from" ]]; then
         warning_overwrite
-        v rsync -av --delete "${excludes[@]}" "$from/" "$to/"
+        # Before the copy, not during it: both would make the same backup folder, and one of them fails.
+        v rsync -av --delete-before "${excludes[@]}" "$from/" "$to/"
       else
         warning_overwrite
         # For files, don't use trailing slash and don't use --delete
@@ -290,13 +298,3 @@ file://${HOME}/Pictures Pictures
 file://${HOME}/Videos Videos
 EOF
 fi
-
-# Set Nautilus as default file manager and ensure XDG user dirs exist
-xdg-mime default org.gnome.Nautilus.desktop inode/directory
-# AppImages open in Mainstream's installer unless something other than Gear Lever was chosen.
-case "$(xdg-mime query default application/vnd.appimage 2>/dev/null)" in
-  ""|it.mijorus.gearlever.desktop)
-    xdg-mime default appimage-installer.desktop application/vnd.appimage application/x-iso9660-appimage
-    ;;
-esac
-xdg-user-dirs-update

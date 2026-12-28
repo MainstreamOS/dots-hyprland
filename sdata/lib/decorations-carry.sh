@@ -48,10 +48,11 @@ _deco_carry_prefix() {
   return 1
 }
 
-# Called before any conflict is settled: sets DECO_CARRY_DIR to a folder with
-# what each earlier release shipped, or leaves it empty when there is nothing
-# the pass could do.
+# Called before any conflict is settled: puts what each earlier release shipped in DECO_CARRY_DIR, or
+# leaves it empty when there is nothing to do. A caller without an update range names the revisions,
+# separated by commas, with "tags" for every release before this one.
 deco_carry_begin() {
+  local spec="${1:-}"
   DECO_CARRY_DIR=""
   [[ "${DRY_RUN:-false}" != true && "${EUID:-0}" -ne 0 ]] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
@@ -64,27 +65,36 @@ deco_carry_begin() {
   local reader_prefix=dots/
   [[ -d "${REPO_ROOT}/dots/.config" ]] || reader_prefix=""
   [[ -f "${REPO_ROOT}/${reader_prefix}.config/quickshell/ii/scripts/themes/decorations.py" ]] || return 0
-  local head rev tag prefix dir id f n=0
+  local head rev tag prefix dir id f n=0 tags=""
   local -a revs=()
   local -A seen=()
   head=$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || return 0
-  # The same start of the range get_changed_files reads.
-  rev=$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD@{1}^{commit}' 2>/dev/null) || return 0
-  revs+=("$rev")
+  if [[ -n "$spec" ]]; then
+    for rev in ${spec//,/ }; do
+      if [[ "$rev" == tags ]]; then tags=1; else revs+=("$rev"); fi
+    done
+  else
+    # The same start of the range get_changed_files reads.
+    rev=$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD@{1}^{commit}' 2>/dev/null) || return 0
+    revs+=("$rev")
+  fi
   # A forced run's HEAD@{1} is trusted when it is an earlier commit of this
   # branch, which is where the last update left the clone. When it
   # is not, it is only where the clone happened to sit: the branch tip after a
   # fresh clone, or a later commit after a downgrade. Then every earlier
   # release is compared as well, and a value is the user's only when none of
   # them shipped it.
-  if [[ "${FORCE_CHECK:-false}" == true ]] \
+  if [[ -z "$spec" && "${FORCE_CHECK:-false}" == true ]] \
      && { [[ "$rev" == "$head" ]] || ! git -C "$REPO_ROOT" merge-base --is-ancestor "$rev" "$head" 2>/dev/null; }; then
+    tags=1
+  fi
+  if [[ -n "$tags" ]]; then
     while IFS= read -r tag; do
       if [[ "$tag" =~ ^[0-9]{1,2}\.[0-9]+\.[0-9]+$ ]]; then revs+=("refs/tags/${tag}"); fi
     done < <(git -C "$REPO_ROOT" tag --merged "$head" --no-contains "$head" 2>/dev/null)
   fi
   dir=$(mktemp -d 2>/dev/null) || return 0
-  for rev in "${revs[@]}"; do
+  for rev in ${revs[@]+"${revs[@]}"}; do
     prefix=$(_deco_carry_prefix "$rev") || continue
     # Most releases ship the same files as the one before, and one copy of
     # each distinct set is enough.

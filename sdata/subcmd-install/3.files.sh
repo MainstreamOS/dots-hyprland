@@ -18,19 +18,26 @@ _rsync_to_listfile(){
   local src=$1 dst=$2; shift 2
   x mkdir -p "$dst"
   local dest; dest=$(realpath -se "$dst")
+  # By content, so a copy that only has another date isn't kept as a backup.
+  if [[ -n "$RUN_BACKUP_DIR" ]]; then
+    set -- "$@" --checksum --backup --backup-dir="$RUN_BACKUP_DIR/${dest#"$HOME"/}"
+  fi
   x mkdir -p "$(dirname "$INSTALLED_LISTFILE")"
   (
     set -o pipefail
-    rsync -a "$@" --out-format='%i %n' "$src"/ "$dst"/ | awk -v d="$dest" '$1 ~ /^>/{ sub(/^[^ ]+ /,""); printf d "/" $0 "\n" }' >> "$INSTALLED_LISTFILE"
+    rsync -a "$@" --out-format='%i %n' "$src"/ "$dst"/ | awk -v d="$dest" '$1 ~ /^[>.]f/{ sub(/^[^ ]+ /,""); printf d "/" $0 "\n" }' >> "$INSTALLED_LISTFILE"
   )
 }
+# Set when an earlier run already filled BACKUP_DIR: whatever this run replaces or deletes is kept there.
+RUN_BACKUP_DIR=""
 function auto_backup_configs(){
-  local backup=false
+  local backup=false target="$BACKUP_DIR"
+  if [[ -d "$BACKUP_DIR" ]]; then target="${BACKUP_DIR}-$(date +%Y%m%d-%H%M%S)"; fi
   case $ask in
-    false) if [[ ! -d "$BACKUP_DIR" ]]; then local backup=true;fi;;
+    false) backup=true;;
     *)
       printf "${STY_RED}"
-      printf "Would you like to backup clashing dirs/files to \"$BACKUP_DIR\"?\n"
+      printf "Would you like to backup clashing dirs/files to \"$target\"?\n"
       printf "${STY_RST}"
       while true;do
         echo "  y = Yes, backup"
@@ -46,7 +53,9 @@ function auto_backup_configs(){
       done
       ;;
   esac
-  if $backup;then
+  if $backup && [[ "$target" != "$BACKUP_DIR" ]];then
+    RUN_BACKUP_DIR="$target"
+  elif $backup;then
     backup_clashing_targets dots/.config "$XDG_CONFIG_HOME" "${BACKUP_DIR}/.config"
     # The flatpak folder holds whole apps, and the installer only adds to files in it.
     backup_clashing_targets dots/.local/share "$XDG_DATA_HOME" "${BACKUP_DIR}/.local/share" flatpak
@@ -56,11 +65,17 @@ function auto_backup_configs(){
 function gen_firstrun(){
   x mkdir -p "$(dirname "$FIRSTRUN_FILE")"
   x touch "${FIRSTRUN_FILE}"
+  rm -f "${FIRSTRUN_FILE}.end-4"
   record_installed "${FIRSTRUN_FILE}"
 }
 cp_file(){
   # NOTE: This function is only for using in other functions
   x mkdir -p "$(dirname "$2")"
+  if [[ -n "$RUN_BACKUP_DIR" && -f "$2" ]] && ! cmp -s "$1" "$2"; then
+    local kept="$RUN_BACKUP_DIR/${2#"$HOME"/}"
+    x mkdir -p "$(dirname "$kept")"
+    x cp -pL "$2" "$kept"
+  fi
   x cp -f "$1" "$2"
   record_installed "$2"
 }
@@ -77,7 +92,8 @@ rsync_dir__sync(){
   # `--delete' for rsync to make sure that
   # original dotfiles and new ones in the SAME DIRECTORY
   # (eg. in ~/.config/hypr) won't be mixed together
-  _rsync_to_listfile "$1" "$2" --delete
+  # Before the copy, not during it: both would make the same backup folder, and one of them fails.
+  _rsync_to_listfile "$1" "$2" --delete-before
 }
 rsync_dir__sync_exclude(){
   # NOTE: This function is only for using in other functions
@@ -90,7 +106,7 @@ rsync_dir__sync_exclude(){
   for pattern in "$@"; do
     excludes+=(--exclude "$pattern")
   done
-  _rsync_to_listfile "$src" "$dest_dir" "${excludes[@]}" --delete
+  _rsync_to_listfile "$src" "$dest_dir" "${excludes[@]}" --delete-before
 }
 function install_file(){
   # NOTE: Do not add prefix `v` or `x` when using this function
@@ -1032,10 +1048,16 @@ case "${INSTALL_FIRSTRUN}" in
   true) true ;;
   # When not specify --firstrun
   *)
-    if test -f "${FIRSTRUN_FILE}"; then
+    if has_mainstream_desktop; then
       INSTALL_FIRSTRUN=false
+      # Marked straight away on an ISO install, so a run cut short doesn't have the next one take it for new.
+      test -f "${FIRSTRUN_FILE}" || v gen_firstrun
     else
       INSTALL_FIRSTRUN=true
+      # Left by end-4's dots. Renamed until this run is over, so if it's cut short the next one
+      # doesn't take it for finished, and still knows whose displays are set up here.
+      [[ ! -f "${FIRSTRUN_FILE}" ]] || mv -f "${FIRSTRUN_FILE}" "${FIRSTRUN_FILE}.end-4"
+      [[ ! -f "${FIRSTRUN_FILE}.end-4" ]] || FROM_END4=true
     fi
     ;;
 esac
@@ -1047,10 +1069,43 @@ v auto_update_git_submodule
 # Backup
 if [[ ! "${SKIP_BACKUP}" == true ]]; then auto_backup_configs; fi
 
+# Decorations, Layouts and the default monitor are saved in files the copy replaces, so
+# they are read first and put back after it, as updates do.
+if [[ "$INSTALL_FIRSTRUN" != true && "${SKIP_HYPRLAND}" != true ]]; then
+  source "${REPO_ROOT}/sdata/lib/decorations-carry.sh"
+  # Nothing says which release this home is from, so a value counts as the person's own
+  # only when no earlier release shipped it.
+  carry_from="HEAD,tags"
+  if [[ "$(cat "${REPO_ROOT}/.updatems-applied-tag" 2>/dev/null)" =~ ^edge-([0-9a-f]{7,40})$ ]]; then
+    carry_from+=",${BASH_REMATCH[1]}"
+  fi
+  deco_carry_begin "$carry_from"
+  for i in "${DECO_USER_FILES[@]}"; do
+    cmp -s "$i" "dots/${i#"$HOME"/}" || deco_carry_snapshot "$i"
+  done
+fi
+
 case "${EXPERIMENTAL_FILES_SCRIPT}" in
   true)source sdata/subcmd-install/3.files-exp.sh;;
   *)source sdata/subcmd-install/3.files-legacy.sh;;
 esac
+
+# Set Nautilus as default file manager and ensure XDG user dirs exist
+xdg-mime default org.gnome.Nautilus.desktop inode/directory
+# AppImages open in Mainstream's installer unless something other than Gear Lever was chosen.
+case "$(xdg-mime query default application/vnd.appimage 2>/dev/null)" in
+  ""|it.mijorus.gearlever.desktop)
+    xdg-mime default appimage-installer.desktop application/vnd.appimage application/x-iso9660-appimage
+    ;;
+esac
+xdg-user-dirs-update
+
+if declare -F deco_carry_finish >/dev/null; then deco_carry_finish; fi
+# GTK apps still have the icon theme picked in Settings; the files Qt and KDE apps read it from were replaced.
+if [[ "$INSTALL_FIRSTRUN" != true ]]; then
+  icon_theme=$(dconf read /org/gnome/desktop/interface/icon-theme 2>/dev/null | tr -d "'") || icon_theme=""
+  [[ -z "$icon_theme" ]] || try bash dots/.config/quickshell/ii/scripts/themes/apply-icon-theme.sh "$icon_theme"
+fi
 
 # Starter Mainstream wallpapers for Super+W
 if [[ -d dots/Pictures/Wallpapers ]]; then
@@ -1143,6 +1198,18 @@ fi
 printf "\n"
 ms_hint "in Hyprland: Super+W = wallpaper · Super+Tab = keybinds"
 printf "\n"
+if [[ -n "$RUN_BACKUP_DIR" && -d "$RUN_BACKUP_DIR" ]]; then
+  # A file with its Settings choices put back can be the same as before.
+  while IFS= read -r -d '' _kept; do
+    ! cmp -s "$_kept" "$HOME/${_kept#"$RUN_BACKUP_DIR"/}" || rm -f -- "$_kept"
+  done < <(find "$RUN_BACKUP_DIR" -type f -print0)
+  find "$RUN_BACKUP_DIR" -type d -empty -delete
+fi
+if [[ -n "$RUN_BACKUP_DIR" && -d "$RUN_BACKUP_DIR" ]]; then
+  _tilde='~'
+  MS_END_NOTES=("The files this run replaced are saved in ${RUN_BACKUP_DIR/#"$HOME"/$_tilde}" ${MS_END_NOTES[@]+"${MS_END_NOTES[@]}"})
+fi
+ms_end_notes
 
 if [[ -z "${ILLOGICAL_IMPULSE_VIRTUAL_ENV}" ]]; then
   printf "\n${STY_RED}[$0]: \!! Important \!! : Please ensure environment variable ${STY_RST} \$ILLOGICAL_IMPULSE_VIRTUAL_ENV ${STY_RED} is set to proper value (by default \"~/.local/state/quickshell/.venv\"), or Quickshell config will not work. We have already provided this configuration in ~/.config/hypr/hyprland/env.lua, but you need to ensure it is included in hyprland.lua, and also a restart is needed for applying it.${STY_RST}\n"
