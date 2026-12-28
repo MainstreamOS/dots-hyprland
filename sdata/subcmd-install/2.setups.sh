@@ -18,6 +18,27 @@ source "${REPO_ROOT}/sdata/lib/wifi-country.sh"
 GPU_SUDO=sudo
 GPU_EARLY_KMS_ESP_THRESHOLD=0
 
+# A first install is one on a home without the desktop, on a system that does
+# not already boot through Mainstream's Limine setup. --firstrun asks for one.
+function is_first_install(){
+  [[ "${INSTALL_FIRSTRUN:-}" != true ]] || return 0
+  ! has_mainstream_desktop \
+    && ! grep -qE '^[[:space:]]*TARGET_OS_NAME=.*Mainstream OS' "${LIMINE_DEFAULT_FILE:-/etc/default/limine}" 2>/dev/null
+}
+# Asked once, here, since the Limine step below changes the answer.
+MS_FIRST_INSTALL=false
+if is_first_install; then MS_FIRST_INSTALL=true; fi
+
+# For what belongs to the person once Mainstream is installed.
+function first_install_step(){
+  [[ "$MS_FIRST_INSTALL" == true ]] || return 0
+  showfun "$1"
+  v "$1"
+}
+if [[ "$MS_FIRST_INSTALL" != true ]]; then
+  echo -e "${STY_BLUE}[$0]: Mainstream is already installed, so the fonts, look, default apps, and login shell stay as they are.${STY_RST}"
+fi
+
 function prepare_systemd_user_service(){
   if [[ ! -e "/usr/lib/systemd/user/ydotool.service" ]]; then
     x sudo ln -s /usr/lib/systemd/{system,user}/ydotool.service
@@ -544,12 +565,8 @@ function setup_mainstream_kernel(){
     echo -e "${STY_BLUE}[$0]: Arch's linux kernel was chosen, so no Mainstream kernel is added.${STY_RST}"
     return 0
   fi
-  # Existing installs are not switched. A first install is the firstrun of
-  # 3.files.sh (--firstrun, or no FIRSTRUN_FILE yet) on a system that does not
-  # already boot through Mainstream's Limine setup, which the ISO sets up
-  # without writing FIRSTRUN_FILE.
-  if [[ "${INSTALL_FIRSTRUN:-}" != true ]] && { [[ -f "$FIRSTRUN_FILE" ]] \
-     || grep -qE '^[[:space:]]*TARGET_OS_NAME=.*Mainstream OS' "${LIMINE_DEFAULT_FILE:-/etc/default/limine}" 2>/dev/null; }; then
+  # Existing installs are not switched.
+  if [[ "$MS_FIRST_INSTALL" != true ]]; then
     echo -e "${STY_BLUE}[$0]: Kernels are left as they are on an existing install; Mainstream's kernel can be added in Settings > Gaming > Kernel.${STY_RST}"
     return 0
   fi
@@ -743,8 +760,10 @@ function setup_fonts(){
   # theme apply) so all three paths produce identical output. Families are
   # passed explicitly because the shell config.json it would otherwise read
   # is not deployed yet at this point in the install.
-  v bash "${REPO_ROOT}/dots/.config/quickshell/ii/scripts/themes/apply-gtk-font.sh" \
-      "${main_family}" "${mono_family}" "${reading_family}"
+  if [[ "$MS_FIRST_INSTALL" == true ]]; then
+    v bash "${REPO_ROOT}/dots/.config/quickshell/ii/scripts/themes/apply-gtk-font.sh" \
+        "${main_family}" "${mono_family}" "${reading_family}"
+  fi
 
   # --- System-wide install of the main font ---
   # End-4's illogical-impulse-fonts drop Google Sans Flex into the user font
@@ -767,12 +786,14 @@ v setup_fonts
 # Settings reads these back to fill the System look pickers, and a value that
 # names no installed theme selects nothing, so leaving gtk-theme at the GNOME
 # default left App style blank on a script install.
-v gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
-v gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark'
-v gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark'
-v gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic'
-v gsettings set org.gnome.desktop.interface cursor-size 24
-v gsettings set org.gnome.desktop.wm.preferences button-layout ":"
+if [[ "$MS_FIRST_INSTALL" == true ]]; then
+  v gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
+  v gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark'
+  v gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark'
+  v gsettings set org.gnome.desktop.interface cursor-theme 'Bibata-Modern-Classic'
+  v gsettings set org.gnome.desktop.interface cursor-size 24
+  v gsettings set org.gnome.desktop.wm.preferences button-layout ":"
+fi
 
 # Set mpv as default video player for all video MIME types
 function setup_default_video_player(){
@@ -791,8 +812,7 @@ function setup_default_video_player(){
   )
   v xdg-mime default mpv.desktop "${video_types[@]}"
 }
-showfun setup_default_video_player
-v setup_default_video_player
+first_install_step setup_default_video_player
 
 # Set mpv as default for audio too. Without this the type falls to whatever
 # desktop entry claims it, which on a machine with Spotify installed is a
@@ -807,8 +827,7 @@ function setup_default_audio_player(){
   )
   v xdg-mime default mpv.desktop "${audio_types[@]}"
 }
-showfun setup_default_audio_player
-v setup_default_audio_player
+first_install_step setup_default_audio_player
 
 # Set Nautilus as default file manager. The ISO install already does this; the
 # setup run did not, so opening a folder from an app depended on whatever else
@@ -821,15 +840,13 @@ function setup_default_file_manager(){
   fi
   v xdg-mime default "$desktop" inode/directory
 }
-showfun setup_default_file_manager
-v setup_default_file_manager
+first_install_step setup_default_file_manager
 
 # AppImages open in Mainstream's installer, even where another tool had claimed them.
 function setup_default_appimage_installer(){
   v xdg-mime default appimage-installer.desktop application/vnd.appimage application/x-iso9660-appimage
 }
-showfun setup_default_appimage_installer
-v setup_default_appimage_installer
+first_install_step setup_default_appimage_installer
 
 # Set Chromium as the default browser. Nothing set one before, on either
 # install path, so https and mailto went to whichever entry registered them
@@ -861,8 +878,7 @@ function setup_default_browser(){
   )
   v xdg-mime default "$desktop" "${web_types[@]}"
 }
-showfun setup_default_browser
-v setup_default_browser
+first_install_step setup_default_browser
 
 # Set GNOME Text Editor as default for plain-text and common text-ish MIME types.
 # Skipped if the desktop entry isn't present (e.g. gnome-text-editor not installed).
@@ -890,8 +906,7 @@ function setup_default_text_editor(){
   )
   v xdg-mime default "$desktop" "${text_types[@]}"
 }
-showfun setup_default_text_editor
-v setup_default_text_editor
+first_install_step setup_default_text_editor
 
 # Set GNOME Loupe as default for the image MIME types it supports.
 # Skipped if the desktop entry isn't installed.
@@ -931,8 +946,7 @@ function setup_default_image_viewer(){
   )
   v xdg-mime default "$desktop" "${image_types[@]}"
 }
-showfun setup_default_image_viewer
-v setup_default_image_viewer
+first_install_step setup_default_image_viewer
 
 # Set GNOME Fonts as default for font files. Without this a font opens in
 # whichever installed app lists the type first, such as FontForge.
@@ -955,8 +969,7 @@ function setup_default_font_viewer(){
   )
   v xdg-mime default "$desktop" "${font_types[@]}"
 }
-showfun setup_default_font_viewer
-v setup_default_font_viewer
+first_install_step setup_default_font_viewer
 
 # Set GNOME Papers as default for the document types it opens. Without this a
 # PDF opens in the browser, which is what claims the type when nothing else does.
@@ -991,8 +1004,22 @@ function setup_default_pdf_viewer(){
   )
   v xdg-mime default "$desktop" "${document_types[@]}"
 }
-showfun setup_default_pdf_viewer
-v setup_default_pdf_viewer
+first_install_step setup_default_pdf_viewer
+
+# zsh is the login shell on the ISO too (Calamares users.conf). Kept before the Limine step, which
+# marks the system as installed.
+function setup_default_shell(){
+  [[ "$OS_GROUP_ID" == "arch" ]] || return 0
+  command -v zsh >/dev/null 2>&1 || { echo -e "${STY_YELLOW}[$0]: zsh not installed — skipping default-shell change.${STY_RST}"; return 0; }
+  local _zsh _cur
+  _zsh="$(command -v zsh)"
+  _cur="$(getent passwd "$(whoami)" | cut -d: -f7)"
+  if [[ "$_cur" != "$_zsh" ]]; then
+    echo -e "${STY_CYAN}[$0]: Setting login shell to ${_zsh}...${STY_RST}"
+    x sudo usermod -s "$_zsh" "$(whoami)"
+  fi
+}
+first_install_step setup_default_shell
 
 # Optional: Limine + Snapper automatic backup setup (Arch, btrfs, UEFI only)
 function setup_limine_snapper(){
@@ -1575,22 +1602,6 @@ EOF
 }
 showfun setup_os_release_branding
 v setup_os_release_branding
-
-# Set the login shell to zsh to match the ISO (Calamares users.conf shell:
-# /usr/bin/zsh). Guarded so it no-ops until mainstream-basic carries zsh.
-function setup_default_shell(){
-  [[ "$OS_GROUP_ID" == "arch" ]] || return 0
-  command -v zsh >/dev/null 2>&1 || { echo -e "${STY_YELLOW}[$0]: zsh not installed — skipping default-shell change.${STY_RST}"; return 0; }
-  local _zsh _cur
-  _zsh="$(command -v zsh)"
-  _cur="$(getent passwd "$(whoami)" | cut -d: -f7)"
-  if [[ "$_cur" != "$_zsh" ]]; then
-    echo -e "${STY_CYAN}[$0]: Setting login shell to ${_zsh}...${STY_RST}"
-    x sudo usermod -s "$_zsh" "$(whoami)"
-  fi
-}
-showfun setup_default_shell
-v setup_default_shell
 
 # Printing: cups is socket-activated on the ISO (cups.service starts on the
 # first print job), so enable cups.socket rather than the service. Guarded so it

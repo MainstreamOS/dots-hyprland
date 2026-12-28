@@ -172,7 +172,7 @@ kernel_step() {
   (
     source "$ROOT/sdata/subcmd-install/profiles.sh"
     eval "$(sed -n '/^function setup_mainstream_kernel(){/,/^}/p; /^function _installed_kernel_package(){/,/^}/p' "$ROOT/sdata/subcmd-install/2.setups.sh")"
-    OS_GROUP_ID=arch INSTALL_FIRSTRUN=true MAINSTREAM_KERNEL_CHOICES=$2 MAINSTREAM_KERNEL="" STY_BLUE="" STY_YELLOW="" STY_RST=""
+    OS_GROUP_ID=arch MS_FIRST_INSTALL=true MAINSTREAM_KERNEL_CHOICES=$2 MAINSTREAM_KERNEL="" STY_BLUE="" STY_YELLOW="" STY_RST=""
     INSTALLED=" $1 "
     pacman() { [[ $1 == -Qq && $INSTALLED == *" $2 "* ]] && echo "$2"; }
     cpu_runs_x86_64_v3() { true; }

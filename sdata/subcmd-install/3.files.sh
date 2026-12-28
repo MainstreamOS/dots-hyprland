@@ -1110,7 +1110,9 @@ case "${EXPERIMENTAL_FILES_SCRIPT}" in
 esac
 
 # Set Nautilus as default file manager and ensure XDG user dirs exist
-xdg-mime default org.gnome.Nautilus.desktop inode/directory
+if [[ "$INSTALL_FIRSTRUN" == true || -z "$(xdg-mime query default inode/directory 2>/dev/null)" ]]; then
+  xdg-mime default org.gnome.Nautilus.desktop inode/directory
+fi
 # AppImages open in Mainstream's installer unless something other than Gear Lever was chosen.
 case "$(xdg-mime query default application/vnd.appimage 2>/dev/null)" in
   ""|it.mijorus.gearlever.desktop)
