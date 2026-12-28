@@ -22,24 +22,51 @@
 MAINSTREAM_TR_LANG="en_US"
 MAINSTREAM_TR_DATA=()
 
-_tr_read() {  # $1 = the person, $2 = a file of theirs
-    if [ "$(id -u)" = 0 ] && [ -n "$1" ] && [ "$1" != root ]; then
-        runuser -u "$1" -- timeout 5 head -c 8388608 -- "$2" 2>/dev/null
+_tr_as() {  # $1 = the person, then the command
+    local user="$1"
+    shift
+    if [ "$(id -u)" = 0 ] && [ -n "$user" ] && [ "$user" != root ]; then
+        runuser -u "$user" -- timeout 5 "$@" 2>/dev/null
     else
-        timeout 5 head -c 8388608 -- "$2" 2>/dev/null
+        timeout 5 "$@" 2>/dev/null
     fi
 }
 
+_tr_read() {  # $1 = the person, $2 = a file of theirs
+    _tr_as "$1" head -c 8388608 -- "$2"
+}
+
+# The catalog of another region with the same language, as Translation.qml picks it.
+_tr_same_language() {  # $1 = the person, $2 = the language, then the folders to look in
+    local user="$1" lang="$2" dir name
+    shift 2
+    [[ $lang =~ ^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,4})?$ ]] || return 0
+    case "$lang" in
+        en|en_*) echo en_US; return 0 ;;
+        zh_HK|zh_MO) echo zh_TW; return 0 ;;
+        zh_SG) echo zh_CN; return 0 ;;
+    esac
+    for dir; do
+        while IFS= read -r name; do
+            [[ $name =~ ^${lang%%_*}(_[A-Za-z0-9]+)?\.json$ ]] || continue
+            echo "${name%.json}"
+            return 0
+        done < <(_tr_as "$user" ls -- "$dir")
+    done
+    return 0
+}
+
 tr_init() {
-    local user="${1:-${SUDO_USER:-${USER:-}}}" home lang f data
+    local user="${1:-${SUDO_USER:-${USER:-}}}" home lang data d
+    local -a dirs
     home="$( { getent passwd "$user" 2>/dev/null || true; } | cut -d: -f6)"
     [ -n "$home" ] || home="${HOME:-/root}"
     # A script run as root for nobody in particular still speaks to the one
     # person whose home holds the shell, so that home is the one read, for
     # the language as much as for the files.
     if [ "$(id -u)" = 0 ] && [ ! -d "$home/.config/quickshell/ii/translations" ]; then
-        for f in /home/*/.config/quickshell/ii/translations; do
-            [ -d "$f" ] && { home="${f%/.config/quickshell/ii/translations}"; user="$(stat -c %U "$home" 2>/dev/null)"; break; }
+        for d in /home/*/.config/quickshell/ii/translations; do
+            [ -d "$d" ] && { home="${d%/.config/quickshell/ii/translations}"; user="$(stat -c %U "$home" 2>/dev/null)"; break; }
         done
     fi
 
@@ -56,11 +83,17 @@ tr_init() {
     case "$lang" in C|POSIX|"") lang=en_US ;; esac
     MAINSTREAM_TR_LANG="$lang"
 
+    dirs=("$home/.config/quickshell/ii/translations" "$home/.config/illogical-impulse/translations")
     MAINSTREAM_TR_DATA=()
-    for f in "$home/.config/quickshell/ii/translations/$lang.json" \
-             "$home/.config/illogical-impulse/translations/$lang.json"; do
-        data="$(_tr_read "$user" "$f")"
-        [ -n "$data" ] && MAINSTREAM_TR_DATA+=("$data")
+    # The language's own files, then those of another region when it has none.
+    while [ -n "$lang" ]; do
+        for d in "${dirs[@]}"; do
+            data="$(_tr_read "$user" "$d/$lang.json")" || data=""
+            [ -n "$data" ] && MAINSTREAM_TR_DATA+=("$data")
+        done
+        [ ${#MAINSTREAM_TR_DATA[@]} -eq 0 ] && [ "$lang" = "$MAINSTREAM_TR_LANG" ] || break
+        lang="$(_tr_same_language "$user" "$lang" "${dirs[@]}")"
+        [ "$lang" != "$MAINSTREAM_TR_LANG" ] || break
     done
     return 0
 }

@@ -108,6 +108,26 @@ def _system_language():
     return ""
 
 
+def _catalog_language(language, directories):
+    """The language, or another region's with the same one when it has no catalog of its own,
+    as Translation.qml picks it."""
+    if any(os.path.isfile(os.path.join(d, language + ".json")) for d in directories):
+        return language
+    written = {"zh_HK": "zh_TW", "zh_MO": "zh_TW", "zh_SG": "zh_CN"}.get(language)
+    part = language.split("_")[0]
+    if written or part == "en":
+        return written or "en_US"
+    for directory in reversed(directories):
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            if name.endswith(".json") and name[:-5].split("_")[0] == part:
+                return name[:-5]
+    return language
+
+
 def _load_translations():
     try:
         with open(os.path.join(SHELL_CONFIG_DIR, "config.json"), encoding="utf-8") as f:
@@ -119,10 +139,12 @@ def _load_translations():
     table = {}
     # Generated files first so the shipped ones override them, the same
     # precedence Translation.tr gives them.
-    for directory in (os.path.join(SHELL_CONFIG_DIR, "translations"),
-                      os.path.join(SHELL_DIR, "translations")):
+    directories = (os.path.join(SHELL_CONFIG_DIR, "translations"),
+                   os.path.join(SHELL_DIR, "translations"))
+    language = _catalog_language(os.path.basename(language), directories)
+    for directory in directories:
         try:
-            with open(os.path.join(directory, os.path.basename(language) + ".json"),
+            with open(os.path.join(directory, language + ".json"),
                       encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):

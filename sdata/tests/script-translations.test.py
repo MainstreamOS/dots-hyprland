@@ -70,6 +70,23 @@ class ScriptTranslationTests(unittest.TestCase):
         self.config.write_text(json.dumps({'language': {'ui': '../../../../etc/os-release'}}))
         self.assertEqual(self.say()[0], f'en_US|{KEY}')
 
+    def test_a_region_without_a_catalog_reads_the_same_language(self):
+        shipped = self.home / '.config/quickshell/ii/translations'
+        for name in ('en_US', 'es_MX', 'zh_CN', 'zh_TW'):
+            (shipped / f'{name}.json').write_text(json.dumps({KEY: name}))
+        generated = self.home / '.config/illogical-impulse/translations'
+        generated.mkdir()
+        (generated / 'fr_FR.json').write_text(json.dumps({KEY: 'fr_FR'}))
+        (generated / 'es_CL.json').write_text(json.dumps({KEY: 'es_CL'}))
+        for root in (False, True):
+            if root:
+                self.as_root()
+            for lang, catalog in (('es_ES', 'es_MX'), ('de_AT', 'Suche nach Updates...'), ('fr_CA', 'fr_FR'), ('es_CL', 'es_CL'),
+                                  ('zh_HK', 'zh_TW'), ('zh_SG', 'zh_CN'), ('en_GB', 'en_US'), ('sv_SE', KEY)):
+                with self.subTest(root=root, lang=lang):
+                    self.config.write_text(json.dumps({'language': {'ui': lang}}))
+                    self.assertEqual(self.say()[0], f'{lang}|{catalog}')
+
 
 if __name__ == '__main__':
     unittest.main()

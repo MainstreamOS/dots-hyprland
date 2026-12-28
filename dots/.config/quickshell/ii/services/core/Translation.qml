@@ -31,6 +31,10 @@ Singleton {
         return Qt.locale().name;
     }
 
+    // Whose catalog is read: the language's own or, for a region without one such as Spain or
+    // Austria, another region's in the same language.
+    property string catalogCode: ""
+
     property bool _languagesScanned: false
 
     function scanLanguages() {
@@ -63,9 +67,15 @@ Singleton {
 
     onLanguageCodeChanged: {
         print("[Translation] Language changed to", root.languageCode);
-        translationFileView.languageCode = root.languageCode;
-        generatedTranslationFileView.languageCode = root.languageCode;
-        if (root.languageCode === "en_US") {
+        root.readCatalogs(root.languageCode);
+    }
+
+    function readCatalogs(code) {
+        root.catalogCode = code;
+        translationFileView.missing = false;
+        translationFileView.languageCode = code;
+        generatedTranslationFileView.languageCode = code;
+        if (code === "en_US") {
             // Source strings are already en_US; skip reading/parsing en_US.json at runtime.
             translationFileView.path = "";
             root.translations = ({});
@@ -76,6 +86,28 @@ Singleton {
         generatedTranslationFileView.reread();
     }
 
+    function sameLanguage(code) {
+        const written = { "zh_HK": "zh_TW", "zh_MO": "zh_TW", "zh_SG": "zh_CN" }[code];
+        const language = code.split("_")[0];
+        if (written || language === "en" || language === "C")
+            return written ?? "en_US";
+        if (!scanLanguagesProcess.scanned || !scanGeneratedLanguagesProcess.scanned) {
+            root.scanLanguages();
+            return "";
+        }
+        return [...[...root.availableLanguages].sort(), ...[...root.availableGeneratedLanguages].sort()]
+            .find(other => other !== code && other.split("_")[0] === language) ?? "";
+    }
+
+    // Called later, since a file view drops a new path it's given while it reports the old one.
+    function readSameLanguage() {
+        if (!translationFileView.missing || !generatedTranslationFileView.missing || root.catalogCode !== root.languageCode)
+            return;
+        const code = root.sameLanguage(root.languageCode);
+        if (code !== "")
+            root.readCatalogs(code);
+    }
+
     TranslationReader {
         id: translationFileView
         translationsDir: root.translationsDir
@@ -84,6 +116,7 @@ Singleton {
             root.translations = data;
             root.isLoading = false;
         }
+        onMissingChanged: Qt.callLater(root.readSameLanguage)
     }
 
     TranslationReader {
@@ -96,6 +129,7 @@ Singleton {
             root.generatedTranslations = data;
             root.isLoading = false;
         }
+        onMissingChanged: Qt.callLater(root.readSameLanguage)
     }
 
     // A key may carry a context after "@@" ("Update@@page") to translate apart from the same English
@@ -122,6 +156,7 @@ Singleton {
         id: translationScanner
         required property string translationsDir
         property var fallbackLanguages: ["en_US"]
+        property bool scanned: false
         signal languagesScanned(var languages)
 
         command: ["find", translationScanner.translationsDir, "-maxdepth", "1", "-name", "*.json", "-printf", "%f\n"]
@@ -142,6 +177,8 @@ Singleton {
             if (exitCode !== 0) {
                 translationScanner.languagesScanned(translationScanner.fallbackLanguages);
             }
+            translationScanner.scanned = true;
+            root.readSameLanguage();
         }
     }
 
@@ -149,9 +186,11 @@ Singleton {
         id: translationReader
         required property string translationsDir
         property string languageCode: root.languageCode
+        property bool missing: false
         signal contentLoaded(var data)
 
         function reread() { // Proper reload in case the file was incorrect before
+            translationReader.missing = false;
             translationReader.path = "";
             translationReader.path = `${translationReader.translationsDir}/${translationReader.languageCode}.json`;
             translationReader.reload();
@@ -171,6 +210,7 @@ Singleton {
         }
         onLoadFailed: error => {
             translationReader.contentLoaded({});
+            translationReader.missing = translationReader.path != "";
         }
     }
 }

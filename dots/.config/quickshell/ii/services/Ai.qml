@@ -311,7 +311,7 @@ Singleton {
     readonly property string geminiDefaultModel: root._activeCatalog?.defaults?.geminiDefaultModel || "gemini-flash-latest"
 
     function trCatalog(text): string {
-        return Catalog.trCatalog(text, Translation.languageCode, root._activeCatalog?.translations, key => Translation.tr(key));
+        return Catalog.trCatalog(text, Translation.catalogCode, root._activeCatalog?.translations, key => Translation.tr(key));
     }
 
     function _keyInstructionFor(entry): string {
