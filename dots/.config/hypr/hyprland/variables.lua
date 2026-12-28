@@ -32,6 +32,6 @@ officeSoftware = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'wps
 textEditor = chosenApp("textEditor", "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'kate' 'gnome-text-editor' 'emacs'")
 volumeMixer = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'pavucontrol-qt' 'pavucontrol'"
 settingsApp = "XDG_CURRENT_DESKTOP=gnome ~/.config/hypr/hyprland/scripts/launch_first_available.sh '~/.config/quickshell/$qsConfig/scripts/settings/open-settings.sh' 'systemsettings' 'gnome-control-center' 'better-control'"
-taskManager = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'gnome-system-monitor' 'plasma-systemmonitor --page-name Processes' 'command -v btop && kitty -1 fish -c btop'"
+taskManager = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'resources' '/var/lib/flatpak/exports/bin/net.nokyan.Resources' 'gnome-system-monitor' 'plasma-systemmonitor --page-name Processes' 'command -v btop && kitty -1 fish -c btop'"
 
 workspaceGroupSize = 10
