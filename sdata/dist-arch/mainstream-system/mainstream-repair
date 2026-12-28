@@ -149,7 +149,10 @@ fi
 echo
 
 echo "[2/4] Running ./setup install-setups (non-interactive)..."
-run_as_user bash -c "cd '$CLONE_DIR' && ./setup install-setups --force" 2>&1 | sed 's/^/    /'
+# A PC that starts with a boot loader of its own keeps it; Limine is repaired only where it's Mainstream's.
+SETUP_ARGS="--force"
+grep -qE '^[[:space:]]*TARGET_OS_NAME=.*Mainstream OS' /etc/default/limine 2>/dev/null || SETUP_ARGS+=" --skip-limine"
+run_as_user bash -c "cd '$CLONE_DIR' && ./setup install-setups $SETUP_ARGS" 2>&1 | sed 's/^/    /'
 [[ ${PIPESTATUS[0]} -eq 0 ]] || rc=1
 echo
 
