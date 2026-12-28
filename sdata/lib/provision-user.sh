@@ -245,19 +245,7 @@ _pu_clone_time() {  # $1 = user to read it as  $2 = clone
 # The clone updatems keeps current in an administrator's home, for a PC with no copy of root's:
 # one installed from the image that has not had an update yet. Prints "user<TAB>dots folder".
 _pu_find_clone() {
-    local name home d t best="" best_time=-1 owner caller
-    if [[ -n "${MAINSTREAM_DOTS_DIR:-}" ]]; then
-        owner="$(stat -c %U -- "$MAINSTREAM_DOTS_DIR" 2>/dev/null || true)"
-        # Named by its owner, so only a path nobody but root can change may name root.
-        if [[ "$owner" != root ]] || _pu_root_path "$MAINSTREAM_DOTS_DIR"; then
-            if _pu_is_admin "$owner" && _pu_read_as "$owner" 1 20 sh -c '[ -f "$1/.config/quickshell/ii/shell.qml" ] \
-                && [ -n "$(find -P "$1" -maxdepth 0 -type d ! -perm /022)" ]' sh "$MAINSTREAM_DOTS_DIR"; then
-                printf '%s\t%s\n' "$owner" "$MAINSTREAM_DOTS_DIR"
-                return 0
-            fi
-        fi
-        _pu_warn "MAINSTREAM_DOTS_DIR is not a usable dotfiles tree, ignoring it"
-    fi
+    local name home d t best="" best_time=-1 caller
     caller="$(id -un "${PKEXEC_UID:-}" 2>/dev/null || true)"
     while IFS=$'\t' read -r name home; do
         d="$home/.cache/dots-hyprland"
@@ -267,17 +255,6 @@ _pu_find_clone() {
     done < <(_pu_admin_homes; printf 'root\t/root\n')
     [[ -n "$best" ]] || return 1
     printf '%s\n' "$best"
-}
-
-# Whether only root can change where a path leads.
-_pu_root_path() {  # $1 = path
-    local p
-    p="$(realpath -e -- "$1" 2>/dev/null)" && [[ "$p" == "$1" ]] || return 1
-    while :; do
-        [[ "$(stat -c %u -- "$p")" == 0 && $(( 8#$(stat -c %a -- "$p") & 8#022 )) -eq 0 ]] || return 1
-        [[ "$p" != / ]] || return 0
-        p="$(dirname -- "$p")"
-    done
 }
 
 # Unpacks a tar stream an account made into an empty folder of root's. Only plain files, folders
@@ -432,7 +409,6 @@ _pu_lay_dotfiles() {  # $1 = user  $2 = home  $3 = "fresh" or empty  $4 = folder
     # which stops when the account can't enter the folder it is started in.
     ( cd / && _PU_LIMIT=1800 _pu_as "$u" rsync -a --no-owner --no-group "${args[@]}" "$_PU_SRC/" "$home/" ) >/dev/null \
         || { _pu_warn "could not lay the dotfiles over $home"; return 1; }
-    _pu_own_home "$u"
     _pu_note_release "$u" "$home" "$_PU_TAG"
 
     # skel is what the next account is seeded from, so bring it along rather
