@@ -51,6 +51,9 @@ _deco_carry_prefix() {
 # Called before any conflict is settled: puts what each earlier release shipped in DECO_CARRY_DIR, or
 # leaves it empty when there is nothing to do. A caller without an update range names the revisions,
 # separated by commas, with "tags" for every release before this one.
+#
+# The folder is in the clone, since a power cut would take one in /tmp and the
+# user's values with it. A run that finds one left there finishes it first.
 deco_carry_begin() {
   local spec="${1:-}"
   DECO_CARRY_DIR=""
@@ -68,6 +71,11 @@ deco_carry_begin() {
   local head rev tag prefix dir id f n=0 tags=""
   local -a revs=()
   local -A seen=()
+  dir="${REPO_ROOT}/.update-carry"
+  if [[ -f "${dir}/yours/general.lua" || -f "${dir}/yours/animations/active" || -f "${dir}/yours/hyprland.lua" ]]; then
+    DECO_CARRY_DIR="$dir" DECO_GESTURES_PENDING=1
+    deco_carry_finish
+  fi
   head=$(git -C "$REPO_ROOT" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || return 0
   if [[ -n "$spec" ]]; then
     for rev in ${spec//,/ }; do
@@ -93,7 +101,12 @@ deco_carry_begin() {
       if [[ "$tag" =~ ^[0-9]{1,2}\.[0-9]+\.[0-9]+$ ]]; then revs+=("refs/tags/${tag}"); fi
     done < <(git -C "$REPO_ROOT" tag --merged "$head" --no-contains "$head" 2>/dev/null)
   fi
-  dir=$(mktemp -d 2>/dev/null) || return 0
+  rm -rf "$dir" 2>/dev/null || true
+  # The release's own copies are kept too, as the clone may be at a later one
+  # by the time a leftover folder is finished.
+  mkdir -p "${dir}/new/animations" 2>/dev/null || return 0
+  cp "${REPO_ROOT}/${reader_prefix}.config/hypr/hyprland/general.lua" "${REPO_ROOT}/${reader_prefix}.config/hypr/hyprland.lua" "${dir}/new/" 2>/dev/null || true
+  cp "${REPO_ROOT}/${reader_prefix}.config/hypr/hyprland/animations/active" "${dir}/new/animations/" 2>/dev/null || true
   for rev in ${revs[@]+"${revs[@]}"}; do
     prefix=$(_deco_carry_prefix "$rev") || continue
     # Most releases ship the same files as the one before, and one copy of
@@ -144,6 +157,8 @@ deco_carry_snapshot() {
     *) return 0 ;;
   esac
   cp "$file" "$dest" 2>/dev/null || rm -f "$dest" 2>/dev/null || true
+  # On the disk before the file itself is replaced.
+  sync -f "$dest" 2>/dev/null || true
   return 0
 }
 
@@ -171,7 +186,7 @@ deco_carry_finish() {
   fi
   [[ -n "$dir" ]] || return 0
   py="${REPO_ROOT}/${prefix}.config/quickshell/ii/scripts/themes/decorations.py"
-  new="${REPO_ROOT}/${prefix}.config/hypr/hyprland/general.lua"
+  new="${dir}/new/general.lua"
   for i in "${dir}"/was/*/general.lua; do
     if [[ -f "$i" ]]; then was+=("$i"); fi
   done
@@ -187,7 +202,7 @@ deco_carry_finish() {
   py="${REPO_ROOT}/${prefix}.config/quickshell/ii/scripts/hyprland/layouts.py"
   if [[ -f "$py" ]] && (( ${#was[@]} )) \
      && [[ -f "${dir}/yours/general.lua" || -f "${dir}/yours/hyprland.lua" ]]; then
-    layouts=$("${run[@]}" "$py" carry "$dir" "${DECO_USER_FILES[0]}" "$new" "${DECO_USER_FILES[2]}" "${REPO_ROOT}/${prefix}.config/hypr/hyprland.lua" 2>/dev/null) || layouts=""
+    layouts=$("${run[@]}" "$py" carry "$dir" "${DECO_USER_FILES[0]}" "$new" "${DECO_USER_FILES[2]}" "${dir}/new/hyprland.lua" 2>/dev/null) || layouts=""
   fi
   # Settings > Display keeps the default monitor in the cursor table of the
   # same general.lua. No release ships one, so any the user's copy holds is
@@ -246,9 +261,11 @@ if mine:
 PY
 ) || display=""
   fi
+  if [[ -n "$out$layouts$display" ]]; then sync -f "${DECO_USER_FILES[0]}" 2>/dev/null || true; fi
   # Let go of only once the copies are gone, so a run stopped part-way through
-  # this still has them to finish the pass with on its way out.
-  rm -rf "$dir" 2>/dev/null || true
+  # this still has them to finish the pass with on its way out. The user's go
+  # first, as they are what marks a folder as unfinished.
+  rm -rf "${dir}/yours" "$dir" 2>/dev/null || true
   DECO_CARRY_DIR=""
   if [[ -n "$layouts" ]]; then
     layouts="${layouts//$'\n'/, }"

@@ -205,6 +205,13 @@ class UpdatemsBaseTests(unittest.TestCase):
         holder[0].close()
         self.assertEqual((self.f.tmp / 'clone/.updatems-applied-tag').read_text(), '2.0.0\n')
 
+    def test_choices_a_power_cut_stranded_are_not_stashed_away(self):
+        yours = self.f.tmp / 'clone/.update-carry/yours/general.lua'
+        yours.parent.mkdir(parents=True)
+        yours.write_text('mine\n')
+        self.f.run('A', '2.0.0')
+        self.assertEqual(yours.read_text(), 'mine\n')
+
     def test_already_applied_runs_nothing(self):
         args, _, _, _, _ = self.f.run('C', f'edge-{self.f.short("C")}', '--edge')
         self.assertEqual(args, [])

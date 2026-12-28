@@ -269,6 +269,8 @@ _recover_corrupt_clone() {
     # and the next exp-update puts them in; set aside, they would stay at the
     # older release for good.
     [[ -s "$aside/.update-deferred" ]] && cp -p "$aside/.update-deferred" "$CLONE_DIR/.update-deferred"
+    # So are the Settings choices of an update a power cut stopped.
+    [[ -d "$aside/.update-carry" ]] && cp -rp "$aside/.update-carry" "$CLONE_DIR/"
     cd "$CLONE_DIR" || die "cannot cd to $CLONE_DIR"
     ok "$(tf "Fresh clone in place. Any local edits are still in %s." "$aside")"
 }
@@ -399,7 +401,7 @@ fi
 # into a stash nobody is told to look in.
 _exclude="${CLONE_DIR}/.git/info/exclude"
 mkdir -p "$(dirname "$_exclude")" 2>/dev/null || true
-for _p in '.updatems-applied-tag' '.update-backups/' '.update-lock' '.update-deferred'; do
+for _p in '.updatems-applied-tag' '.update-backups/' '.update-lock' '.update-deferred' '.update-carry/'; do
     grep -qxF "$_p" "$_exclude" 2>/dev/null || printf '%s\n' "$_p" >> "$_exclude"
 done
 # A power cut while the clone moves leaves git's lock behind, and no stash or checkout works
