@@ -268,14 +268,15 @@ remove-previous-package-name() {
 
 # One pacman run for a whole group, so a package in it can provide for the rest and the hooks run
 # once. If that run fails, each is tried alone, and what still fails goes to the caller's failed_deps.
+# A dependency's flags carry --asdeps; an app's do not, or an orphan cleanup would remove it.
 install-group() {
   local installflags=$1; shift
   (( $# > 0 )) || return 0
-  sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" --asdeps "$@" && return 0
+  sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" "$@" && return 0
   printf "${STY_YELLOW}[$0]: Installing these packages one at a time instead.${STY_RST}\n"
   local dep
   for dep in "$@"; do
-    if ! retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" --asdeps "$dep"; then
+    if ! retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" "$dep"; then
       printf "${STY_YELLOW}[$0]: WARNING: Failed to install dependency '%s', will retry after others.${STY_RST}\n" "$dep"
       failed_deps+=("$dep")
     fi
@@ -382,7 +383,7 @@ install-mainstream-extras-optdepends() {
           native=$(app_variant_swap native "$dep")
         fi
         if [[ -n $native && $native != "$dep" ]] \
-            && retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" --asdeps "$native"; then
+            && retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" "$native"; then
           printf "${STY_YELLOW}[$0]: Installed the native package '%s' in place of Flatpak '%s'.${STY_RST}\n" "$native" "$dep"
         else
           printf "${STY_RED}[$0]: ERROR: Failed to install Flatpak '%s'. You may need to install it manually.${STY_RST}\n" "$dep"
@@ -391,7 +392,7 @@ install-mainstream-extras-optdepends() {
       fi
       continue
     fi
-    if ! retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" --asdeps "$dep"; then
+    if ! retry sudo pacman -S $installflags --ignore "$KDE_IGNORE_ARG" "$dep"; then
       printf "${STY_RED}[$0]: ERROR: Failed to install dependency '%s'. You may need to install it manually.${STY_RST}\n" "$dep"
       MS_INSTALL_MISSING_PACKAGES+=("$dep")
     fi
@@ -425,7 +426,7 @@ install-local-pkgbuild() {
     fi
     wanted+=("$dep")
   done
-  install-group "$installflags" "${wanted[@]}"
+  install-group "$installflags --asdeps" "${wanted[@]}"
 
   # Retry failed native depends once before makepkg.
   for dep in "${failed_deps[@]}"; do

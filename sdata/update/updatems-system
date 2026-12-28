@@ -813,6 +813,22 @@ if pacman -Qqd ollama >/dev/null 2>&1 && _ollama_in_use; then
     pacman -D --asexplicit ollama >/dev/null 2>&1 || true
 fi
 
+# ── Apps ./setup installed ─────────────────────────────────────────────────
+# ./setup installed the apps as dependencies nothing needs, which an orphan cleanup
+# removes. Once per machine, the ones that are here become installed on purpose.
+SETUP_APPS_STAMP=/var/lib/mainstream/setup-apps-marked
+_setup_app_names() {
+    sed -n 's/^  "\([^|]*\)|.*/\1/p' "$REPO_DIR/sdata/dist-arch/mainstream-extras/default-apps.list"
+    sed -n 's/^\([^#|]*\)|.*/\1/p' "$REPO_DIR/sdata/dist-arch/mainstream-extras/app-variants.list"
+    awk '/^          - name: / { print $3 }' "$REPO_DIR/sdata/subcmd-install/optional-apps.conf"
+}
+if [[ ! -e "$SETUP_APPS_STAMP" ]]; then
+    mapfile -t _setup_apps < <(pacman -Qqd 2>/dev/null | grep -Fxf <(_setup_app_names))
+    if (( ${#_setup_apps[@]} == 0 )) || pacman -D --asexplicit "${_setup_apps[@]}" >/dev/null 2>&1; then
+        mkdir -p "${SETUP_APPS_STAMP%/*}" && : > "$SETUP_APPS_STAMP"
+    fi
+fi
+
 # ── Firewall zone ──────────────────────────────────────────────────────────
 # Installs from before 2.0.0 carry the zone without the printer discovery
 # services, so adding a printer still stops at a firewall prompt. Only the
