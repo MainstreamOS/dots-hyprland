@@ -8,9 +8,10 @@ import subprocess
 import tempfile
 import unittest
 
+from sealed import BOX, available, write_stubs
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPAIR = pathlib.Path(os.environ.get('REPAIR', ROOT / 'sdata/dist-arch/mainstream-system/mainstream-repair'))
-NAMESPACE = ['unshare', '--user', '--map-root-user', '--map-auto', '--mount']
 
 STUBS = {
     'runuser': 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"',
@@ -32,29 +33,18 @@ swept() { for _ in {1..60}; do [[ -n "$(rules)" ]] || break; sleep 0.1; done; ec
 '''
 
 
-def available():
-    try:
-        return subprocess.run([*NAMESPACE, 'bwrap', '--ro-bind', '/', '/', 'true'], capture_output=True).returncode == 0
-    except FileNotFoundError:
-        return False
-
-
 @unittest.skipUnless(available(), 'needs bwrap, user namespaces and a subuid range')
 class RepairRuleTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
-        for name, body in STUBS.items():
-            (self.tmp / name).write_text(f'#!/usr/bin/bash\n{body}\n')
-            (self.tmp / name).chmod(0o755)
+        write_stubs(self.tmp, STUBS)
         self.tmp.chmod(0o755)
         (self.tmp / 'passwd').write_text('root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\n')
 
     def run_in(self, body):
-        cmd = [*NAMESPACE, 'bwrap', '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent',
-               '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
-               '--symlink', 'usr/lib', '/lib64', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run',
+        cmd = [*BOX, '--tmpfs', '/tmp', '--tmpfs', '/run',
                '--tmpfs', '/home', '--tmpfs', '/var', '--dir', '/state', '--dir', '/etc', '--ro-bind', str(self.tmp), '/stubs',
                '--ro-bind', str(self.tmp / 'passwd'), '/etc/passwd', '--ro-bind', str(REPAIR), '/opt/mainstream-repair',
                '--clearenv', '--setenv', 'PATH', '/stubs:/usr/bin', '--chdir', '/', 'bash', '-uc', f'{SETUP}\n{body}']

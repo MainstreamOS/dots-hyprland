@@ -9,9 +9,10 @@ import subprocess
 import tempfile
 import unittest
 
+from sealed import BOX, available, write_stubs
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = pathlib.Path(os.environ.get('REBUILD_DIR', ROOT / 'sdata/dist-arch/mainstream-system'))
-NAMESPACE = ['unshare', '--user', '--map-root-user', '--map-auto', '--mount']
 SHA = '1234567890abcdef1234567890abcdef12345678'
 
 STUBS = {
@@ -61,23 +62,13 @@ printf 'SECRET\\n' > "/protected/$P.so.builtfor"; /usr/bin/chmod 600 "/protected
 '''
 
 
-def available():
-    try:
-        return subprocess.run([*NAMESPACE, 'bwrap', '--ro-bind', '/', '/', 'true'], capture_output=True).returncode == 0
-    except FileNotFoundError:
-        return False
-
-
 @unittest.skipUnless(available(), 'needs bwrap, user namespaces and a subuid range')
 class PluginRebuildTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
-        for name, body in STUBS.items():
-            stub = self.tmp / name
-            stub.write_text(f'#!/usr/bin/bash\n{body}\n')
-            stub.chmod(0o755)
+        write_stubs(self.tmp, STUBS)
         self.tmp.chmod(0o755)
         (self.tmp / 'passwd').write_text(
             'root:x:0:0::/root:/bin/bash\nkiosk:x:900:900::/home/kiosk:/bin/bash\n'
@@ -85,9 +76,7 @@ class PluginRebuildTests(unittest.TestCase):
 
     def run_in(self, plugin, body):
         repo = {'hyprbars': 'hyprland-plugins', 'scrolloverview': 'scroll-overview'}[plugin]
-        cmd = [*NAMESPACE, 'bwrap', '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent',
-               '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
-               '--symlink', 'usr/lib', '/lib64', '--proc', '/proc', '--dev', '/dev', '--perms', '1777', '--tmpfs', '/tmp',
+        cmd = [*BOX, '--perms', '1777', '--tmpfs', '/tmp',
                '--tmpfs', '/home', '--tmpfs', '/var', '--perms', '0777', '--dir', '/state',
                '--ro-bind', str(self.tmp), '/stubs', '--ro-bind', str(self.tmp / 'passwd'), '/etc/passwd']
         for name in ('hyprbars', 'scrolloverview'):

@@ -11,12 +11,13 @@ import subprocess
 import tempfile
 import unittest
 
+from sealed import BOX, available, write_stubs
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = os.environ.get('PROVISION_DIR')
 LIB = pathlib.Path(SCRIPTS, 'provision-user.sh') if SCRIPTS else ROOT / 'sdata/lib/provision-user.sh'
 MANAGER = pathlib.Path(SCRIPTS, 'user-manager') if SCRIPTS else ROOT / 'sdata/polkit/user-manager'
 PLUGINS = '.local/share/hyprland/plugins'
-NAMESPACE = ['unshare', '--user', '--map-root-user', '--map-auto', '--mount']
 
 STUBS = {
     # The desktop settings need a session and PAM, which are no part of this.
@@ -80,25 +81,14 @@ echo old > /etc/skel/$L/hyprbars.so; echo 0.57.0-1 > /etc/skel/$L/hyprbars.so.bu
 '''
 
 
-def available():
-    try:
-        return subprocess.run([*NAMESPACE, 'bwrap', '--ro-bind', '/', '/', 'true'], capture_output=True).returncode == 0
-    except FileNotFoundError:
-        return False
-
-
 @unittest.skipUnless(available(), 'needs bwrap, user namespaces and a subuid range')
 class ProvisionUserTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
-        (self.tmp / 'stubs').mkdir()
         (self.tmp / 'etc').mkdir()
-        for name, body in STUBS.items():
-            stub = self.tmp / 'stubs' / name
-            stub.write_text(f'#!/usr/bin/bash\n{body}\n')
-            stub.chmod(0o755)
+        write_stubs(self.tmp / 'stubs', STUBS)
         self.tmp.chmod(0o755)
         (self.tmp / 'etc/passwd').write_text('root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\n'
                                              'bob:x:1001:1001::/home/bob:/bin/bash\n')
@@ -107,9 +97,7 @@ class ProvisionUserTests(unittest.TestCase):
             (self.tmp / 'etc' / name).write_text('')
 
     def run_in(self, body, lib=LIB, manager=MANAGER):
-        cmd = [*NAMESPACE, 'bwrap', '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent',
-               '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
-               '--symlink', 'usr/lib', '/lib64', '--proc', '/proc', '--dev', '/dev', '--perms', '1777', '--tmpfs', '/tmp',
+        cmd = [*BOX, '--perms', '1777', '--tmpfs', '/tmp',
                '--tmpfs', '/usr/local', '--tmpfs', '/home', '--tmpfs', '/var', '--perms', '0700', '--dir', '/root',
                '--perms', '0777', '--dir', '/state', '--tmpfs', '/etc', '--ro-bind', str(self.tmp / 'stubs'), '/stubs',
                '--ro-bind', str(self.tmp / 'etc'), '/etc-src', '--ro-bind', '/etc/login.defs', '/etc/login.defs',
