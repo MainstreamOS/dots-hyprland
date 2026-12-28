@@ -34,7 +34,10 @@ HELPERS = ('sdata/update/updatems-system', 'sdata/update/mainstream-update-helpe
 def takers():
     """Each tool's own way to a lock, as (name, script); LOCK is the file and "taken" means it got it."""
     for path in HELPERS:
-        yield path, function(text(path), 'root_lock_file') + 'root_lock_file "$LOCK" && exec 9>>"$LOCK" && flock -n 9 && echo taken\n'
+        source = text(path)
+        if 'root_lock_file() {' not in source:
+            source = text('sdata/dist-arch/mainstream-system/helper-common.sh')
+        yield path, function(source, 'root_lock_file') + 'root_lock_file "$LOCK" && exec 9>>"$LOCK" && flock -n 9 && echo taken\n'
     keyring = function(text('sdata/keyring/mainstream-keyring-init'), 'keyring_lock').replace('flock -w 60', 'flock -n')
     yield 'keyring', 'KEYRING_LOCK=$LOCK\n' + keyring + 'keyring_lock && echo taken\n'
     welcome = function(text('sdata/dist-arch/mainstream-welcome-installer/mainstream-welcome-install'), 'own_resolve_lock')

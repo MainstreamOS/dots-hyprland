@@ -67,6 +67,11 @@ require_installed_system() {
     fi
 }
 
+# An account that can open a lock can hold it, so only root can open this one.
+root_lock_file() {  # $1 = lock file
+    [[ ! -L $1 ]] && ( umask 077; : >>"$1" ) 2>/dev/null && [[ -f $1 && -O $1 ]] && chmod 600 -- "$1"
+}
+
 # Returns 1 when the lock is held and 2 when its file cannot be opened.
 try_lock() {  # $1 = file descriptor, $2 = lock file
     # In braces: a redirection on a bare exec stays for the rest of the run, and every
