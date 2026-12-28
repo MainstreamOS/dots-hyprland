@@ -674,6 +674,25 @@ v setup_ollama_setup
 showfun setup_efi_resize
 v setup_efi_resize
 
+# The zone and the default zone are the person's to change in the firewall app, so
+# a later run replaces only a copy Mainstream shipped: before 2.0.0, or since.
+function setup_firewall_zone(){
+  local zone=/etc/firewalld/zones/MainstreamWorkstation.xml sum=""
+  if sudo test -e "$zone"; then
+    sum="$(sudo md5sum "$zone")"
+    sum="${sum%% *}"
+  fi
+  case "$sum" in
+    ""|9b0f529fa04f9dca6d3008f009326e77|1182d4c7860c60315505fad942c83923)
+      x sudo install -Dm644 "${REPO_ROOT}/sdata/firewalld/MainstreamWorkstation.xml" "$zone" ;;
+    *)
+      echo -e "${STY_BLUE}[$0]: The firewall zone has custom changes, so it's staying as is.${STY_RST}" ;;
+  esac
+  [[ -z "$sum" || "$MS_FIRST_INSTALL" == true ]] || return 0
+  if [[ "$(sudo firewall-offline-cmd --get-default-zone 2>/dev/null)" != MainstreamWorkstation ]]; then
+    x sudo firewall-offline-cmd --set-default-zone=MainstreamWorkstation
+  fi
+}
 if command -v systemctl >/dev/null 2>&1; then
   # For Fedora, uinput is required for the virtual keyboard to function, and udev rules enable input group users to utilize it.
   if [[ "$OS_GROUP_ID" == "fedora" ]]; then
@@ -706,10 +725,8 @@ if command -v systemctl >/dev/null 2>&1; then
     if [[ "$OS_GROUP_ID" == "arch" ]]; then
       try sudo pacman -S --needed --noconfirm firewall-config
     fi
-    v sudo install -Dm644 "${REPO_ROOT}/sdata/firewalld/MainstreamWorkstation.xml" /etc/firewalld/zones/MainstreamWorkstation.xml
-    if [[ "$(sudo firewall-offline-cmd --get-default-zone 2>/dev/null)" != MainstreamWorkstation ]]; then
-      v sudo firewall-offline-cmd --set-default-zone=MainstreamWorkstation
-    fi
+    showfun setup_firewall_zone
+    v setup_firewall_zone
   fi
   # Enable Bluetooth autoconnect for paired devices
   if [ -f /etc/bluetooth/main.conf ]; then
