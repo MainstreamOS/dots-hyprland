@@ -811,6 +811,120 @@ fi
 rm -f "$_gs_script" "$_gs_err"
 }
 
+# The release ships launcher entries and dock pins for apps an install can leave out. This drops the
+# ones for apps this PC doesn't have. It works in $HOME as whoever runs it, so setup uses it too.
+_pu_drop_missing_apps() {  # $1 = config.json whose saved pins to go over too, if any
+    local data="${XDG_DATA_HOME:-$HOME/.local/share}" config="${XDG_CONFIG_HOME:-$HOME/.config}" entry df
+    local -a parts
+    for entry in gimp:gimp.desktop:org.gimp.GIMP.desktop mpv:mpv.desktop spotify-launcher:spotify-launcher.desktop \
+                 resources:net.nokyan.Resources.desktop impression:io.gitlab.adhami3310.Impression.desktop \
+                 chromium:chromium.desktop; do
+        IFS=: read -ra parts <<< "$entry"
+        pacman -Qq "${parts[0]}" &>/dev/null && continue
+        # The app can be there as a Flatpak with an entry of the same name.
+        for df in "${parts[@]:1}"; do
+            [[ -f "/var/lib/flatpak/exports/share/applications/$df" || -f "$data/flatpak/exports/share/applications/$df" ]] && continue 2
+        done
+        for df in "${parts[@]:1}"; do
+            [[ -f "$data/applications/$df" ]] || continue
+            rm -f -- "$data/applications/$df" && echo "Removed $df (${parts[0]} not installed)"
+        done
+    done
+
+    [[ -f "$config/quickshell/ii/modules/common/Config.qml" ]] || { echo "Config.qml not deployed; dock pins left as they are."; return 0; }
+    python3 -I - "$config/quickshell/ii/modules/common/Config.qml" "$data" "${1:-}" <<'PYEOF'
+import json, os, re, sys, tempfile
+
+qml_path, data, json_path = sys.argv[1:4]
+exempt = {"settings", "welcome-tutorial"}
+app_dirs = [
+    "/usr/share/applications",
+    "/usr/local/share/applications",
+    f"{data}/applications",
+    "/var/lib/flatpak/exports/share/applications",
+    f"{data}/flatpak/exports/share/applications",
+]
+
+available = set()
+for directory in app_dirs:
+    try:
+        for entry in os.listdir(directory):
+            if entry.endswith(".desktop"):
+                available.add(entry[:-8].lower())
+    except OSError:
+        pass
+
+# The shell shows these native pins as their Flatpak entry when only that is installed.
+flatpak_pins = {"chromium": "org.chromium.chromium", "spotify-launcher": "com.spotify.client"}
+
+def keep(app_id):
+    if app_id.startswith("folder:"):
+        return True
+    if app_id.lower() in exempt:
+        return True
+    return app_id.lower() in available or flatpak_pins.get(app_id.lower()) in available
+
+def save(path, text):
+    # A new file in its place: the shell may be reading this one.
+    path = os.path.realpath(path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+
+pat = re.compile(r'(property\s+list<string>\s+pinnedApps\s*:\s*\[)(.*?)(\])', re.DOTALL)
+src = open(qml_path, encoding="utf-8").read()
+defaults, dropped = [], []
+
+def rewrite(m):
+    head, body, tail = m.group(1), m.group(2), m.group(3)
+    ids = re.findall(r'"([^"]+)"', body)
+    if "settings" not in ids:            # dock array only; leave launcher alone
+        return m.group(0)
+    defaults.extend(ids)
+    kept = [i for i in ids if keep(i)]
+    if kept == ids:
+        return m.group(0)
+    dropped.extend(i for i in ids if i not in kept)
+    new_body = "\n                    " + ", ".join(f'"{i}"' for i in kept) + ",\n                "
+    return head + new_body + tail
+
+new = pat.sub(rewrite, src)
+if dropped:
+    save(qml_path, new)
+    print("Left out of the dock, since they aren't installed: " + ", ".join(dropped))
+
+if json_path and os.path.isfile(json_path):
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+        pins = cfg.get("dock", {}).get("pinnedApps")
+        if isinstance(pins, list):
+            # Only pins the release put there: anything else is the person's own.
+            gone = [i for i in pins if i in defaults and not keep(i)]
+            if gone:
+                cfg["dock"]["pinnedApps"] = [i for i in pins if i not in gone]
+                save(json_path, json.dumps(cfg, indent=4, ensure_ascii=False))
+                print("Removed from the saved dock, since they aren't installed: " + ", ".join(gone))
+    except (ValueError, AttributeError, OSError):
+        print("config.json could not be read; its dock pins are left as they are.")
+PYEOF
+}
+
+# Not for an account someone has used: by then the entries and the dock are theirs.
+provision_apps() {  # $1 = user
+    local u="$1" home line
+    home="$(_pu_home "$u")" || { _pu_warn "no home for $u"; return 1; }
+    if provision_has_logged_in "$u"; then
+        _pu_log "$u has been logged into; leaving its launcher and dock alone"
+        return 0
+    fi
+    while IFS= read -r line; do _pu_log "$line"; done \
+        < <(_pu_as "$u" env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$home" \
+            bash -c "cd /; $(declare -f _pu_drop_missing_apps); _pu_drop_missing_apps" 2>&1)
+}
+
 # The order matters. Groups first because they are cheap and root-only, then
 # ownership, since every step after it works in the home as its owner, and the
 # first-run gates last so nothing arms a login before the home is ready for one.
@@ -834,6 +948,7 @@ provision_user_home() {  # $1 = user  $2 = "fresh" when the account was just cre
     _pu_step venv     provision_venv     "$u"
     _pu_step plugins  provision_plugins  "$u"
     _pu_step desktop  provision_desktop  "$u"
+    _pu_step apps     provision_apps     "$u"
     _pu_step firstrun provision_first_run "$u"
 
     # A short account of what the new user will actually find, so a session
