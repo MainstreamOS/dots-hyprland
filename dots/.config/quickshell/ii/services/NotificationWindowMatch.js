@@ -88,7 +88,8 @@ function desktopCandidates(notif, desktopEntries) {
         addLoose(name);
     }
 
-    const entries = Array.isArray(desktopEntries) ? desktopEntries : [];
+    // Not Array.isArray: DesktopEntries.applications.values is a Qt list, and that is false for one.
+    const entries = Array.from(desktopEntries ?? []);
     for (const entry of entries) {
         if (!entry) continue;
         const id = stripDesktop(entry.id || "");
