@@ -37,7 +37,7 @@ Singleton {
             ? (bars ? Translation.tr("Title bars aren't available right now") : Translation.tr("The scrolling overview isn't available right now"))
             : (bars ? Translation.tr("Title bars are working again") : Translation.tr("The scrolling overview is working again"));
         const body = off
-            ? (bars ? Translation.tr("They don't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once they're ready, they'll be back the next time you log in.") : Translation.tr("It doesn't work with the new version of Hyprland yet. MAINSTREAM tries again every day, and once it's ready, it'll be back the next time you log in."))
+            ? (bars ? Translation.tr("They don't work with the new version of Hyprland yet. Mainstream tries again every day, and once they're ready, they'll be back the next time you log in.") : Translation.tr("It doesn't work with the new version of Hyprland yet. Mainstream tries again every day, and once it's ready, it'll be back the next time you log in."))
             : (bars ? Translation.tr("They now work with the new version of Hyprland.") : Translation.tr("It now works with the new version of Hyprland."));
         Quickshell.execDetached(["notify-send", "-a", "Mainstream", "-i", "preferences-desktop", title, body]);
         root.remember(name, version);
