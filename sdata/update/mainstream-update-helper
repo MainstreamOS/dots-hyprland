@@ -699,16 +699,28 @@ boot_postcheck() {
     return 0
 }
 
+# Runs alone in another shell, so it uses nothing else from this file. Text only: luac also
+# loads precompiled chunks, even ones behind a first line that is a comment.
+lua_config_ok() {
+    [[ -f "$1" && -s "$1" ]] || return 1
+    ! LC_ALL=C grep -qaF -- $'\eLua' "$1" || return 1
+    ! command -v luac >/dev/null || luac -p -- "$1"
+}
+
 # Read-only: migration belongs to updatems (backups/deferred files included),
 # not to a package transaction which could stop before its dotfiles phase.
 hyprland_lua_preflight() {
-    local version="$1" user_config="$2" greeter_config="$3" file
+    local version="$1" user_config="$2" greeter_config="$3" file check_as
     [[ -n "$version" ]] || return 0
     (( $(vercmp "$version" 0.57.0) >= 0 )) || return 0
     for file in "$user_config" "$greeter_config"; do
         # A machine without the Hyprland greeter has nothing to migrate there.
         [[ "$file" == "$greeter_config" && ! -d "${file%/*}" ]] && continue
-        if [[ ! -s "$file" ]] || { command -v luac >/dev/null && ! luac -p "$file"; }; then
+        # The person's file can be a link or a pipe, so root never opens it.
+        check_as=()
+        [[ "$file" == "$greeter_config" ]] || check_as=(runuser -u "$ORIG_USER" --)
+        if ! timeout -k 2 20 "${check_as[@]}" /bin/bash -c "$(declare -f lua_config_ok)"$'\nlua_config_ok "$1"' check "$file" \
+                </dev/null 8>&- 9>&-; then
             echo ">>> $(tf "Hyprland 0.57 requires a working Lua configuration: %s" "$file")"
             echo ">>> $(t "Run updatems, then sudo updatems-system, and log out and back in to finish any deferred files before retrying this update.")"
             return 1
