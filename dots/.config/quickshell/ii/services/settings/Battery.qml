@@ -25,9 +25,16 @@ Singleton {
     readonly property bool allowAutomaticSuspend: Config.options.battery.automaticSuspend
     readonly property bool soundEnabled: Config.options.sounds.battery
 
-    property bool isLow: available && (percentage <= Config.options.battery.low / 100)
-    property bool isCritical: available && (percentage <= Config.options.battery.critical / 100)
-    property bool isSuspending: available && (percentage <= Config.options.battery.suspend / 100)
+    // UPower reports 0% when it can't read the battery. It then calls the battery empty, a
+    // state no battery reports itself, or gone.
+    readonly property bool readable: available && chargeState !== UPowerDeviceState.Empty
+    // One bad reading can still get past that, so a low one has to last until UPower has
+    // read the battery again, which it does every 30 seconds.
+    readonly property int confirmDelay: testMode ? 0 : 35000
+
+    property bool isLow: readable && (percentage <= Config.options.battery.low / 100)
+    property bool isCritical: readable && (percentage <= Config.options.battery.critical / 100)
+    property bool isSuspending: readable && (percentage <= Config.options.battery.suspend / 100)
     property bool isFull: available && (percentage >= Config.options.battery.full / 100)
 
     property bool isLowAndNotCharging: isLow && !isCharging
@@ -68,41 +75,50 @@ Singleton {
     })()
 
 
-    onIsLowAndNotChargingChanged: {
-        if (!root.available || !isLowAndNotCharging) return;
-        Quickshell.execDetached([
-            "notify-send", 
-            Translation.tr("Low battery"), 
-            Translation.tr("Consider plugging in your device"), 
-            "-u", "critical",
-            "-a", "Shell",
-            "--hint=int:transient:1",
-            "--hint=int:x-mainstream-over-fullscreen:1",
-        ])
+    Timer {
+        running: root.isLowAndNotCharging
+        interval: root.confirmDelay
+        onTriggered: {
+            Quickshell.execDetached([
+                "notify-send", 
+                Translation.tr("Low battery"), 
+                Translation.tr("Consider plugging in your device"), 
+                "-u", "critical",
+                "-a", "Shell",
+                "--hint=int:transient:1",
+                "--hint=int:x-mainstream-over-fullscreen:1",
+            ])
 
-        if (root.soundEnabled) Audio.playSystemSound("dialog-warning");
+            if (root.soundEnabled) Audio.playSystemSound("dialog-warning");
+        }
     }
 
-    onIsCriticalAndNotChargingChanged: {
-        if (!root.available || !isCriticalAndNotCharging) return;
-        Quickshell.execDetached([
-            "notify-send", 
-            Translation.tr("Critically low battery"), 
-            Translation.tr("Please charge!\nAutomatic suspend triggers at %1%").arg(Config.options.battery.suspend), 
-            "-u", "critical",
-            "-a", "Shell",
-            "--hint=int:transient:1",
-            "--hint=int:x-mainstream-over-fullscreen:1",
-        ]);
+    Timer {
+        running: root.isCriticalAndNotCharging
+        interval: root.confirmDelay
+        onTriggered: {
+            Quickshell.execDetached([
+                "notify-send", 
+                Translation.tr("Critically low battery"), 
+                Translation.tr("Please charge!\nAutomatic suspend triggers at %1%").arg(Config.options.battery.suspend), 
+                "-u", "critical",
+                "-a", "Shell",
+                "--hint=int:transient:1",
+                "--hint=int:x-mainstream-over-fullscreen:1",
+            ]);
 
-        if (root.soundEnabled) Audio.playSystemSound("suspend-error");
+            if (root.soundEnabled) Audio.playSystemSound("suspend-error");
+        }
+    }
+
+    Timer {
+        running: root.isSuspendingAndNotCharging
+        interval: root.confirmDelay
+        onTriggered: suspender.running = true
     }
 
     onIsSuspendingAndNotChargingChanged: {
-        if (root.available && isSuspendingAndNotCharging)
-            suspender.running = true;
-        else
-            suspendRetry.stop();
+        if (!isSuspendingAndNotCharging) suspendRetry.stop();
     }
 
     // Refused while an update holds sleep off, so it's asked again for as long as the

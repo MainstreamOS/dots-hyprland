@@ -64,7 +64,7 @@ setsid -f systemd-inhibit --no-ask-password --what=sleep --mode=block --who="Mai
                 org.freedesktop.UPower /org/freedesktop/UPower/devices/DisplayDevice \
                 org.freedesktop.UPower.Device Percentage State 2>/dev/null) || return 1
             charge="${charge%.*}"
-            [[ "$state" == [23] && "$charge" =~ ^[0-9]+$ ]] && (( charge <= level ))
+            [[ "$state" == 2 && "$charge" =~ ^[0-9]+$ ]] && (( charge <= level ))
         }
         # The pid file is written a moment after the launcher returns. A run
         # that is already over has left its exit code instead.
@@ -74,12 +74,14 @@ setsid -f systemd-inhibit --no-ask-password --what=sleep --mode=block --who="Mai
         done
         # Two misses in a row end it: the update replaces these scripts as it
         # goes, and one asked mid-copy can fail on a run that is still live.
-        misses=0
+        misses=0 low=0
         while (( misses < 2 )); do
             if bash "$live" "$pidf" >/dev/null 2>&1; then
                 misses=0
-                # Kept awake, the PC would lose power mid-update. Not while pacman installs.
-                (( level > 0 )) && battery_out && ! pidof pacman >/dev/null && exit 0
+                # Kept awake, the PC would lose power mid-update. Not while pacman installs, nor on
+                # one failed reading, which UPower gives as 0% until it reads again within 30 seconds.
+                if (( level > 0 )) && battery_out; then low=$((low + 1)); else low=0; fi
+                (( low > 7 )) && ! pidof pacman >/dev/null && exit 0
                 sleep 5
             else
                 misses=$((misses + 1))

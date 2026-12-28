@@ -114,6 +114,9 @@ case "$*" in
     *" GetConnectionUnixProcessID s org.freedesktop.Notifications")
         [[ -e "$STUB/server.pid" ]] || exit 1
         echo "u $(cat "$STUB/server.pid")" ;;
+    *" org.freedesktop.UPower.Device Percentage State")
+        echo look >> "$STUB/battery.looks"
+        read -r charge state < "$STUB/battery" && printf 'd %s\nu %s\n' "$charge" "$state" ;;
     *) exit 1 ;;
 esac
 ''',
@@ -750,6 +753,47 @@ class LaunchTests(Sandbox):
         time.sleep(3)
         self.assertTrue(alive(inhibitor), 'one failed check ended the sleep block mid-run')
         self.assertEqual(self.read('inhibit.ended'), '')
+        self.end_run(0)
+        self.assertTrue(until(lambda: self.read('inhibit.ended'), 15), 'the sleep block outlived the run')
+
+    def battery_run(self, charge, state):
+        """A run on battery that suspends at 3%, with the waits between looks cut short."""
+        self.executable(self.tmp / 'stubs/sleep', f'#!/usr/bin/bash\nexec {self.tmp}/tools/sleep 0.1\n')
+        self.battery(charge, state)
+        done = self.run_script('auto-update-launch.sh', self.state, '1765000000000', env={'MAINSTREAM_SUSPEND_LEVEL': '3'})
+        self.assertEqual(done.returncode, 0)
+        self.assertTrue(self.running())
+
+    def battery(self, charge, state):
+        self.ctl('battery.new', f'{charge} {state}\n')
+        os.replace(self.stub / 'battery.new', self.stub / 'battery')
+
+    def looks(self, more):
+        seen = len(self.read('battery.looks').split())
+        self.assertTrue(until(lambda: len(self.read('battery.looks').split()) >= seen + more, 20))
+
+    def test_low_battery_ends_the_sleep_block_mid_run(self):
+        self.ctl('pacman.live', '')
+        self.battery_run(3, 2)
+        self.looks(12)
+        self.assertEqual(self.read('inhibit.ended'), '', 'sleep was allowed while pacman installed')
+        (self.stub / 'pacman.live').unlink()
+        self.assertTrue(until(lambda: self.read('inhibit.ended'), 10), 'kept awake on an empty battery')
+        self.assertFalse((self.state / 'update.exit').exists())
+        self.end_run(0)
+
+    def test_failed_battery_readings_do_not_end_the_sleep_block(self):
+        self.battery_run(94, 2)
+        self.looks(2)
+        self.battery(0, 2)
+        self.looks(3)
+        self.battery(94, 2)
+        self.looks(3)
+        # Unreadable for good: UPower calls it empty (3), or unknown (0) once it is gone.
+        for state in (3, 0):
+            self.battery(0, state)
+            self.looks(12)
+        self.assertEqual(self.read('inhibit.ended'), '', 'a failed reading ended the sleep block mid-run')
         self.end_run(0)
         self.assertTrue(until(lambda: self.read('inhibit.ended'), 15), 'the sleep block outlived the run')
 
