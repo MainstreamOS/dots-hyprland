@@ -167,5 +167,42 @@ class StopAndEndTests(unittest.TestCase):
         self.assertFalse(self.ended('exit 0\n', auto=0), 'a manual run has no slot')
 
 
+class LeftoverLockTests(unittest.TestCase):
+    """pacman's lock at the start of a run: a leftover goes, one in use stays."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.lock = self.tmp / 'db.lck'
+        self.lock.touch()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def start(self, pacman_runs=False, before=''):
+        body = block('if [[ -e /var/lib/pacman/db.lck ]]', '|| rm -f /var/lib/pacman/db.lck\n')
+        body = body.replace('/var/lib/pacman/', f'{self.tmp}/')
+        self.assertNotIn('/var/lib', body)
+        script = f'set -u\nt() {{ printf %s "$1"; }}\npgrep() {{ {str(pacman_runs).lower()}; }}\n{before}{body}echo went on\n'
+        return subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=20).stdout
+
+    def test_a_lock_a_power_cut_left_does_not_fail_the_run(self):
+        self.assertEqual(self.start(), 'went on\n')
+        self.assertFalse(self.lock.exists())
+
+    def test_a_lock_something_holds_open_stays(self):
+        with self.lock.open():
+            self.start()
+            self.assertTrue(self.lock.exists())
+
+    def test_a_running_pacman_still_ends_the_run(self):
+        self.assertIn('Another package manager is running', self.start(pacman_runs=True))
+        self.assertTrue(self.lock.exists())
+
+    def test_without_fuser_the_lock_stays(self):
+        self.start(before='fuser() { return 127; }\n')
+        self.assertTrue(self.lock.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -442,6 +442,10 @@ if [[ -e /var/lib/pacman/db.lck ]] && pgrep -x pacman >/dev/null 2>&1; then
     echo ">>> $(t "Another package manager is running (pacman database is locked). Let it finish or stop it, then run the update again.")"
     exit 1
 fi
+# A power cut during a transaction leaves the lock too, with nothing holding it open.
+_lock_rc=0
+fuser -s /var/lib/pacman/db.lck 2>/dev/null || _lock_rc=$?
+(( _lock_rc != 1 )) || rm -f /var/lib/pacman/db.lck
 
 # NOPASSWD: ALL, not just pacman and makepkg: topgrade's extras sudo many tools,
 # and a prompt with no TTY hangs. The rule exists only while the helper runs.
