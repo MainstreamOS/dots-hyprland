@@ -124,6 +124,10 @@ fi
 load_ignore_patterns
 exp_apply_deferred
 exp_print_own_changes
+exp_print_unwritten
+# This is the login the Update page's note asks for, and another one would not
+# help a file that still could not be written.
+if (( login )); then rm -f "$EXP_RELOGIN_FILE"; fi
 
 if (( ! login )) && _qs_live; then
   qs_release

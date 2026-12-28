@@ -85,6 +85,7 @@ _recover_corrupt_clone() {
     run_as_user git clone --branch "$REPO_BRANCH" "$REPO_URL" "$CLONE_DIR" || { echo "    git clone failed" >&2; return 1; }
     run_as_user git -C "$CLONE_DIR" submodule update --init --recursive >/dev/null 2>&1 || true
     [[ -n "$saved_marker" ]] && run_as_user tee "$marker" <<<"$saved_marker" >/dev/null
+    [[ -s "$aside/.update-deferred" ]] && run_as_user cp -p "$aside/.update-deferred" "$CLONE_DIR/"
     [[ -d "$aside/.update-carry" ]] && run_as_user cp -rp "$aside/.update-carry" "$CLONE_DIR/"
     echo "    fresh clone in place; any local edits are still in $aside"
 }

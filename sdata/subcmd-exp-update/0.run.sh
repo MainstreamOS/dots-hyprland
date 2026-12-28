@@ -335,7 +335,15 @@ backup_file() {
   # Nearly every path starts at .config, and a leading dot would hide each
   # backup from a plain listing of the folder that holds them.
   while [[ "$backup_name" == .* ]]; do backup_name="${backup_name#.}"; done
-  
+
+  # A file that can't be written is tried again at every login, and one backup of it is enough.
+  local newest="" old
+  for old in "${backup_dir}/${backup_name%".${timestamp}.bak"}".????????-??????.bak; do newest="$old"; done
+  if cmp -s "$file" "$newest"; then
+    EXP_LAST_BACKUP="$newest"
+    return 0
+  fi
+
   if cp -p "$file" "${backup_dir}/${backup_name}" 2>/dev/null; then
     EXP_LAST_BACKUP="${backup_dir}/${backup_name}"
     log_info "Backed up to: .update-backups/${backup_name}"
@@ -345,6 +353,9 @@ backup_file() {
     return 1
   fi
 }
+
+# A write that didn't take is noted, so apply_repo_file can keep the file for another try.
+_exp_write_failed() { EXP_WRITE_FAILED=1; return 1; }
 
 # Writes the release's copy over the home one. The new bytes go in beside it
 # and are renamed over it, so Hyprland or Quickshell reading the file while it
@@ -356,7 +367,7 @@ backup_file() {
 _install_repo_file() {
   local repo_file="$1" home_file="$2" tmp
   if [[ -L "$home_file" ]]; then
-    cp -p "$repo_file" "$home_file"
+    cp -p "$repo_file" "$home_file" || _exp_write_failed
     return
   fi
   tmp="$(dirname "$home_file")/.$(basename "$home_file").update-new.$$"
@@ -370,9 +381,10 @@ _install_repo_file() {
     # failed write, such as on a full disk, that would cut the live file short.
     if [[ -w "$(dirname "$home_file")" ]]; then
       log_error "Could not write $home_file; it is left as it was"
-      return 1
+      _exp_write_failed
+      return
     fi
-    cp -p "$repo_file" "$home_file"
+    cp -p "$repo_file" "$home_file" || _exp_write_failed
     return
   fi
   if (( ${EXP_STAGING:-0} )); then
@@ -380,8 +392,8 @@ _install_repo_file() {
     _exp_inflight_tmp=""
     return 0
   fi
-  mv -f "$tmp" "$home_file" || { rm -f "$tmp" 2>/dev/null; cp -p "$repo_file" "$home_file"; }
   _exp_inflight_tmp=""
+  mv -f "$tmp" "$home_file" || { rm -f "$tmp" 2>/dev/null; cp -p "$repo_file" "$home_file"; } || _exp_write_failed
 }
 
 # Whether the home copy is byte for byte what an earlier release shipped at
@@ -426,7 +438,25 @@ _backup_and_replace() {
         EXP_OWN_REPLACED+=("${home_file}"$'\t'"${EXP_LAST_BACKUP}")
       fi
     fi
+  else
+    # Without a backup the user's version stays.
+    _exp_write_failed || true
   fi
+  return 0
+}
+
+# Moves the local file to .old and puts the release's copy in its place, or
+# leaves the local one where it was.
+_old_and_replace() {
+  local repo_file="$1" home_file="$2"
+  if mv "$home_file" "${home_file}.old"; then
+    if _install_repo_file "$repo_file" "$home_file"; then
+      log_success "Backed up local file to $(basename "$home_file").old and updated with repository version"
+      return 0
+    fi
+    mv "${home_file}.old" "$home_file" || true
+  fi
+  _exp_write_failed || true
   return 0
 }
 
@@ -499,9 +529,7 @@ handle_file_conflict() {
     if [[ "$DRY_RUN" == true ]]; then
       log_info "[DRY-RUN] Would backup local file to ${filename}.old and update with repository version"
     else
-      mv "$home_file" "${dirname}/${filename}.old"
-      cp -p "$repo_file" "$home_file"
-      log_success "Backed up local file to ${filename}.old and updated with repository version"
+      _old_and_replace "$repo_file" "$home_file"
     fi
     ;;
   4|new)
@@ -547,9 +575,7 @@ handle_file_conflict() {
       if [[ "$DRY_RUN" == true ]]; then
         log_info "[DRY-RUN] Would backup local file to ${filename}.old and update"
       else
-        mv "$home_file" "${dirname}/${filename}.old"
-        cp -p "$repo_file" "$home_file"
-        log_success "Backed up local file to ${filename}.old and updated"
+        _old_and_replace "$repo_file" "$home_file"
       fi
       ;;
     n)
@@ -949,10 +975,13 @@ EXP_BASE_SPEC=""
 EXP_RANGE_BASE=""
 EXP_LAST_BACKUP=""
 EXP_STAGING=0
+EXP_WRITE_FAILED=0
+EXP_DEFER_LOST=0
 files_deferred=0
 declare -ga EXP_STAGE=()
 declare -ga EXP_OWN_REPLACED=()
 declare -ga EXP_OWN_DEFERRED=()
+declare -gA EXP_UNWRITTEN=()
 declare -gA EXP_WATCHED=()
 declare -gA EXP_BASE_BLOBS=()
 declare -gA EXP_BASE_LOADED=()
@@ -1309,7 +1338,18 @@ exp_defer_add() {
   [[ -z "${EXP_DEFERRED_SEEN[$rel]:-}" ]] || return 0
   EXP_DEFERRED_SEEN[$rel]=1
   [[ "$DRY_RUN" == true ]] && return 0
-  printf '%s\t%s\t%s\n' "$op" "${EXP_BASE_SPEC:--}" "$rel" >>"$EXP_DEFERRED_FILE"
+  printf '%s\t%s\t%s\n' "$op" "${EXP_BASE_SPEC:--}" "$rel" >>"$EXP_DEFERRED_FILE" || EXP_DEFER_LOST=1
+}
+
+# A file that couldn't be written stays on the list, or the next run would take the release as
+# applied. Asked after each file, so one that takes on a later try comes off again.
+exp_note_unwritten() {  # home file, path in the clone, 1 when the write failed
+  if (( $3 )); then
+    EXP_UNWRITTEN[$1]=1
+    exp_defer_add M "$2"
+  else
+    unset 'EXP_UNWRITTEN[$1]'
+  fi
 }
 
 # Whether a file waits for the end of the update: this run is under a
@@ -1362,7 +1402,7 @@ for i in range(0, len(a) - 1, 2):
   fi
   # Whatever python3 did not get to is still staged.
   while (( $# >= 2 )); do
-    if [[ -e "$1" ]]; then mv -f "$1" "$2" || rm -f "$1"; fi
+    if [[ -e "$1" ]]; then mv -f "$1" "$2" || { rm -f "$1"; EXP_UNWRITTEN[$2]=1; }; fi
     shift 2
   done
   EXP_STAGE=()
@@ -1392,14 +1432,20 @@ exp_clear_progress() {
 # One file of the release onto its home copy: created when it is missing, and
 # settled through handle_file_conflict when the two differ.
 apply_repo_file() {
-  local repo_file="$1" home_file="$2" label="${3:-$2}" merged=""
-  ensure_directory "$(dirname "$home_file")" || return 0
+  local repo_file="$1" home_file="$2" label="${3:-$2}" merged="" rel="${1#"$REPO_ROOT"/}" name
+  EXP_WRITE_FAILED=0
+  if ! ensure_directory "$(dirname "$home_file")"; then
+    exp_note_unwritten "$home_file" "$rel" 1
+    return 0
+  fi
   if [[ -f "$home_file" ]]; then
     # Before the camera merge, whose result holds more. A copy nobody edited is replaced below.
-    if single_setting_name "$repo_file" >/dev/null && ! cmp -s "$repo_file" "$home_file" \
-       && ! exp_home_is_stock "$home_file" "${repo_file#"$REPO_ROOT"/}"; then
+    if name=$(single_setting_name "$repo_file") && ! cmp -s "$repo_file" "$home_file" \
+       && ! exp_home_is_stock "$home_file" "$rel"; then
       exp_clear_progress
       add_single_setting "$repo_file" "$home_file"
+      if [[ "$DRY_RUN" != true ]] && ! grep -qF -- "$name" "$home_file" 2>/dev/null; then EXP_WRITE_FAILED=1; fi
+      exp_note_unwritten "$home_file" "$rel" "$EXP_WRITE_FAILED"
       return 0
     fi
     if [[ "$home_file" == *-flags.conf ]] && merged=$(flags_with_camera "$repo_file" "$home_file"); then
@@ -1419,24 +1465,24 @@ apply_repo_file() {
       log_warning "[DRY-RUN] Conflict detected (would prompt): $home_file"
     else
       handle_file_conflict "$repo_file" "$home_file"
-      exp_relogin_check "$home_file"
+      (( EXP_WRITE_FAILED )) || exp_relogin_check "$home_file"
     fi
     [[ -z "$merged" ]] || rm -f "$merged"
-    files_updated=$(( ${files_updated:-0} + 1 ))
+    (( EXP_WRITE_FAILED )) || files_updated=$(( ${files_updated:-0} + 1 ))
   else
     if [[ "$DRY_RUN" == true ]]; then
       if [[ "$VERBOSE" == true ]]; then
         log_info "[DRY-RUN] Would create new file: $home_file"
       fi
-    else
-      _install_repo_file "$repo_file" "$home_file"
+    elif _install_repo_file "$repo_file" "$home_file"; then
       exp_relogin_check "$home_file"
       if [[ "$VERBOSE" == true ]]; then
         log_success "Created new file: $home_file"
       fi
     fi
-    files_created=$(( ${files_created:-0} + 1 ))
+    (( EXP_WRITE_FAILED )) || files_created=$(( ${files_created:-0} + 1 ))
   fi
+  exp_note_unwritten "$home_file" "$rel" "$EXP_WRITE_FAILED"
   return 0
 }
 
@@ -1493,15 +1539,20 @@ exp_remove_deleted_files() {
 # finish-deferred.sh once the update that left them has ended, and by the
 # next run or the next login when that never happened.
 exp_apply_deferred() {
-  local line op base rel home repo_file n=0
+  local line op base rel home repo_file n=0 carry=""
   local -a entries=()
   [[ -f "$EXP_DEFERRED_FILE" ]] || return 0
   [[ "$DRY_RUN" == true ]] && return 0
+  exp_defer_load
   mapfile -t entries <"$EXP_DEFERRED_FILE"
   for line in ${entries[@]+"${entries[@]}"}; do
     IFS=$'\t' read -r op base rel <<<"$line"
     exp_base_load "$base"
+    [[ -n "${rel:-}" ]] || continue
+    if [[ " ${DECO_USER_FILES[*]:-} " == *" $(exp_home_path_for "$rel") "* ]]; then carry+="${carry:+,}${base}"; fi
   done
+  # A file with Settings choices in it is on the list when it could not be written.
+  if [[ -n "$carry" ]]; then deco_carry_begin "$carry" || true; fi
   EXP_STAGE=()
   EXP_STAGING=1
   for line in ${entries[@]+"${entries[@]}"}; do
@@ -1524,27 +1575,28 @@ exp_apply_deferred() {
   done
   EXP_STAGING=0
   exp_commit_staged
+  if [[ -n "$carry" ]]; then deco_carry_finish || true; fi
 
-  # A copy can fail without saying so (a full disk under the backups, a
-  # rename that did not take), so each file is looked at once the set is in
-  # place. One that is not yet the release's copy stays listed for the next
-  # run or login instead of staying at the older release for good.
+  # One that couldn't be written stays listed for the next run or login, instead of
+  # staying at the older release for good.
   local -a left=()
   for line in ${entries[@]+"${entries[@]}"}; do
     IFS=$'\t' read -r op base rel <<<"$line"
     [[ ( "$op" == M || "$op" == D ) && -n "${rel:-}" && -f "${REPO_ROOT}/${rel}" ]] || continue
     home=$(exp_home_path_for "$rel")
     should_ignore "$home" && continue
-    cmp -s "${REPO_ROOT}/${rel}" "$home" || left+=("$line")
+    [[ -z "${EXP_UNWRITTEN[$home]:-}" ]] || left+=("$line")
   done
   if (( ${#left[@]} )); then
-    printf '%s\n' "${left[@]}" >"$EXP_DEFERRED_FILE"
+    # Beside the old list, which a full disk would otherwise empty.
+    { printf '%s\n' "${left[@]}" >"${EXP_DEFERRED_FILE}.new" && mv -f "${EXP_DEFERRED_FILE}.new" "$EXP_DEFERRED_FILE"; } 2>/dev/null \
+      || rm -f "${EXP_DEFERRED_FILE}.new"
     n=$(( n - ${#left[@]} ))
     log_warning "${#left[@]} file(s) the update had left for later could not be put in place yet; they are tried again next time"
   else
     rm -f "$EXP_DEFERRED_FILE"
   fi
-  EXP_DEFERRED_SEEN=()
+  exp_defer_load
   if (( n > 0 )); then
     log_success "Put in place ${n} file(s) the update had left for after it finished"
   fi
@@ -1676,6 +1728,23 @@ exp_print_own_changes() {
   for home in ${EXP_OWN_DEFERRED[@]+"${EXP_OWN_DEFERRED[@]}"}; do
     echo "  ${home/#"$HOME"/$tilde} -> ${REPO_ROOT/#"$HOME"/$tilde}/.update-backups/ (once the update has finished)"
   done
+  return 0
+}
+
+# The files this run could not write, which stay as they were until a later try.
+exp_print_unwritten() {
+  local home tilde='~' n=0
+  (( ${#EXP_UNWRITTEN[@]} )) || return 0
+  echo
+  log_warning "These files couldn't be written, so they were left unchanged. Mainstream will try them again at the next login and the next update:"
+  while IFS= read -r home; do
+    if (( ++n > 20 )); then
+      echo "  and $(( ${#EXP_UNWRITTEN[@]} - 20 )) more"
+      break
+    fi
+    echo "  ${home/#"$HOME"/$tilde}"
+  done < <(printf '%s\n' "${!EXP_UNWRITTEN[@]}" | sort)
+  log_info "Check whether the disk is full or a folder is owned by root."
   return 0
 }
 
@@ -2183,7 +2252,8 @@ if [[ "$process_files" == true ]]; then
 
     log_info "Processing directory: $dir_name → ${home_dir_path}"
 
-    ensure_directory "$home_dir_path" || continue
+    # Without it each file below is noted as one that could not be written.
+    ensure_directory "$home_dir_path" || true
 
     while IFS= read -r -d '' -u 9 repo_file; do
       # Calculate relative path from the repo source directory
@@ -2278,7 +2348,11 @@ if [[ "$DRY_RUN" == true ]]; then
   log_warning "DRY-RUN MODE: No changes were actually made"
   log_info "Run without -n/--dry-run to apply changes"
 else
-  log_success "Dotfiles update completed successfully!"
+  if (( ${#EXP_UNWRITTEN[@]} )); then
+    log_warning "The dotfiles are updated, except for the files listed below"
+  else
+    log_success "Dotfiles update completed successfully!"
+  fi
   if (( EXP_SETTINGS_STALE )); then
     log_warning "If Settings is open, close it and open it again to use the new version"
   fi
@@ -2307,6 +2381,7 @@ if [[ "$process_files" == true ]]; then
 fi
 
 exp_print_own_changes || true
+exp_print_unwritten || true
 
 exp_write_relogin_note || true
 if (( ${#EXP_RELOGIN_REASONS[@]} )) && [[ "$DRY_RUN" != true ]]; then
@@ -2333,6 +2408,9 @@ if [[ -d "${REPO_ROOT}/.update-backups" ]] && [[ "$DRY_RUN" != true ]]; then
   echo
   log_info "Backups stored in: ${REPO_ROOT}/.update-backups/"
 fi
+
+# With no list to bring the missed files back, the release must not count as applied.
+if (( EXP_DEFER_LOST )); then exit 1; fi
 
 fi
 
