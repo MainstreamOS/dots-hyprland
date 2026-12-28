@@ -326,6 +326,8 @@ Scope { // Scope
                 panelWindow.syncFocusGrab();
                 if (panelWindow.visible || root.pin) HyprlandData.refreshSoon();
             }
+            // The compositor closes it along with the monitor it was on.
+            onClosed: panelWindow.hide()
             onHeightChanged: if (panelWindow.visible) HyprlandData.refreshSoon()
             Connections {
                 target: root

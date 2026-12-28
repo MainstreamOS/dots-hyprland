@@ -70,6 +70,8 @@ Scope {
             }
         }
         onVisibleChanged: panelWindow.syncFocusGrab()
+        // The compositor closes it along with the monitor it was on.
+        onClosed: panelWindow.hide()
         Connections {
             target: GlobalStates
             function onOverviewOpenChanged() { Qt.callLater(panelWindow.syncFocusGrab); }

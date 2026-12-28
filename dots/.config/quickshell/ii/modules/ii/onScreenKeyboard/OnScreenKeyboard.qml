@@ -44,6 +44,8 @@ Scope { // Scope
             function hide() {
                 GlobalStates.oskOpen = false
             }
+            // The compositor closes it along with the monitor it was on.
+            onClosed: oskRoot.hide()
             exclusiveZone: root.pinned ? implicitHeight - Appearance.sizes.hyprlandGapsOut : 0
             implicitWidth: oskBackground.width + Appearance.sizes.elevationMargin * 2
             implicitHeight: oskBackground.height + Appearance.sizes.elevationMargin * 2
