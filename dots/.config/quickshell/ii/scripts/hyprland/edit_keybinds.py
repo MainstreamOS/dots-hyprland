@@ -19,6 +19,7 @@ import os
 import re
 import sys
 
+from get_keybinds_raw import DESCRIPTION_KEYS, map_dispatcher_back, match_bind, parse_opts
 from keybind_lua import DPMS_ACTIONS, FLAG_OPTS, HIDDEN_TAG, LOCK_ACTIONS, lua_str, scan
 
 OVERRIDE_TAG = "-- settings override"
@@ -150,11 +151,33 @@ def fmt_dispatcher(disp, args, allow_raw):
     raise Refused("no Lua form for this action: " + disp)
 
 
-def fmt_opts(bind_type, comment):
+def is_description(entry):
+    return re.match(r"(?:%s)\s*=" % "|".join(DESCRIPTION_KEYS), entry) is not None
+
+
+def kept_from(raw, bind):
+    """What the line being rewritten holds that the editor can't show: its other options, and
+    the note after it when it has a description too."""
+    parsed = match_bind(raw)
+    opts = parse_opts(parsed[3]) if parsed else None
+    if opts is None:
+        raise Refused("the options on that line aren't a plain table")
+    known, extra = opts
+    note = parsed[4].removeprefix(HIDDEN_TAG).strip()
+    if note and "description" in known and not any(map(is_description, extra)):
+        extra = extra + ["description = " + lua_str(known["description"])]
+    # Both name the action, so they go with it.
+    if map_dispatcher_back(parsed[2]) != (bind.get("dispatcher") or "", bind.get("args") or ""):
+        extra = [e for e in extra if not is_description(e)]
+    return extra, note if any(map(is_description, extra)) else ""
+
+
+def fmt_opts(bind_type, comment, extra=()):
     letters = bind_type[4:] if bind_type.startswith("bind") else ""
     opts = [FLAG_OPTS[c] + " = true" for c in dict.fromkeys(letters) if c in FLAG_OPTS]
-    if comment:
+    if comment and not any(map(is_description, extra)):
         opts.append("description = " + lua_str(comment))
+    opts.extend(extra)
     return (", {" + ", ".join(opts) + "}") if opts else ""
 
 
@@ -164,17 +187,17 @@ def key_string(mods, key):
     return lua_str(" + ".join([m for m in (mods or []) if m] + [key]))
 
 
-def fmt_bind(b, allow_raw):
+def fmt_bind(b, allow_raw, original=None):
+    extra, note = kept_from(original, b) if original is not None else ([], "")
     disp = b.get("dispatcher") or ""
     bind_type = b.get("bindType") or "bind"
     if bind_type == "bindm" and disp == "movewindow":
         dsp = "hl.dsp.window.drag()"
     else:
         dsp = fmt_dispatcher(disp, b.get("args") or "", allow_raw)
-    line = "hl.bind(" + key_string(b.get("mods"), b.get("key")) + ", " + dsp + fmt_opts(bind_type, b.get("comment") or "") + ")"
-    if b.get("isHidden"):
-        line += "  -- " + HIDDEN_TAG
-    return line
+    line = "hl.bind(" + key_string(b.get("mods"), b.get("key")) + ", " + dsp + fmt_opts(bind_type, b.get("comment") or "", extra) + ")"
+    trailing = " ".join(filter(None, [HIDDEN_TAG if b.get("isHidden") else "", note]))
+    return line + ("  -- " + trailing if trailing else "")
 
 
 def fmt_unbind(mods, key):
@@ -207,7 +230,7 @@ def apply(op, lines, data):
         insert_at_end(lines, [fmt_bind(data["bind"], allow_raw=False)])
     elif op == "replace":
         idx = locate(lines, data)
-        lines[idx] = fmt_bind(data["bind"], allow_raw=True)
+        lines[idx] = fmt_bind(data["bind"], allow_raw=True, original=lines[idx])
     elif op == "override":
         unbind = fmt_unbind(data["origMods"], data["origKey"]) + "  " + OVERRIDE_TAG
         insert_at_end(lines, [unbind, fmt_bind(data["bind"], allow_raw=False)])

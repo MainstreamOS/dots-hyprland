@@ -23,6 +23,7 @@ Output shape (matches the legacy hyprlang parser as closely as possible):
                 "args": "kitty",
                 "comment": "Open terminal",
                 "isHidden": false,
+                "optsEditable": true,        # false when the options aren't a plain table
                 "submap": "global",
                 "raw": "<original line>"
             },
@@ -174,34 +175,49 @@ def split_top_level(s: str) -> list[str]:
     return parts
 
 
-def parse_opts(opts_str: str) -> dict:
-    """Parse a Lua options table body like `{description = "x", locked = true}`."""
+def is_plain_table(s: str) -> bool:
+    """Whether s is one {...} from end to end, and not a name, a call or two tables joined."""
+    if not s.startswith("{"):
+        return False
+    closed = next((i for i, depth, quote in scan(s) if not depth and not quote), -1)
+    return closed == len(s) - 1
+
+
+def parse_opts(opts_str: str):
+    """Reads an options table like `{description = "x", locked = true}` into (opts, extra):
+    the flags and description the editor shows, and the source of every other entry, for
+    edit_keybinds.py to write back. None when it isn't a plain table."""
     s = opts_str.strip()
-    if s.startswith("{"):
-        s = s[1:]
-    if s.endswith("}"):
-        s = s[:-1]
-    out: dict = {}
-    for entry in split_top_level(s):
-        e = entry.strip().rstrip(",").strip()
-        if not e:
+    if not s:
+        return {}, []
+    if not is_plain_table(s):
+        return None
+    opts: dict = {}
+    extra: list[str] = []
+    for entry in split_top_level(s[1:-1]):
+        if not entry:
             continue
-        m = re.match(r'^(\w+)\s*=\s*(.+)$', e, re.S)
-        if not m:
+        m = re.match(r'^(\w+)\s*=\s*(.+)$', entry, re.S)
+        k, v = (m.group(1), m.group(2)) if m else ("", "")
+        if k in FLAG_OPTS.values() and v == "true":
+            opts[k] = True
             continue
-        k, v = m.group(1), m.group(2).strip()
-        if re.fullmatch(STR, v):
+        if k in DESCRIPTION_KEYS and re.fullmatch(STR, v):
             text = lua_unescape(v[1:-1])
-            out[k] = v[1:-1] if text is None else text
-        elif v == "true":
-            out[k] = True
-        elif v == "false":
-            out[k] = False
-        else:
-            out[k] = v
-    return out
+            opts["description"] = v[1:-1] if text is None else text
+            if text is not None:
+                continue
+        extra.append(entry)
+    # A mouse bind's type has no letters for the flags beside it.
+    if opts.get("mouse"):
+        for k in [k for k in opts if k in FLAG_OPTS.values() and k != "mouse"]:
+            del opts[k]
+            extra.append(k + " = true")
+    return opts, extra
 
 
+# Hyprland takes either.
+DESCRIPTION_KEYS = ("description", "desc")
 # The order the flag letters are written in; "d" is set by a description.
 FLAG_ORDER = "ledntiro"
 FLAG_NAMES = {**FLAG_OPTS, "d": "description"}
@@ -304,7 +320,8 @@ def parse_file(path: str) -> dict:
             is_hidden = comment.startswith(HIDDEN_TAG)
             if is_hidden:
                 comment = comment[len(HIDDEN_TAG):].strip()
-            opts = parse_opts(opts_str) if opts_str else {}
+            parsed_opts = parse_opts(opts_str)
+            opts = parsed_opts[0] if parsed_opts else {}
             mods, key = parse_lua_key(key_str)
             dispatcher, args = map_dispatcher_back(dispatcher_expr)
             if opts.get("description") and not comment:
@@ -319,6 +336,7 @@ def parse_file(path: str) -> dict:
                 "args": args,
                 "comment": comment,
                 "isHidden": is_hidden,
+                "optsEditable": parsed_opts is not None,
                 "submap": current_submap,
                 "raw": raw,
             })

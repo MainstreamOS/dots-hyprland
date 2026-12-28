@@ -32,6 +32,8 @@ Rectangle {
     property string initialDispatcher: ""
     property string initialArgs: ""
     property string initialCategoryId: ""
+    // False when the line keeps its options outside a plain table, which can't be written back.
+    property bool optionsEditable: true
 
     signal applied(string bindType, var mods, string key, string dispatcher, string args)
 
@@ -154,7 +156,7 @@ Rectangle {
     }
 
     function _canApply() {
-        if (!root.dispatchers || !_keyIsValid(_effectiveKey()) || !_dispatcher) return false
+        if (!root.dispatchers || !_keyIsValid(_effectiveKey()) || !_dispatcher || !root.optionsEditable) return false
         if (_isRawAction(_dispatcher)) {
             // Raw Lua only survives a rewrite in the file it came from; a
             // default's can lean on locals the custom file doesn't have.

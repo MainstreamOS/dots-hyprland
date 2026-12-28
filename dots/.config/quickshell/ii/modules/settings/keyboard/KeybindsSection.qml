@@ -252,6 +252,7 @@ ContentSection {
         dlg.initialKey = bind ? (bind.key || "") : ""
         dlg.initialDispatcher = bind ? (bind.dispatcher || "") : "exec"
         dlg.initialArgs = bind ? (bind.args || "") : ""
+        dlg.optionsEditable = bind?.optsEditable ?? true
         dlg.initialCategoryId = bind ? dispatchers.categorizeBind(bind.bindType || "", bind.dispatcher || "") : "apps"
         dlg.allBinds = (merged.owned || []).concat(merged.locked || [])
         dlg.show = true
