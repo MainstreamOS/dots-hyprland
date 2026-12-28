@@ -122,6 +122,11 @@ if [[ -n "$LATEST_TAG" && "$APPLIED_TAG" =~ $TAG_REGEX ]] \
     LATEST_TAG=""
 fi
 if [[ -n "$LATEST_TAG" ]]; then
+    # A power cut while the clone moves leaves git's lock behind, and no stash or reset works
+    # with it there. A git still at work keeps the lock open.
+    _lock_rc=0
+    fuser -s "$CLONE_DIR/.git/index.lock" 2>/dev/null || _lock_rc=$?
+    (( _lock_rc != 1 )) || run_as_user rm -f -- "$CLONE_DIR/.git/index.lock"
     run_as_user git -C "$CLONE_DIR" stash push --include-untracked -m "mainstream-repair auto-stash" >/dev/null 2>&1 || true
     if run_as_user git -C "$CLONE_DIR" reset --hard "$LATEST_TAG" >/dev/null 2>&1; then
         echo "    pinned to $LATEST_TAG"

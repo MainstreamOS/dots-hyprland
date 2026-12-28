@@ -402,6 +402,13 @@ mkdir -p "$(dirname "$_exclude")" 2>/dev/null || true
 for _p in '.updatems-applied-tag' '.update-backups/' '.update-lock' '.update-deferred'; do
     grep -qxF "$_p" "$_exclude" 2>/dev/null || printf '%s\n' "$_p" >> "$_exclude"
 done
+# A power cut while the clone moves leaves git's lock behind, and no stash or checkout works
+# with it there. A git still at work keeps the lock open.
+if [[ -e "$CLONE_DIR/.git/index.lock" ]]; then
+    _lock_rc=0
+    fuser -s "$CLONE_DIR/.git/index.lock" 2>/dev/null || _lock_rc=$?
+    (( _lock_rc != 1 )) || rm -f -- "$CLONE_DIR/.git/index.lock"
+fi
 DIRTY=0
 if ! git diff --quiet || ! git diff --cached --quiet \
         || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then

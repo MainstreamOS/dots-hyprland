@@ -3,6 +3,7 @@
 exp-update, which a stand-in ./setup in the fixture clone writes down."""
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -79,13 +80,15 @@ class Fixture:
             return self.commits[name][:length]
         return self.git('-C', self.env['MAINSTREAM_DOTFILES_DIR'], 'rev-parse', '--short', self.commits[name]).strip()
 
-    def run(self, applied, marker, *flags):
+    def run(self, applied, marker, *flags, before=None):
         """Parks the clone on the applied commit, writes the marker, runs updatems; returns
         (exp-update arguments, hop start, hop end, what it warned, the marker after)."""
         clone = self.tmp / 'clone'
         self.git('-C', str(clone), 'reset', '-q', '--hard', self.commits[applied])
         (clone / '.updatems-applied-tag').write_text(marker + '\n')
         self.log.unlink(missing_ok=True)
+        if before:
+            before()
         out = subprocess.run(['bash', str(UPDATEMS), *flags], capture_output=True, text=True, env=self.env, timeout=60)
         if out.returncode != 0:
             raise AssertionError(f'updatems exited {out.returncode}:\n{out.stdout}\n{out.stderr}')
@@ -177,6 +180,30 @@ class UpdatemsBaseTests(unittest.TestCase):
     def test_force_to_a_newer_release_keeps_the_hop(self):
         args, prev, head, _, _ = self.f.run('A', '2.0.0', '--force')
         self.assertEqual((args, prev, head), (self.base_args, 'A', 'B'))
+
+    def test_a_lock_a_power_cut_left_behind_does_not_stop_the_update(self):
+        lock = self.f.tmp / 'clone/.git/index.lock'
+        clone = self.f.tmp / 'clone'
+
+        def leave_lock():
+            # Half moved, as the cut-off reset left it.
+            (clone / 'dots/.config/a.conf').write_text('half\n')
+            lock.write_text('')
+        args, prev, head, _, marker = self.f.run('A', '2.0.0', before=leave_lock)
+        self.assertEqual((args, prev, head, marker), (self.base_args, 'A', 'B', '2.1.0'))
+        self.assertFalse(lock.exists())
+
+    def test_a_lock_a_running_git_holds_is_not_taken_away(self):
+        lock = self.f.tmp / 'clone/.git/index.lock'
+        with lock.open('w'):
+            pass
+        lock.unlink()
+        holder = []
+        with self.assertRaises(AssertionError):
+            self.f.run('A', '2.0.0', before=lambda: holder.append(lock.open('w')))
+        self.assertTrue(lock.exists())
+        holder[0].close()
+        self.assertEqual((self.f.tmp / 'clone/.updatems-applied-tag').read_text(), '2.0.0\n')
 
     def test_already_applied_runs_nothing(self):
         args, _, _, _, _ = self.f.run('C', f'edge-{self.f.short("C")}', '--edge')
