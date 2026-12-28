@@ -17,6 +17,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions as CF
 import "modules/settings/settings-search.js" as SettingsSearch
+import "modules/settings/keybinds/capture-state.js" as CaptureState
 ApplicationWindow {
     id: root
     property real contentPadding: 8
@@ -669,6 +670,9 @@ ApplicationWindow {
                 '[ -f "$0/update.seen" ] && rm -f "$0/update.log" "$0/update.exit" "$0/update.seen"',
                 Directories.updateStateDir]);
         }
+        // Left on, the recording submap would keep every shortcut off.
+        if (CaptureState.isCapturing())
+            Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.submap("reset")']);
         Qt.quit();
     }
     title: Translation.tr("Mainstream Settings")

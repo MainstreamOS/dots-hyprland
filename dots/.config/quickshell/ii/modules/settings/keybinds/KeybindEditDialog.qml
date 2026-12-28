@@ -67,6 +67,7 @@ Rectangle {
             _resetFromInitial()
             cardHeightAnim.easing.bezierCurve = Appearance.animationCurves.emphasizedDecel
         } else {
+            capture.stop()
             cardHeightAnim.easing.bezierCurve = Appearance.animationCurves.emphasizedAccel
         }
         card.implicitHeight = show ? card.targetHeight : 0
@@ -314,6 +315,7 @@ Rectangle {
                 }
 
                 KeybindCaptureItem {
+                    id: capture
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
                     mouseMode: root._isMouseMode

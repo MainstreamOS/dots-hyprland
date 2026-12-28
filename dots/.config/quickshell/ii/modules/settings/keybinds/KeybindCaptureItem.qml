@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
+import "capture-state.js" as CaptureState
 
 /**
  * Focusable surface for capturing a key chord or mouse button.
@@ -35,6 +36,7 @@ FocusScope {
     function start() {
         if (capturing) return
         capturing = true
+        CaptureState.setCapturing(true)
         forceActiveFocus()
         Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.submap("' + submapName + '")'])
     }
@@ -42,10 +44,12 @@ FocusScope {
     function stop() {
         if (!capturing) return
         capturing = false
+        CaptureState.setCapturing(false)
         Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.submap("reset")'])
     }
 
     onCapturingChanged: if (!capturing) focus = false
+    Component.onDestruction: stop()
 
     // Map a Qt event into (mods[], hyprlandKeyName).
     function _qtModsToHypr(qtMods) {
