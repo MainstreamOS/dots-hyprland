@@ -39,11 +39,16 @@ Singleton {
         root.tokenError = false;
     }
 
+    signal keySaved()
+
+    // Whether it's JSON. keySaved follows once the keyring has it.
     function setKeyJson(str: string): bool {
         try {
             var keyData = JSON.parse(str)
             root.unready();
-            KeyringStorage.setNestedField(["googleCloud", "serviceAccountKey"], keyData);
+            KeyringStorage.setNestedField(["googleCloud", "serviceAccountKey"], keyData, saved => {
+                if (saved) root.keySaved();
+            });
             return true;
         } catch(e) {
             return false;

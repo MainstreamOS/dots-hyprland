@@ -806,11 +806,15 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                     StatusItem {
                         id: keyStatusItem
                         visible: Boolean(Ai.currentModel?.requires_key)
-                        icon: Ai.currentModelHasApiKey ? "key" : "key_off"
+                        // The keys can't be read yet, so one that is stored would look missing.
+                        readonly property bool locked: !KeyringStorage.loaded
+                        icon: locked ? "lock" : Ai.currentModelHasApiKey ? "key" : "key_off"
                         text: ""
-                        description: Ai.currentModelHasApiKey ? Translation.tr("API key is set\nClick to switch model") : Translation.tr("No API key\nClick to set it with /key")
+                        description: locked ? Translation.tr("API keys are locked\nClick to unlock the login keyring") : Ai.currentModelHasApiKey ? Translation.tr("API key is set\nClick to switch model") : Translation.tr("No API key\nClick to set it with /key")
                         onClicked: {
-                            if (Ai.currentModelHasApiKey)
+                            if (locked)
+                                KeyringStorage.fetchKeyringData();
+                            else if (Ai.currentModelHasApiKey)
                                 root.openModelSheet();
                             else
                                 root.prefillInput(root.commandPrefix + "key ");

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Stands in for busctl: whether the keyring is locked.
+if [[ -e $KEYS_CTL/locked ]]; then echo "b true"; else echo "b false"; fi

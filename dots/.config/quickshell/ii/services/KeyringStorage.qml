@@ -26,7 +26,14 @@ Singleton {
     property bool _fetching: false
     readonly property bool fetching: root._fetching
     property var keyringData: ({})
-    
+    // Set before the stored entry was read. A save writes the whole entry, so these wait
+    // for that read, or it would drop everything else in there.
+    property var _unreadFields: []
+    // A save asked for while another is still at its unlock prompt.
+    property bool _saveAgain: false
+    // What setNestedField's callers want to hear once their change is saved, or isn't.
+    property var _waiting: []
+
     property var properties: {
         "application": "illogical-impulse",
         "explanation": Translation.tr("For storing API keys and other sensitive information"),
@@ -38,7 +45,19 @@ Singleton {
     )
     property string keyringLabel: Translation.tr("%1 Safe Storage").arg("illogical-impulse")
 
-    function setNestedField(path, value) {
+    // onDone gets whether the change was saved.
+    function setNestedField(path, value, onDone = null) {
+        if (onDone) root._waiting.push(onDone);
+        if (!root.loaded) {
+            root._unreadFields.push({ path: path, value: value });
+            root.fetchKeyringData();
+            return;
+        }
+        root._applyField(path, value);
+        saveKeyringData();
+    }
+
+    function _applyField(path, value) {
         if (!root.keyringData) root.keyringData = {};
         let keys = path;
         let obj = root.keyringData;
@@ -66,8 +85,15 @@ Singleton {
 
         // Finally, reassign root.keyringData to trigger top-level change
         root.keyringData = Object.assign({}, root.keyringData);
+    }
 
-        saveKeyringData();
+    function _settle(saved) {
+        const waiting = root._waiting;
+        root._waiting = [];
+        if (!saved) Quickshell.execDetached(["notify-send", "-a", "Mainstream", "-i", "dialog-password",
+            Translation.tr("Couldn't save the key"),
+            Translation.tr("The login keyring is still locked. Add the key again and enter the keyring password when asked.")]);
+        waiting.forEach(onDone => onDone(saved));
     }
 
     function fetchKeyringData(afterUnlock = false) {
@@ -89,6 +115,10 @@ Singleton {
     }
 
     function saveKeyringData() {
+        if (saveData.running) {
+            root._saveAgain = true;
+            return;
+        }
         saveData.stdinEnabled = true;
         saveData.running = true;
     }
@@ -105,6 +135,14 @@ Singleton {
                 saveData.write(JSON.stringify(root.keyringData));
                 root.dataChanged()
                 stdinEnabled = false // End input stream
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (root._saveAgain) {
+                root._saveAgain = false;
+                root.saveKeyringData();
+            } else {
+                root._settle(exitCode === 0);
             }
         }
     }
@@ -127,6 +165,8 @@ Singleton {
             id: keyringDataOutputCollector
             onStreamFinished: {
                 const data = keyringDataOutputCollector.text;
+                // A save still at its unlock prompt has something newer than the stored entry.
+                if (saveData.running) return;
                 if (data.length === 0 || !data.startsWith("{")) return;
                 try {
                     root.keyringData = JSON.parse(data);
@@ -134,22 +174,22 @@ Singleton {
                 } catch (e) {
                     console.error("[KeyringStorage] Failed to get keyring data, reinitializing.");
                     root.keyringData = {};
-                    saveKeyringData()
                 }
             }
         }
         onExited: (exitCode, exitStatus) => {
             // console.log("[KeyringStorage] Keyring data fetch process exited with code:", exitCode);
-            if (exitCode === 1) {
-                console.error("[KeyringStorage] Entry not found, initializing.");
-                root.keyringData = {};
-                saveKeyringData()
-            }
-            if (exitCode !== 2) {
-                root.loaded = true;
-            } else {
+            const fields = root._unreadFields;
+            root._unreadFields = [];
+            if (exitCode !== 0 && exitCode !== 1) {
+                if (fields.length > 0) root._settle(false);
                 root.fetchLeftLocked();
+                return;
             }
+            if (exitCode === 1 && !saveData.running) root.keyringData = {};
+            fields.forEach(field => root._applyField(field.path, field.value));
+            root.loaded = true;
+            if (fields.length > 0) root.saveKeyringData();
         }
     }
     

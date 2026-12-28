@@ -185,11 +185,13 @@ PanelWindow {
                         onAccepted: submit()
 
                         function submit() {
-                            const success = GoogleCloud.setKeyJson(text);
-                            if (!success) {
-                                invalidJsonAnimation.restart();
-                            } else {
-                                text = "";
+                            if (!GoogleCloud.setKeyJson(text)) invalidJsonAnimation.restart();
+                        }
+
+                        Connections {
+                            target: GoogleCloud
+                            function onKeySaved() {
+                                keyInput.text = "";
                                 sleepButton.toggled = false;
                             }
                         }

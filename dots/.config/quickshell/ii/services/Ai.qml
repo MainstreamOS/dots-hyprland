@@ -2458,8 +2458,9 @@ Singleton {
             root.addApiKeyAdvice(model)
             return;
         }
-        KeyringStorage.setNestedField(["apiKeys", model.key_id], key.trim());
-        root.addMessage(Translation.tr("API key set for %1").arg(model.name), Ai.interfaceRole);
+        KeyringStorage.setNestedField(["apiKeys", model.key_id], key.trim(), saved => {
+            root.addMessage(saved ? Translation.tr("API key set for %1").arg(model.name) : Translation.tr("Couldn't save the key"), Ai.interfaceRole);
+        });
     }
 
     function printApiKey() {

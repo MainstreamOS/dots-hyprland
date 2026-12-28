@@ -4017,5 +4017,8 @@
   "It now works with the new version of Hyprland.": "It now works with the new version of Hyprland.",
   "Automatic keyboard toggle": "Automatic keyboard toggle",
   "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.": "Shows the keyboard toggle when there's a touchscreen or no keyboard plugged in.",
-  "Touch keyboard for the login screen": "Touch keyboard for the login screen"
+  "Touch keyboard for the login screen": "Touch keyboard for the login screen",
+  "Couldn't save the key": "Couldn't save the key",
+  "The login keyring is still locked. Add the key again and enter the keyring password when asked.": "The login keyring is still locked. Add the key again and enter the keyring password when asked.",
+  "API keys are locked\nClick to unlock the login keyring": "API keys are locked\nClick to unlock the login keyring"
 }
