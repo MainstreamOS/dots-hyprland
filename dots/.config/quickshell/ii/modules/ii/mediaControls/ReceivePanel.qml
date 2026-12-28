@@ -224,7 +224,7 @@ Item {
             Component {
                 id: receivingComp
                 ColumnLayout {
-                    spacing: 8 * root.uiScale
+                    spacing: 6 * root.uiScale
                     Item { Layout.fillHeight: true }
                     StyledText {
                         Layout.fillWidth: true
@@ -244,6 +244,15 @@ Item {
                         value: LocalSend.receiveProgressFraction
                     }
                     Item { Layout.fillHeight: true }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        ActionButton {
+                            label: Translation.tr("Turn off")
+                            onClicked: LocalSend.stopReceive()
+                        }
+                    }
                 }
             }
 

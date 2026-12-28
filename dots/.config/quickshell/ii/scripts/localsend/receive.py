@@ -23,6 +23,7 @@ Output (line-based on stdout):
 import json
 import os
 import re
+import signal
 import socket
 import sys
 import threading
@@ -37,6 +38,8 @@ from common import (ALIAS, FINGERPRINT, PORT, LocalSendHandler, device_info,
 ANNOUNCE_INTERVAL = 4.0
 CHUNK_SIZE = 262144
 PROGRESS_MIN_SECONDS = 0.1
+# How long a sender may go quiet, during a file or between two, before it counts as gone.
+QUIET_SECONDS = 30.0
 
 
 def safe_name(name):
@@ -64,14 +67,18 @@ class Session:
         self.total_bytes = sum(int(m.get("size") or 0) for m in files.values())
         self.received_bytes = 0
         self.done_files = 0
+        self.uploads = 0              # running now
+        self.quiet_since = time.monotonic()
 
 
 TARGET_DIR = ""
 SESSION = None
+PARTIALS = set()
 LOCK = threading.Lock()
 
 
 class Handler(LocalSendHandler):
+    timeout = QUIET_SECONDS
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -170,6 +177,8 @@ class Handler(LocalSendHandler):
         with LOCK:
             dest = dedupe_path(TARGET_DIR, name)
             partial = dest + ".part"
+            PARTIALS.add(partial)
+            session.uploads += 1
         try:
             if not chunked and length <= 0:
                 raise IOError("sender gave neither a length nor a chunked body")
@@ -182,8 +191,9 @@ class Handler(LocalSendHandler):
                     session.received_bytes += n
                     received = session.received_bytes
                     total = session.total_bytes
+                    current = SESSION is session
                 now = time.monotonic()
-                if now - last_report >= PROGRESS_MIN_SECONDS:
+                if current and now - last_report >= PROGRESS_MIN_SECONDS:
                     emit(f"PROGRESS:{received}:{max(total, 1)}")
                     last_report = now
 
@@ -206,28 +216,33 @@ class Handler(LocalSendHandler):
             if expected and written != expected:
                 raise IOError(f"expected {expected} bytes, received {written}")
             with LOCK:
-                total = session.total_bytes
-                received = session.received_bytes
-            emit(f"PROGRESS:{received}:{max(total, 1)}")
+                if SESSION is session:
+                    emit(f"PROGRESS:{session.received_bytes}:{max(session.total_bytes, 1)}")
             os.replace(partial, dest)
         except Exception as e:
             try:
                 os.unlink(partial)
             except OSError:
                 pass
-            emit(f"ERROR:upload of {name} failed: {e}")
+            # Another sender may have the receiver by now, and this is not its failure.
             with LOCK:
-                SESSION = None
+                if SESSION is session:
+                    SESSION = None
+                    emit(f"ERROR:upload of {name} failed: {e}")
+            # What is left of the body would be read as the next request.
+            self.close_connection = True
             self._empty(500)
             return
-        finished = False
+        finally:
+            with LOCK:
+                PARTIALS.discard(partial)
+                session.uploads -= 1
+                session.quiet_since = time.monotonic()
         with LOCK:
             session.done_files += 1
-            finished = session.done_files >= len(session.files)
-            if finished:
+            if session.done_files >= len(session.files) and SESSION is session:
                 SESSION = None
-        if finished:
-            emit(f"SESSION_DONE:{session.done_files}")
+                emit(f"SESSION_DONE:{session.done_files}")
         self._empty(200)
 
     def _cancel(self):
@@ -240,6 +255,22 @@ class Handler(LocalSendHandler):
                 SESSION = None
                 emit("CANCELLED")
         self._empty(200)
+
+
+def drop_quiet_sessions(stop_event):
+    """Free the receiver when a sender goes away between two files.
+
+    Nothing is connected then, so no socket times out.
+    """
+    global SESSION
+    while not stop_event.wait(1.0):
+        with LOCK:
+            session = SESSION
+            if session is None or session.uploads \
+                    or time.monotonic() - session.quiet_since < QUIET_SECONDS:
+                continue
+            SESSION = None
+            emit("CANCELLED")
 
 
 def multicast_presence(stop_event):
@@ -291,8 +322,11 @@ def main():
         emit(f"ERROR:port {PORT} unavailable: {e}")
         return 1
 
+    # Turned off partway through a file, it leaves no half of one behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     stop_event = threading.Event()
     threading.Thread(target=multicast_presence, args=(stop_event,), daemon=True).start()
+    threading.Thread(target=drop_quiet_sessions, args=(stop_event,), daemon=True).start()
     emit(f"READY:{ALIAS}")
     try:
         server.serve_forever(poll_interval=0.5)
@@ -301,6 +335,11 @@ def main():
     finally:
         stop_event.set()
         server.server_close()
+        for partial in list(PARTIALS):
+            try:
+                os.unlink(partial)
+            except OSError:
+                pass
     return 0
 
 
