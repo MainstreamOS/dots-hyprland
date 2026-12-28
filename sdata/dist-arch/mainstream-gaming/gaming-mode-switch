@@ -51,6 +51,7 @@ PREFS="/etc/mainstream-gaming/prefs.conf"
 GAMING_SESSION="gamescope-session.desktop"
 DESKTOP_SESSION="hyprland.desktop"
 SLEEP_TARGETS="sleep.target suspend.target hibernate.target hybrid-sleep.target"
+SLEEP_TIMER="gaming-mode-sleep-back"
 
 valid_login_user() {
     local uid
@@ -170,8 +171,19 @@ arm() { : > "$ARMED" 2>/dev/null || true; }
 # wedging into "start request repeated too quickly".
 restart_dm() { systemctl --no-block restart sddm; }
 
-mask_sleep()   { systemctl mask   --runtime $SLEEP_TARGETS >/dev/null 2>&1 || true; }
-unmask_sleep() { systemctl unmask --runtime $SLEEP_TARGETS >/dev/null 2>&1 || true; }
+# Nothing reports that the switch is over, so sleep comes back a minute after it began. One name
+# for the timer: a new switch takes down the last one's, which would lift the mask in the middle.
+stop_sleep_timer() { systemctl stop "$SLEEP_TIMER.timer" "$SLEEP_TIMER.service" >/dev/null 2>&1 || true; }
+mask_sleep() {
+    stop_sleep_timer
+    systemctl mask --runtime $SLEEP_TARGETS >/dev/null 2>&1 || true
+    systemd-run --quiet --collect --unit="$SLEEP_TIMER" --on-active=60 --timer-property=AccuracySec=5 \
+        systemctl unmask --runtime $SLEEP_TARGETS >/dev/null 2>&1 || true
+}
+unmask_sleep() {
+    stop_sleep_timer
+    systemctl unmask --runtime $SLEEP_TARGETS >/dev/null 2>&1 || true
+}
 
 # Who a cold boot autologins into Gaming Mode as, if anyone. Steam's Exit to Desktop
 # goes through the wheel-only sudoers rule, so a standard account would never get out.
