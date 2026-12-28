@@ -18,11 +18,18 @@ ContentPage {
     property var accounts: _cachedState ? _cachedState.accounts : []
     property string _accountsJson: _cachedState ? _cachedState.accountsJson : ""
     property string currentUser: Quickshell.env("USER") ?? ""
+    readonly property string passwordScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/keyring/change_password.sh`
     property string statusMessage: ""
+    // Closing the window would end the script between the password and the login keyring.
+    property bool changingOwnPassword: false
+    readonly property bool holdsWindow: root.changingOwnPassword
+    // Set by the window when it refused to leave this page.
+    property bool leaveRefused: false
+    onLeaveRefusedChanged: if (leaveRefused) root.showStatus(Translation.tr("Still working. Leaving this page now could cut it short, so wait until it finishes."), false)
     // Provisioning a home runs a font cache rebuild and a pile of xdg-mime
     // calls, which outlasts the banner's own four-second timeout, so the
     // banner is held open for as long as something is actually working.
-    readonly property bool busy: createAccountProc.running || adminProc.running || repairProc.running
+    readonly property bool busy: createAccountProc.running || adminProc.running || repairProc.running || root.leaveRefused
     // The clear timer can fire mid-run, which would otherwise leave the last
     // message pinned forever, so it is restarted the moment work finishes.
     onBusyChanged: if (!busy) statusClearTimer.restart()
@@ -190,6 +197,16 @@ ContentPage {
         return HelperUtils.pkexecRefusal(code) || root.helperReason(raw, fallback)
     }
 
+    // What a password change didn't cover, from the lines change_password.sh prints.
+    function passwordNotes(raw) {
+        const notes = []
+        if (raw.includes("keyring=kept"))
+            notes.push(Translation.tr("Your saved passwords are locked with a different password, so it wasn't changed."))
+        if (raw.includes("keyring=failed"))
+            notes.push(Translation.tr("Mainstream couldn't update your saved passwords, so apps will still ask for your old password to unlock them."))
+        return notes
+    }
+
     // useradd and usermod refuse a colon, the passwd field separator, and the
     // account list keeps only what comes before the first comma.
     function fullNameProblem(name) {
@@ -218,7 +235,7 @@ ContentPage {
 
     Timer {
         id: statusClearTimer
-        interval: 4000
+        interval: Math.max(4000, root.statusMessage.length * 60)
         running: false
         onTriggered: if (!root.busy) root.statusMessage = ""
     }
@@ -328,21 +345,25 @@ ContentPage {
         Process {
             id: actionProc
             property string pendingPassword: ""
+            stdout: StdioCollector { id: actionOut }
             stderr: StdioCollector { id: actionErr }
             // A password handed over as an argument is readable in ps by
             // anyone on the machine for as long as the command runs, so it
             // goes down stdin instead. stdinEnabled must be on before running
             // flips, or the write lands after the helper has already read.
+            Component.onDestruction: if (running && accountCard.account.isCurrent) root.changingOwnPassword = false
             onRunningChanged: {
                 if (running && pendingPassword.length > 0) {
                     write(pendingPassword + "\n")
                     pendingPassword = ""
                     stdinEnabled = false
                 }
+                if (!running && accountCard.account.isCurrent) root.changingOwnPassword = root.leaveRefused = false
             }
             onExited: (code) => {
                 if (code === 0) {
-                    root.showStatus(Translation.tr("Done! Changes have been saved."), false)
+                    root.showStatus([Translation.tr("Done! Changes have been saved.")]
+                        .concat(root.passwordNotes(actionOut.text)).join(" "), false)
                     accountCard.openForm = ""
                     root.refresh()
                     accountCard.expanded = false
@@ -703,6 +724,14 @@ ContentPage {
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
+                            StyledText {
+                                visible: !account.isCurrent
+                                text: Translation.tr("Apps will still ask %1 for the old password to unlock their saved passwords.").arg(account.name)
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colSubtext
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
                             RowLayout {
                                 Layout.fillWidth: true
                                 Item { Layout.fillWidth: true }
@@ -727,17 +756,21 @@ ContentPage {
                                         const user = account.name
                                         // Changing your own password sends the current
                                         // one first, on its own line, for the helper to
-                                        // check against the stored hash.
+                                        // check against the stored hash and for the
+                                        // login keyring, which is locked with it.
                                         const pass = account.isCurrent
                                             ? oldPassField.text + "\n" + newPassField.text
                                             : newPassField.text
                                         oldPassField.text = ""; newPassField.text = ""; confirmPassField.text = ""
                                         actionProc.pendingPassword = pass
-                                        actionProc.command = !account.isCurrent
+                                        const helper = !account.isCurrent
                                             ? ["pkexec", "/usr/local/bin/user-manager", "set-password", user]
                                             : root.ownPasswordHelper
                                                 ? ["pkexec", "/usr/local/bin/change-own-password"]
                                                 : ["pkexec", "/usr/local/bin/user-manager", "set-password", user, "verify"]
+                                        actionProc.command = account.isCurrent
+                                            ? ["bash", root.passwordScript].concat(helper) : helper
+                                        root.changingOwnPassword = account.isCurrent
                                         actionProc.stdinEnabled = true
                                         actionProc.running = true
                                     }
