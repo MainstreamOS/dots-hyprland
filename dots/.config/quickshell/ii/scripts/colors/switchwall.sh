@@ -642,6 +642,47 @@ switch() {
     # whatever the palette was built from.
     local skip_config_writes="${config_staged_flag:-}"
 
+    # Without a picture there is nothing to put up and only an accent to build
+    # colours from.
+    if [[ -z "$imgpath" && "$color_flag" != "1" ]]; then
+        echo 'Aborted'
+        exit 0
+    fi
+
+    missing_deps=()
+    if is_video "$imgpath"; then
+        if ! command -v mpvpaper &> /dev/null; then
+            missing_deps+=("mpvpaper")
+        fi
+        if ! command -v ffmpeg &> /dev/null; then
+            missing_deps+=("ffmpeg")
+        fi
+    fi
+    # A picked accent needs no video for its colours, so it goes ahead.
+    if [[ ${#missing_deps[@]} -gt 0 && "$color_flag" != "1" ]]; then
+        echo "Missing deps: ${missing_deps[*]}"
+        echo "Arch: sudo pacman -S ${missing_deps[*]}"
+        action=$(notify-send \
+            -a "Wallpaper switcher" \
+            -c "im.error" \
+            -A "install_arch=Install (Arch)" \
+            "Can't switch to video wallpaper" \
+            "Missing dependencies: ${missing_deps[*]}")
+        if [[ "$action" == "install_arch" ]]; then
+            kitty -1 sudo pacman -S "${missing_deps[@]}"
+            if command -v mpvpaper &>/dev/null && command -v ffmpeg &>/dev/null; then
+                notify-send 'Wallpaper switcher' 'Alright, try again!' -a "Wallpaper switcher"
+            fi
+        fi
+        exit 0
+    fi
+
+    # Set wallpaper path (skip if apply-theme.sh already staged it)
+    if [[ -n "$imgpath" && -z "$skip_config_writes" ]]; then
+        [[ -n "${clear_accent_color:-}" ]] && set_accent_color ""
+        set_wallpaper_path "$imgpath" "${stop_slideshow:-}"
+    fi
+
     # Start Gemini auto-categorization if enabled. Only the Yes policy allows online models.
     if [[ "${cfg_ai_styling:-}" == "true" && "${cfg_ai_policy:-}" == "1" ]]; then
         categorize_wallpaper "$imgpath" &
@@ -655,48 +696,16 @@ switch() {
     palette_img=""
     palette_src=""
 
+    # An accent decides where the colours come from and nothing else: the
+    # wallpaper below still has to go up, start or stop.
     if [[ "$color_flag" == "1" ]]; then
         matugen_args+=(color hex "$color")
         generate_colors_material_args=(--color "$color")
-    else
-        if [[ -z "$imgpath" ]]; then
-            echo 'Aborted'
-            exit 0
-        fi
+    fi
 
-        if is_video "$imgpath"; then
+    if is_video "$imgpath"; then
+        if [[ ${#missing_deps[@]} -eq 0 ]]; then
             mkdir -p "$THUMBNAIL_DIR"
-
-            missing_deps=()
-            if ! command -v mpvpaper &> /dev/null; then
-                missing_deps+=("mpvpaper")
-            fi
-            if ! command -v ffmpeg &> /dev/null; then
-                missing_deps+=("ffmpeg")
-            fi
-            if [ ${#missing_deps[@]} -gt 0 ]; then
-                echo "Missing deps: ${missing_deps[*]}"
-                echo "Arch: sudo pacman -S ${missing_deps[*]}"
-                action=$(notify-send \
-                    -a "Wallpaper switcher" \
-                    -c "im.error" \
-                    -A "install_arch=Install (Arch)" \
-                    "Can't switch to video wallpaper" \
-                    "Missing dependencies: ${missing_deps[*]}")
-                if [[ "$action" == "install_arch" ]]; then
-                    kitty -1 sudo pacman -S "${missing_deps[@]}"
-                    if command -v mpvpaper &>/dev/null && command -v ffmpeg &>/dev/null; then
-                        notify-send 'Wallpaper switcher' 'Alright, try again!' -a "Wallpaper switcher"
-                    fi
-                fi
-                exit 0
-            fi
-
-            # Set wallpaper path (skip if apply-theme.sh already staged it)
-            if [[ -z "$skip_config_writes" ]]; then
-                [[ -n "${clear_accent_color:-}" ]] && set_accent_color ""
-                set_wallpaper_path "$imgpath" "${stop_slideshow:-}"
-            fi
 
             # Set video wallpaper
             local video_path="$imgpath"
@@ -732,50 +741,41 @@ switch() {
             fi
 
             if [ -f "$thumbnail" ]; then
-                palette_img="$thumbnail"
-                # Keyed on the video rather than the thumbnail: ffmpeg rewrites
-                # the thumbnail whenever the video changes, and a key on the
-                # thumbnail would say nothing about the video it came from.
-                palette_key="$(cache_key_for "$video_path")"
-                if cache_get "$SRCCOLOR_CACHE" "$palette_key" '^#[0-9a-fA-F]{6}$'; then
-                    palette_hex="$cache_value"
-                    matugen_args+=(color hex "$palette_hex")
-                else
-                    palette_hex=""
-                fi
-                generate_colors_material_args=(--path "$thumbnail")
                 create_restore_script "$video_path"
+                if [[ "$color_flag" != "1" ]]; then
+                    palette_img="$thumbnail"
+                    # Keyed on the video rather than the thumbnail, which says
+                    # nothing about the video it came from.
+                    palette_key="$(cache_key_for "$video_path")"
+                    generate_colors_material_args=(--path "$thumbnail")
+                fi
             else
                 echo "Cannot create image to colorgen"
                 remove_restore
-                exit 1
+                [[ "$color_flag" == "1" ]] || exit 1
             fi
-        else
-            kill_existing_mpvpaper
-            # Handing matugen the picture means decoding it, which on anything
-            # camera-sized is most of the wait. All it takes from the picture is
-            # one colour, and the scheme it builds from that colour is the same
-            # either way — so once that colour is known, the picture never has
-            # to be opened again.
+        fi
+    elif [[ -n "$imgpath" ]]; then
+        kill_existing_mpvpaper
+        remove_restore
+        if [[ "$color_flag" != "1" ]]; then
             palette_img="$imgpath"
             # The cache is keyed on the original, never on the small copy the
             # colours are read from (colour_source), which is remade whenever
             # the picture changes.
             palette_key="$(cache_key_for "$imgpath")"
-            if cache_get "$SRCCOLOR_CACHE" "$palette_key" '^#[0-9a-fA-F]{6}$'; then
-                palette_hex="$cache_value"
-                matugen_args+=(color hex "$palette_hex")
-            else
-                palette_hex=""
-            fi
             generate_colors_material_args=(--path "$imgpath")
-            # Update wallpaper path in config (skip if apply-theme.sh already staged it)
-            if [[ -z "$skip_config_writes" ]]; then
-                [[ -n "${clear_accent_color:-}" ]] && set_accent_color ""
-                set_wallpaper_path "$imgpath" "${stop_slideshow:-}"
-            fi
-            remove_restore
         fi
+    fi
+
+    # Handing matugen the picture means decoding it, which on anything
+    # camera-sized is most of the wait. All it takes from the picture is
+    # one colour, and the scheme it builds from that colour is the same
+    # either way — so once that colour is known, the picture never has
+    # to be opened again.
+    if [[ -n "$palette_img" ]] && cache_get "$SRCCOLOR_CACHE" "$palette_key" '^#[0-9a-fA-F]{6}$'; then
+        palette_hex="$cache_value"
+        matugen_args+=(color hex "$palette_hex")
     fi
 
     # The picture is on screen and every path that draws it has been told; the
@@ -1010,10 +1010,10 @@ main() {
     picture_only_flag=""
     keep_slideshow_flag=""
     stop_slideshow=""
+    local accent_given="" accent=""
 
     # Every setting the run goes by, in one pass over config.json rather than a
-    # jq each. Read once the arguments are handled, since --color writes the
-    # accent before it is read back here.
+    # jq each.
     read_config_settings() {
         local cfg=()
         mapfile -t cfg < <(jq -r '[.appearance.palette.type, .appearance.palette.accentColor,
@@ -1095,14 +1095,15 @@ main() {
                 shift 2
                 ;;
             --color)
+                accent_given=1
                 if [[ "$2" =~ ^#?[A-Fa-f0-9]{6}$ ]]; then
-                    set_accent_color "$2"
+                    accent="$2"
                     shift 2
                 elif [[ "$2" == "clear" ]]; then
-                    set_accent_color ""
+                    accent=""
                     shift 2
                 else
-                    set_accent_color $(hyprpicker --no-fancy)
+                    accent="$(hyprpicker --no-fancy)"
                     shift
                 fi
                 ;;
@@ -1112,7 +1113,6 @@ main() {
                 ;;
             --noswitch)
                 noswitch_flag="1"
-                imgpath=$(jq -r '.background.wallpaperPath' "$SHELL_CONFIG_FILE" 2>/dev/null || echo "")
                 shift
                 ;;
             # "I have already written wallpaperPath myself; don't write it
@@ -1141,6 +1141,20 @@ main() {
         esac
     done
 
+    # Only prompt for wallpaper if not using --color and not using --noswitch and no imgpath set
+    if [[ -z "$imgpath" && -z "$accent_given" && -z "$noswitch_flag" && -z "$picture_only_flag" ]]; then
+        cd "$(xdg-user-dir PICTURES)/Wallpapers/showcase" 2>/dev/null || cd "$(xdg-user-dir PICTURES)/Wallpapers" 2>/dev/null || cd "$(xdg-user-dir PICTURES)" || return 1
+        imgpath="$(zenity --file-selection --filename="$PWD/" --title='Choose wallpaper')"
+        if [[ -z "$imgpath" ]]; then
+            echo 'Aborted'
+            return 0
+        fi
+    fi
+
+    [[ -n "$accent_given" ]] && set_accent_color "$accent"
+    if [[ -n "$noswitch_flag" ]]; then
+        imgpath=$(jq -r '.background.wallpaperPath // ""' "$SHELL_CONFIG_FILE" 2>/dev/null || echo "")
+    fi
     read_config_settings
 
     # If accentColor is set in config, use it
@@ -1150,11 +1164,7 @@ main() {
         color="$config_color"
     fi
 
-    # A picked accent normally routes switch() down the colour branch, which
-    # never reaches the code that records the wallpaper. Nothing here is going
-    # to generate colours anyway, so drop it and take the image branch — which
-    # also leaves the accent itself untouched, since only the colour path
-    # clears it.
+    # Nothing here is going to generate colours, so a picked accent has no say.
     if [[ -n "$picture_only_flag" ]]; then
         color_flag=""
         color=""
@@ -1177,12 +1187,6 @@ main() {
     if [[ $valid_type -eq 0 ]]; then
         echo "[switchwall.sh] Warning: Invalid type '$type_flag', defaulting to 'auto'" >&2
         type_flag="auto"
-    fi
-
-    # Only prompt for wallpaper if not using --color and not using --noswitch and no imgpath set
-    if [[ -z "$imgpath" && -z "$color_flag" && -z "$noswitch_flag" && -z "$picture_only_flag" ]]; then
-        cd "$(xdg-user-dir PICTURES)/Wallpapers/showcase" 2>/dev/null || cd "$(xdg-user-dir PICTURES)/Wallpapers" 2>/dev/null || cd "$(xdg-user-dir PICTURES)" || return 1
-        imgpath="$(zenity --file-selection --filename="$PWD/" --title='Choose wallpaper')"
     fi
 
     # Settle on which file is actually going to be used before anything reads
