@@ -556,8 +556,11 @@ BUILD_HOME=/var/lib/mainstream/build
 # For DaVinci Resolve. Beside the homes: they have the room for a 50 GB build, and the
 # root snapshots, which would keep all of it on the disk, leave them out.
 BUILD_CACHE=/home/.mainstream-build
+# Empty, makepkg's own folders win over makepkg.conf's, which can be ones other accounts
+# write in, and fall back to the recipe's folder.
 BUILD_ENV=(env -i HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" SHELL=/bin/bash
-    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" SUDO_ASKPASS=/bin/false SUDO_PROMPT=)
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" SUDO_ASKPASS=/bin/false SUDO_PROMPT=
+    BUILDDIR= PKGDEST= SRCDEST= SRCPKGDEST= LOGDEST=)
 BUILD_AS_ACCOUNT=0
 BUILD_UNAVAILABLE=0
 # The build account has no paru.conf to skip the review that waits for an answer.
@@ -620,7 +623,8 @@ if (( AUTO_RUN )); then
     EDGE=0
     if ensure_build_account; then
         BUILD_AS_ACCOUNT=1
-        PARU_REVIEW=(--skipreview)
+        # /etc/paru.conf can name another folder to build in.
+        PARU_REVIEW=(--skipreview --clonedir "$BUILD_HOME/.cache/paru/clone")
         cat > "$BUILD_SUDOERS" << EOF
 Defaults:$BUILD_USER verifypw = any
 $BUILD_USER ALL=(root) NOPASSWD: ALL

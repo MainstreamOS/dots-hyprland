@@ -8,6 +8,7 @@ stub that only records being reached."""
 import getpass
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import time
@@ -88,6 +89,40 @@ class AutoRunTests(unittest.TestCase):
         out = self.shim(0, ['pkgfile --update'])
         self.assertIn('rc=97', out)
         self.assertEqual(self.reached(), 'sudo -n -- pkgfile --update\n')
+
+
+class BuildFolderTests(unittest.TestCase):
+    """Real makepkg with a makepkg.conf that names shared folders, as people who build packages often have."""
+
+    @unittest.skipUnless(shutil.which('makepkg') and shutil.which('fakeroot'), 'needs makepkg')
+    def test_the_build_account_builds_in_the_recipes_folder(self):
+        welcome = (ROOT / 'sdata/dist-arch/mainstream-welcome-installer/mainstream-welcome-install').read_text()
+        runners = {
+            'update helper': block('BUILD_ENV=(', ')\n') + 'as_build() { "${BUILD_ENV[@]}" "$@"; }\n',
+            'Welcome installer': 'runuser() { shift 3; "$@"; }\n' + function(welcome, 'as_build'),
+        }
+        for name, runner in runners.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                tmp = pathlib.Path(tmp)
+                shared, recipe = tmp / 'shared', tmp / 'home/recipe'
+                shared.mkdir()
+                recipe.mkdir(parents=True)
+                (recipe / 'PKGBUILD').write_text(
+                    'pkgname=probe\npkgver=1\npkgrel=1\narch=(any)\nsource=(file)\nsha256sums=(SKIP)\n'
+                    'package() { install -Dm644 "$srcdir/file" "$pkgdir/usr/share/probe"; }\n')
+                (recipe / 'file').write_text('built\n')
+                conf = tmp / 'makepkg.conf'
+                conf.write_text(pathlib.Path('/etc/makepkg.conf').read_text() + '\nPKGEXT=.pkg.tar\nBUILDENV+=(!sign)\n'
+                                + ''.join(f'{v}={shared}/{v}\n' for v in ('BUILDDIR', 'PKGDEST', 'SRCDEST', 'SRCPKGDEST', 'LOGDEST')))
+                for folder in ('BUILDDIR', 'PKGDEST', 'SRCDEST', 'SRCPKGDEST', 'LOGDEST'):
+                    (shared / folder).mkdir()
+                script = (f'BUILD_HOME={tmp}/home\nBUILD_USER=mainstream-build\nBUILD_CACHE={tmp}/cache\n' + runner
+                          + f'as_build env MAKEPKG_CONF={conf} bash -c "cd {recipe} && makepkg -dL --noconfirm" 7>&-\n')
+                out = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=60,
+                                     stdin=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp)})
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertEqual([str(p) for p in shared.glob('*/*')], [])
+                self.assertTrue((recipe / 'probe-1-1-any.pkg.tar').exists())
 
 
 class StopAndEndTests(unittest.TestCase):

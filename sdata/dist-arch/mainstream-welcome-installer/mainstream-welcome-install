@@ -107,9 +107,12 @@ build_folder() {  # path  uid
   [[ -d $1 && ! -L $1 && "$(stat -c '%u %a' "$1" 2>/dev/null)" == "$2 700" ]]
 }
 
+# Empty, makepkg's own folders win over makepkg.conf's, which can be ones other accounts
+# write in, and fall back to the recipe's folder.
 as_build() {  # command...
   runuser -u "$BUILD_USER" -- env -i HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" SHELL=/bin/bash \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/bin LANG="${LANG:-C.UTF-8}" XDG_CACHE_HOME="$BUILD_CACHE" \
+    BUILDDIR= PKGDEST= SRCDEST= SRCPKGDEST= LOGDEST= \
     /bin/bash -c 'cd -- "$HOME" || exit 1; exec "$@"' build "$@" 7>&-
 }
 
