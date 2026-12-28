@@ -101,17 +101,11 @@ ContentSection {
         return { state: "matches", list: list };
     }
 
+    // Held to what the script accepts, since it turns the whole list down over one bad rule.
     // What the editor keeps aside counts too: a rule matched only by
     // initialClass, or doing only what no widget shows, is still a rule.
-    readonly property bool draftSaveable: (root.dClass.length > 0 || root.dTitle.length > 0
-            || Object.keys(root.dExtraMatch).length > 0)
-        && (root.dOpacityOn || root.dNoBlur || root.dFloat || root.dWorkspaceOn
-            || root.dPin || root.dFullscreen || root.dMaximize
-            || root.dNoBorder || root.dNoShadow || root.dNoRounding || root.dNoDim
-            || root.dNoAnim || root.dTitleBar.length > 0 || root.dTearing || root.dKeepAspect
-            || root.dIdleInhibit.length > 0
-            || root.dCustom.some(c => c.field.length > 0 && c.value.length > 0)
-            || Object.keys(root.dExtraEffects).length > 0)
+    readonly property bool draftSaveable: root.editorOpen && root.validateRules([root.collectDraft()]) === ""
+    readonly property var customFilled: root.dCustom.filter(c => c.field.length > 0 && c.value.length > 0)
 
     function exactPattern(text) {
         return "^(" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")$";
@@ -323,8 +317,7 @@ ContentSection {
                        match: Object.assign({}, root.dExtraMatch), effects: effects };
         if (root.dClass.length > 0) rule.match.class = root.dClass;
         if (root.dTitle.length > 0) rule.match.title = root.dTitle;
-        const custom = root.dCustom.filter(c => c.field.length > 0 && c.value.length > 0);
-        if (custom.length > 0) rule.custom = custom;
+        if (root.customFilled.length > 0) rule.custom = root.customFilled;
         return rule;
     }
 
@@ -1070,6 +1063,19 @@ ContentSection {
                             }
                         }
                     }
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: root.customFilled.some(c => !root._fieldRe.test(c.field))
+                        ? Translation.tr("This rule can't be saved yet. Effect names can only use lowercase letters, numbers, and underscores, like no_blur.")
+                        : root.customFilled.some(c => !root._literalRe.test(c.value))
+                        ? Translation.tr("This rule can't be saved yet. The value must be a number, true, false, or text in double quotes, like \"always\".")
+                        : ""
+                    color: Appearance.colors.colError
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    wrapMode: Text.Wrap
                 }
 
                 RippleButtonWithIcon {
