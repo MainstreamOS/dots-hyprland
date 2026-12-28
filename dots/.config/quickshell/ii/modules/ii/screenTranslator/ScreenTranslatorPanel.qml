@@ -48,7 +48,12 @@ PanelWindow {
         screen: root.screen
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
-        onExited: (_, __) => {
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                screenshotProc.notifyFailed();
+                root.dismiss();
+                return;
+            }
             root.visible = true;
             root.performTranslation();
         }

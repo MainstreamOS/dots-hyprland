@@ -4020,5 +4020,7 @@
   "Touch keyboard for the login screen": "Touch keyboard for the login screen",
   "Couldn't save the key": "Couldn't save the key",
   "The login keyring is still locked. Add the key again and enter the keyring password when asked.": "The login keyring is still locked. Add the key again and enter the keyring password when asked.",
-  "API keys are locked\nClick to unlock the login keyring": "API keys are locked\nClick to unlock the login keyring"
+  "API keys are locked\nClick to unlock the login keyring": "API keys are locked\nClick to unlock the login keyring",
+  "Couldn't take a screenshot": "Couldn't take a screenshot",
+  "Try again. If it keeps happening, restart your PC.": "Try again. If it keeps happening, restart your PC."
 }

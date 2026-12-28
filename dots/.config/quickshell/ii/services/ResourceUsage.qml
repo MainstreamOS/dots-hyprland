@@ -203,7 +203,7 @@ Singleton {
       }
 
 
-    Process { // only run this once to create the /tmp/quickshell/coretemp symlink
+    Process { // only run this once to create the coretemp symlink
         id: fileCreationtempProc
         running: true
         command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/cpu/coretemp.sh`)]
@@ -215,7 +215,7 @@ Singleton {
 
     FileView {
         id: fileCoretemp
-        path: root._coretempReady ? "/tmp/quickshell/coretemp" : ""
+        path: root._coretempReady ? `${Directories.runtimeDir}/coretemp` : ""
         printErrors: false
         onLoaded: {
             const raw = Number(fileCoretemp.text().trim());

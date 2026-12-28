@@ -22,9 +22,11 @@ Singleton {
     // Other dirs used by the shell, without "file://"
     property string assetsPath: Quickshell.shellPath("assets")
     property string scriptPath: Quickshell.shellPath("scripts")
+    // Private to each account and emptied at logout. A folder in /tmp belongs to whoever logged in first.
+    readonly property string runtimeDir: `${Quickshell.env("XDG_RUNTIME_DIR") || FileUtils.trimFileProtocol(Directories.cache)}/quickshell`
     property string favicons: FileUtils.trimFileProtocol(`${Directories.cache}/media/favicons`)
     property string coverArt: FileUtils.trimFileProtocol(`${Directories.cache}/media/coverart`)
-    property string tempImages: "/tmp/quickshell/media/images"
+    property string tempImages: `${Directories.runtimeDir}/media/images`
     property string booruPreviews: FileUtils.trimFileProtocol(`${Directories.cache}/media/boorus`)
     property string booruDownloads: FileUtils.trimFileProtocol(Directories.pictures  + "/homework")
     property string booruDownloadsNsfw: FileUtils.trimFileProtocol(Directories.pictures + "/homework/🌶️")
@@ -65,8 +67,8 @@ Singleton {
     property string autoUpdateMarkerDir: "/var/lib/mainstream/auto-update"
     property string generatedMaterialThemePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/colors.json`)
     property string generatedWallpaperCategoryPath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/wallpaper/category.txt`)
-    property string cliphistDecode: FileUtils.trimFileProtocol(`/tmp/quickshell/media/cliphist`)
-    property string screenshotTemp: "/tmp/quickshell/media/screenshot"
+    property string cliphistDecode: `${Directories.runtimeDir}/media/cliphist`
+    property string screenshotTemp: `${Directories.runtimeDir}/media/screenshot`
     property string wallpaperSwitchScriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/colors/switchwall.sh`)
     property string defaultAiPrompts: Quickshell.shellPath("defaults/ai/prompts")
     property string userAiPrompts: FileUtils.trimFileProtocol(`${Directories.shellConfig}/ai/prompts`)
@@ -101,8 +103,7 @@ Singleton {
         // Media already playing at startup gets its art fetched straight
         // away, alongside this rather than after it, so only what an earlier
         // run left behind is taken and a fresh download never is. Each folder
-        // goes on its own: the ones under /tmp can belong to whoever logged
-        // in first, and one that cannot be made must not keep the rest full.
+        // goes on its own: one that cannot be made must not keep the rest full.
         // Once per login: a reload of the shell keeps what these hold, so art
         // fetched before shows at once rather than being fetched again. The
         // runtime folder empties at logout, which starts the next login clean.

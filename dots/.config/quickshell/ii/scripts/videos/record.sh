@@ -66,8 +66,9 @@ if pgrep wf-recorder > /dev/null; then
     FILE=$(ls -t "$RECORDING_DIR"/recording_*.mp4 2>/dev/null | head -1)
     NOTIFY_ARGS=(-a 'Recorder' -A "open=Open folder")
     if [[ -n "$FILE" ]]; then
-        mkdir -p /tmp/quickshell
-        THUMB="/tmp/quickshell/recording-thumb-$(getdate).jpg"
+        THUMB_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID}/quickshell"
+        mkdir -p "$THUMB_DIR"
+        THUMB="$THUMB_DIR/recording-thumb-$(getdate).jpg"
         ffmpeg -y -v error -ss 1 -i "$FILE" -frames:v 1 -vf "scale=480:-2" "$THUMB" 2>/dev/null || ffmpeg -y -v error -i "$FILE" -frames:v 1 -vf "scale=480:-2" "$THUMB" 2>/dev/null
         [[ -s "$THUMB" ]] && NOTIFY_ARGS+=(-h "string:image-path:$THUMB")
     fi

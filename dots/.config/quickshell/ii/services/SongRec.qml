@@ -58,9 +58,9 @@ Singleton {
             try { art = obj.track.images.coverarthq || obj.track.images.coverart || "" } catch(eArt) {}
             root.artPath = ""
             if (art.length > 0) {
-                const dest = `/tmp/quickshell/songrec-albumart-${Date.now()}.jpg`
+                const dest = `${Directories.runtimeDir}/songrec-albumart-${Date.now()}.jpg`
                 artDownloadProc.dest = dest
-                artDownloadProc.command = ["bash", "-c", `mkdir -p /tmp/quickshell && curl -sfL --max-time 8 -o '${dest}' '${art.replace(/'/g, "")}'`]
+                artDownloadProc.command = ["bash", "-c", `mkdir -p '${Directories.runtimeDir}' && curl -sfL --max-time 8 -o '${dest}' '${art.replace(/'/g, "")}'`]
                 artDownloadProc.running = false
                 artDownloadProc.running = true
             } else {

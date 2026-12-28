@@ -265,6 +265,12 @@ PanelWindow {
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
         onExited: (exitCode, exitStatus) => {
+            // Recording never uses the picture.
+            if (exitCode !== 0 && !root.isRecording) {
+                screenshotProc.notifyFailed();
+                root.dismiss();
+                return;
+            }
             root.captureSidebarRegions();
             if (root.enableContentRegions) imageDetectionProcess.running = true;
             root.preparationDone = !checkRecordingProc.running;
