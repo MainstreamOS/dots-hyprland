@@ -7,6 +7,7 @@ import Quickshell.Services.UPower
 import qs.services.core
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import "hardware_cache.js" as HardwareCache
 import qs.services.settings
 
@@ -29,6 +30,8 @@ ContentPage {
         (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr/hypridle.conf"
 
     // ── Readers ──────────────────────────────────────────────────────────────
+
+    Component.onCompleted: Session.checkHibernate()
 
     // Read HandlePowerKey from logind drop-in
     FileView {
@@ -212,7 +215,7 @@ ContentPage {
                     textRole: "displayName"
                     model: [
                         { displayName: Translation.tr("Suspend"),    value: "suspend"   },
-                        { displayName: Translation.tr("Hibernate"),  value: "hibernate" },
+                        { displayName: Translation.tr("Hibernate"),  value: "hibernate", enabled: Session.canHibernate },
                         { displayName: Translation.tr("Shut Down"),  value: "poweroff"  },
                         { displayName: Translation.tr("Do Nothing"), value: "ignore"    }
                     ]

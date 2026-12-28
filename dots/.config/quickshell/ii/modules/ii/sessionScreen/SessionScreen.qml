@@ -259,6 +259,8 @@ Scope {
                     SessionActionButton {
                         size: fullGrid.buttonSize
                         id: sessionHibernate
+                        enabled: Session.canHibernate
+                        Component.onCompleted: Session.checkHibernate()
                         buttonIcon: "downloading"
                         buttonText: Translation.tr("Hibernate")
                         onClicked: {

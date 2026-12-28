@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import Quickshell.Io
 import qs.modules.common
 
 Singleton {
@@ -56,6 +57,23 @@ Singleton {
             "    exec " + Config.options.apps.taskManager + "; " +
             "fi"
         ]);
+    }
+
+    // Whether logind can hibernate this PC, which takes swap on a disk. Whatever offers it asks first.
+    property bool canHibernate: false
+    function checkHibernate() {
+        hibernateCheck.running = true;
+    }
+    Process {
+        id: hibernateCheck
+        command: ["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanHibernate"]
+        stdout: StdioCollector {
+            // As in: s "yes". Any answer but "no" and "na" can still go ahead.
+            onStreamFinished: {
+                const answer = text.match(/^s "([^"]+)"/)?.[1] ?? "na";
+                root.canHibernate = answer !== "na" && answer !== "no";
+            }
+        }
     }
 
     function hibernate() {
