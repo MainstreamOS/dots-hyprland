@@ -21,7 +21,8 @@
 # A start is only made for the slot that is due on the account's schedule, which
 # auto-update-setup keeps where only root can write it: the newest slot whose notice
 # hour has begun, not yet started, and whose notice came after the schedule was set.
-# So an app in the account can start no update that wasn't going to run anyway.
+# So an app in the account can start no update that wasn't going to run anyway. A slot
+# whose run a restart or a power cut ended can start once more after that restart.
 #
 # Exit codes (never 1, which is sudo's own "a password is required"):
 #   0   --check: a start would go ahead; --off: done
@@ -93,6 +94,7 @@ STAMP=$STATE_DIR/$uid.last
 SCHEDULE=$STATE_DIR/$uid.schedule
 UPDATE_LOCK=$ROOT/run/lock/mainstream-update.lock
 PACMAN_LOCK=$ROOT/var/lib/pacman/db.lck
+BOOT_ID=$ROOT/proc/sys/kernel/random/boot_id
 FLAGS=(--skip-system --skip-aur --skip-flatpak --skip-snap --skip-dotfiles --skip-extras
        --skip-firmware --skip-resolve --edge --auto-rebuild-quickshell)
 # Stops a caller that starts update after update; the schedule is the shell's.
@@ -282,8 +284,30 @@ due_slot() {
     return 1
 }
 
+boot_id() {
+    local id=""
+    { read -r id <"$BOOT_ID"; } 2>/dev/null
+    [[ $id =~ ^[0-9a-f-]+$ ]] && printf '%s' "$id"
+}
+
+# The last start was in an earlier boot and its run never got to write "ended", which the
+# update helper adds to the stamp. The one start this allows is marked, so it is the last.
+cut_short() {
+    local line boot="" now_boot
+    while IFS= read -r line; do
+        case $line in
+            boot=*) boot=${line#*=} ;;
+            ended|retry) return 1 ;;
+        esac
+    done <"$STAMP"
+    now_boot=$(boot_id)
+    [[ -n $boot && -n $now_boot && $boot != "$now_boot" ]]
+}
+
+retry=0
+
 # Due: that slot's notice came after the schedule was set, and no start was made from its
-# notice hour on.
+# notice hour on, or only one that was cut short.
 is_due() {
     local slot last=0
     printf -v now '%(%s)T' -1
@@ -296,7 +320,8 @@ is_due() {
         [[ $last =~ ^[0-9]+$ ]] || last=0
         (( last > now )) && last=0
     fi
-    (( last < slot - 3600 ))
+    (( last < slot - 3600 )) && return 0
+    cut_short && retry=1
 }
 
 mode=run
@@ -331,7 +356,9 @@ is_due || die 74 "no update is due on this account's schedule"
 [[ -f $HELPER && -x $HELPER ]] || die 78 "$HELPER is missing"
 [[ $mode == run ]] || exit 0
 
-tool touch -- "$STAMP" 2>/dev/null || die 5 "could not record the start in $STAMP"
+start="boot=$(boot_id)"
+(( retry )) && start+=$'\nretry'
+{ printf '%s\n' "$start" >"$STAMP"; } 2>/dev/null || die 5 "could not record the start in $STAMP"
 lang=C.UTF-8
 [[ $caller_lang =~ ^[A-Za-z0-9_.@-]+$ ]] && lang=$caller_lang
 # The helper names its caller by SUDO_USER; nothing else of this environment is the

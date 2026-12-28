@@ -187,6 +187,7 @@ class Machine:
         # alice's home is under the root, where auto-update looks for the schedule it adopts.
         self.home = self.root / 'home/alice'
         (self.home / '.config/illogical-impulse').mkdir(parents=True)
+        self.boot(1)
         (self.fixture / 'passwd').write_text(PASSWD.replace('/home/alice', str(self.home)))
         (self.fixture / 'group').write_text(GROUP)
         for name, body in STAND_INS.items():
@@ -202,6 +203,12 @@ class Machine:
     def write_tool(self, path, body):
         path.write_text(f'#!{BASH}\n{STAND_IN_MARK}\nR={self.root}\nENTRY_SOURCE={ENTRY}\n{body}')
         path.chmod(0o755)
+
+    def boot(self, n):
+        """The computer's n-th boot, as the kernel names it."""
+        f = self.root / 'proc/sys/kernel/random/boot_id'
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(f'0000000{n}-aaaa-4bbb-8ccc-dddddddddddd\n')
 
     def session(self, sid, uid, active='yes', remote='no', klass='user'):
         (self.fixture / f'logind/session-{sid}').write_text(
@@ -477,7 +484,7 @@ class EntryStartTests(MachineCase):
             'PACMAN_LOCK': '/x', 'mode': 'check', 'lang': 'x', 'caller_lang': 'x', 'test_root': str(evil),
             'FLAGS': '--evil', 'START_GAP_SECS': '0', 'v': 'x',
             'SCHEDULE': '/x', 'frequency': 'once', 'day': '9', 'time': '99:99', 'set_at': '0', 'now': '0',
-            'today': 'x', 'noon': '0', 'home': str(evil),
+            'today': 'x', 'noon': '0', 'home': str(evil), 'BOOT_ID': '/x', 'retry': '1', 'start': 'x',
         })
         for args in ([], ['--check']):
             with self.subTest(args=args):
@@ -1053,6 +1060,63 @@ class ScheduleTests(MachineCase):
         self.assertEqual(self.due(), 0, 'a start before the notice hour began does not cover the slot')
         self.m.slot_in(seconds=1200)
         self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.assertRefused(self.m.entry(), 74, started=True)
+
+    def start_cut_off(self, minutes_ago=40, ended=False):
+        """A start whose helper left the stamp as it was, or with the end it writes itself."""
+        out = self.m.entry()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        if ended:
+            with self.m.stamp(1000).open('a') as f:
+                f.write('ended\n')
+        self.m.stamp_aged(1000, minutes_ago * 60)
+
+    def test_a_run_a_restart_cut_off_starts_once_more_and_only_after_the_restart(self):
+        self.m.slot_in(seconds=-600)
+        self.start_cut_off()
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.m.boot(2)
+        self.assertEqual(self.due(), 0)
+        self.assertEqual(self.due(), 0, 'asking uses nothing up')
+        self.start_cut_off()
+        self.m.boot(3)
+        self.assertRefused(self.m.entry('--check'), 74, started=False)
+        self.assertRefused(self.m.entry(), 74, started=True)
+
+    def test_a_run_that_ended_is_not_started_again_after_a_restart(self):
+        self.m.slot_in(seconds=-600)
+        self.start_cut_off(ended=True)
+        self.m.boot(2)
+        self.assertRefused(self.m.entry(), 74, started=True)
+
+    def test_the_start_after_a_cut_off_one_still_waits_out_the_gap(self):
+        self.m.slot_in(seconds=-600)
+        self.start_cut_off(minutes_ago=10)
+        self.m.boot(2)
+        self.assertRefused(self.m.entry(), 75, started=True)
+
+    def test_a_cut_off_run_does_not_use_up_the_next_slots_second_start(self):
+        self.m.slot_in(seconds=-4 * 86400, set_ago=6 * 86400)
+        self.start_cut_off()
+        self.m.stamp_aged(1000, 4 * 86400)
+        self.m.boot(2)
+        self.start_cut_off()
+        self.assertIn('retry', self.m.stamp(1000).read_text())
+        self.m.stamp_aged(1000, 3 * 86400)
+        self.m.slot_in(seconds=-600)
+        self.start_cut_off()
+        self.assertNotIn('retry', self.m.stamp(1000).read_text())
+        self.m.boot(3)
+        self.assertEqual(self.due(), 0)
+
+    def test_a_stamp_from_before_boots_were_noted_or_an_unreadable_boot_changes_nothing(self):
+        self.m.slot_in(seconds=-600)
+        self.m.stamp_aged(1000, 2400)
+        self.m.boot(2)
+        self.assertRefused(self.m.entry(), 74, started=True)
+        self.m.stamp(1000).unlink()
+        self.start_cut_off()
+        (self.m.root / 'proc/sys/kernel/random/boot_id').unlink()
         self.assertRefused(self.m.entry(), 74, started=True)
 
     def test_a_slot_more_than_an_hour_away_is_not_due(self):

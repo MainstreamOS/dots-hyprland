@@ -5,9 +5,11 @@ update instead of going to sudo, which has no rule then, or to a password prompt
 answers. Blocks of the helper are lifted out and run with every privileged tool on PATH
 replaced by a stub that only records being reached."""
 import getpass
+import os
 import pathlib
 import subprocess
 import tempfile
+import time
 import unittest
 
 from bash_lift import function
@@ -85,6 +87,84 @@ class AutoRunTests(unittest.TestCase):
         out = self.shim(0, ['pkgfile --update'])
         self.assertIn('rc=97', out)
         self.assertEqual(self.reached(), 'sudo -n -- pkgfile --update\n')
+
+
+class StopAndEndTests(unittest.TestCase):
+    """From the exit trap through the watch for a stop request, with root's paths in a
+    temporary folder and the test account as both root and the person."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.uid = os.getuid()
+        self.request = self.tmp / f'run/{self.uid}/mainstream-update-stop'
+        self.request.parent.mkdir(parents=True)
+        self.stamp = self.tmp / f'auto/{self.uid}.last'
+        self.stamp.parent.mkdir()
+        self.bin = self.tmp / 'bin'
+        self.bin.mkdir()
+        for name in STUBS + ('systemd-run',):
+            (self.bin / name).write_text('#!/bin/sh\nexit 97\n')
+        # A parent of the step, as the real one is.
+        (self.bin / 'runuser').write_text('#!/bin/bash\nwhile [[ $1 != -- ]]; do shift; done; shift\nexec 2>/dev/null\n"$@"\nexit $?\n')
+        for stub in self.bin.iterdir():
+            stub.chmod(0o755)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def start(self, steps, auto=1):
+        body = block('TEMP_SUDOERS="/etc/sudoers.d/99', 'disown "$STOP_WATCH"\n')
+        for old, new in (('/etc/sudoers.d/', f'{self.tmp}/'), ('/var/lib/pacman/', f'{self.tmp}/'),
+                         ('/run/user/', f'{self.tmp}/run/'), ('/var/lib/mainstream/auto-update/', f'{self.tmp}/auto/')):
+            self.assertIn(old, body)
+            body = body.replace(old, new)
+        self.assertNotIn('/var/lib', body)
+        script = f'set -u\nORIG_USER={getpass.getuser()}\nAUTO_RUN={auto}\n' + body + steps
+        # Its own session, so it has no terminal and its steps run in the background.
+        return subprocess.Popen(['bash', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                env={'PATH': f'{self.bin}:/usr/bin:/bin', 'HOME': str(self.tmp), 'SUDO_UID': str(self.uid)})
+
+    def finish(self, run):
+        out, err = run.communicate(timeout=15)
+        self.assertEqual(err, '')
+        return run.returncode, out
+
+    def test_a_stop_request_ends_the_persons_step_and_the_run(self):
+        self.request.touch()
+        run = self.start('user_step 0 sleep 25\necho next-step\n')
+        time.sleep(2.5)
+        self.assertFalse(self.request.exists(), 'one left by an earlier run is cleared, not obeyed')
+        self.assertIsNone(run.poll())
+        self.request.touch()
+        self.assertEqual(self.finish(run), (143, ''))
+
+    def test_a_package_step_ends_before_the_run_stops(self):
+        run = self.start('{ sleep 4; echo packages-in-place; } | cat\necho next-step\n')
+        time.sleep(1)
+        self.request.touch()
+        self.assertEqual(self.finish(run), (143, 'packages-in-place\n'))
+
+    def ended(self, steps, auto=1, request=False, term=False):
+        self.stamp.write_text('boot=1\n')
+        started = time.time() - 5000
+        os.utime(self.stamp, (started, started))
+        self.request.unlink(missing_ok=True)
+        run = self.start(steps, auto)
+        if request or term:
+            time.sleep(1)
+            self.request.touch() if request else run.terminate()
+        self.finish(run)
+        self.assertEqual(int(self.stamp.stat().st_mtime), int(started), 'its date stays the start')
+        return self.stamp.read_text() == 'boot=1\nended\n'
+
+    def test_only_a_run_that_came_to_an_end_says_so(self):
+        self.assertTrue(self.ended('exit 0\n'))
+        self.assertTrue(self.ended('exit 101\n'), 'a failed run is over too')
+        self.assertTrue(self.ended('user_step 0 sleep 20\n', request=True), "the person's Stop is an end")
+        self.assertFalse(self.ended('user_step 0 sleep 20\n', term=True), 'a restart is not')
+        self.assertFalse(self.ended('exit 0\n', auto=0), 'a manual run has no slot')
 
 
 if __name__ == '__main__':

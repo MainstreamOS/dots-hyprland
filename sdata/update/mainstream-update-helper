@@ -90,13 +90,26 @@ LEGACY_SUDOERS="/etc/sudoers.d/00-mainstream-update-active"
 BUILD_SUDOERS="/etc/sudoers.d/99-mainstream-update-build"
 rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
 
+# auto-update may start a slot again when a restart or a power cut ended its run, and tells
+# that by the end missing here. The stamp's date is the start, so it stays.
+note_auto_end() {
+    local stamp="/var/lib/mainstream/auto-update/${SUDO_UID:-}.last" started
+    [[ -f "$stamp" && ! -L "$stamp" ]] || return 0
+    started=$(stat -c %Y -- "$stamp" 2>/dev/null) || return 0
+    echo ended >> "$stamp" && touch -d "@$started" -- "$stamp"
+}
+
 # The person cannot signal a root process, so the page's Stop is an empty file in their
 # runtime folder. Root only looks whether it is there.
 STOP_REQUEST="/run/user/$(id -u "$ORIG_USER")/mainstream-update-stop"
 STOP_ASKED=0
 STOP_WATCH=""
 cleanup() {
+    local code=$?
     [[ -n "$STOP_WATCH" ]] && kill "$STOP_WATCH" 2>/dev/null
+    if (( AUTO_RUN )) && { (( STOP_ASKED )) || (( code != 130 && code != 143 )); }; then
+        note_auto_end
+    fi
     rm -f "$TEMP_SUDOERS" "$LEGACY_SUDOERS" "$BUILD_SUDOERS"
     [[ -n "${TOPGRADE_SHIM:-}" ]] && rm -rf "$TOPGRADE_SHIM"
     # A stopped update can leave pacman's lock behind. Clear it only when nothing
