@@ -128,6 +128,11 @@ if [[ -n "$LATEST_TAG" ]]; then
     _lock_rc=0
     fuser -s "$CLONE_DIR/.git/index.lock" 2>/dev/null || _lock_rc=$?
     (( _lock_rc != 1 )) || run_as_user rm -f -- "$CLONE_DIR/.git/index.lock"
+    # What updates keep in the clone is not a local edit. With the applied release in a stash,
+    # the next update would replace config files it has no need to touch.
+    run_as_user bash -c 'mkdir -p "$1" && for p in .updatems-applied-tag .update-backups/ .update-lock .update-deferred .update-carry/; do
+        grep -qxF -- "$p" "$1/exclude" 2>/dev/null || printf "%s\n" "$p" >>"$1/exclude"
+    done' _ "$CLONE_DIR/.git/info" || true
     run_as_user git -C "$CLONE_DIR" stash push --include-untracked -m "mainstream-repair auto-stash" >/dev/null 2>&1 || true
     if run_as_user git -C "$CLONE_DIR" reset --hard "$LATEST_TAG" >/dev/null 2>&1; then
         echo "    pinned to $LATEST_TAG"

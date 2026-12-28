@@ -388,6 +388,17 @@ function ms_end_notes(){
   MS_END_NOTES=()
 }
 
+# What updates keep in the clone is not a local edit, so git leaves it out and no stash takes it.
+function exclude_clone_state(){
+  local exclude p
+  exclude=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null) || return 0
+  mkdir -p "${exclude%/*}" 2>/dev/null || true
+  for p in '.updatems-applied-tag' '.update-backups/' '.update-lock' '.update-deferred' '.update-carry/'; do
+    grep -qxF -- "$p" "$exclude" 2>/dev/null || printf '%s\n' "$p" >>"$exclude" 2>/dev/null || true
+  done
+  return 0
+}
+
 function backup_clashing_targets(){
   # For non-recursive dirs/files under target_dir, only backup those which clashes with the ones under source_dir
   # However, ignore the ones listed in ignored_list

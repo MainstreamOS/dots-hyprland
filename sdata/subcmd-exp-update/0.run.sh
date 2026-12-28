@@ -1000,14 +1000,8 @@ exp_update_close_log() {
 # before the run starts, the applied-tag marker and earlier backups included.
 # Out of its sight, they stay where they are.
 exp_protect_clone_state() {
-  local exclude p prev head tag=""
-  exclude=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null) || return 0
-  if [[ "$DRY_RUN" != true ]]; then
-    mkdir -p "${exclude%/*}" 2>/dev/null || true
-    for p in '.updatems-applied-tag' '.update-backups/' '.update-lock' '.update-deferred'; do
-      grep -qxF -- "$p" "$exclude" 2>/dev/null || printf '%s\n' "$p" >>"$exclude" 2>/dev/null || true
-    done
-  fi
+  local prev head tag=""
+  [[ "$DRY_RUN" == true ]] || exclude_clone_state
   # Such an updatems has already stashed the marker by the time this runs,
   # and without it a retry after a stopped run compares the whole tree. The
   # hop it set up starts at the release it last applied, so that release is
