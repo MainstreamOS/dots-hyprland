@@ -74,6 +74,7 @@ reset() {
 
 _gpu_module_dirs() { printf '%s\n' "$K"/*/; }
 _gpu_modinfo() { return 1; }
+_gpu_nvidia_module_pkgs() { local p; for p in $INSTALLED; do [[ "$p" =~ ^nvidia-open(-lts|-dkms)?$ ]] && echo "$p"; done; return 0; }
 _gpu_module_file() { [[ -e "$K/$1/nvidia.ko" ]]; }
 _gpu_kernel_headers_present() { [[ -d "$K/$1/build" ]]; }
 _gpu_dkms_make_log() { printf '%s\n' "$TMP/dkms/$1/build/make.log"; }
@@ -122,6 +123,7 @@ _gpu_pacman() {
                 # The prebuilt driver owns one kernel's module, the DKMS one all it built.
                 case "$p" in
                     nvidia-open) for t in $(tree_of linux); do unlink "${K:?}/${t:?}/nvidia.ko" 2>/dev/null; done ;;
+                    nvidia-open-lts) for t in $(tree_of linux-lts); do unlink "${K:?}/${t:?}/nvidia.ko" 2>/dev/null; done ;;
                     nvidia-*-dkms)
                         for t in "${K:?}"/*/nvidia.ko; do [[ -e "$t" ]] && unlink "$t"; done
                         unlink "$TMP/dkms/620.73.04/build/make.log" 2>/dev/null ;;
@@ -140,8 +142,8 @@ _gpu_pacman() {
             done
             (( FAIL_COMBINED == 1 && n > 1 )) && return 1
             # The conflict question answers itself with No.
-            if [[ " ${pkgs[*]} " == *" nvidia-open-dkms "* ]] && in_set nvidia-open "$INSTALLED"; then return 1; fi
-            if [[ " ${pkgs[*]} " == *" nvidia-open "* ]] && in_set nvidia-open-dkms "$INSTALLED"; then return 1; fi
+            if [[ " ${pkgs[*]} " == *" nvidia-open-dkms "* ]] && { in_set nvidia-open "$INSTALLED" || in_set nvidia-open-lts "$INSTALLED"; }; then return 1; fi
+            if [[ " ${pkgs[*]} " =~ " nvidia-open"(-lts)?" " ]] && in_set nvidia-open-dkms "$INSTALLED"; then return 1; fi
             # A frozen branch conflicts with the mainline driver and with the other branches.
             for p in "${pkgs[@]}"; do
                 [[ "$p" =~ ^(lib32-)?nvidia-([0-9]{3}xx)- ]] || continue
@@ -161,6 +163,7 @@ _gpu_pacman() {
             for p in "${pkgs[@]}"; do
                 case "$p" in
                     nvidia-open) (( PREBUILT_STALE == 1 )) || for t in $(tree_of linux); do : > "$K/$t/nvidia.ko"; done ;;
+                    nvidia-open-lts) for t in $(tree_of linux-lts); do : > "$K/$t/nvidia.ko"; done ;;
                     nvidia-*-dkms) hook_build ;;
                     mainstream-performance-eac-nvidia-*)
                         for t in $(tree_of mainstream-performance-eac); do mkdir -p "$K/$t/extramodules"; : > "$K/$t/extramodules/nvidia.ko"; done ;;
@@ -299,6 +302,32 @@ chk_str noinstall-rc "$RC" 1
 chk_str noinstall-prebuilt-back "$(in_set nvidia-open "$INSTALLED" && echo yes)" yes
 chk_str noinstall-stock-module "$(nvidia_module_present $STOCK && echo yes)" yes
 chk_str noinstall-last-call "${CALLS[-1]}" "pacman -S --noconfirm nvidia-open"
+
+# Every prebuilt driver makes way, and exactly those go back.
+LTS=6.18.40-1-lts
+lts() {
+    reset; INSTALLED=" $1 "; REPO+="linux-lts linux-lts-headers nvidia-open-lts "
+    kernel $LTS linux-lts module; kernel $MS mainstream
+}
+lts "linux-lts mainstream nvidia-open-lts nvidia-utils"
+run_once
+chk_str lts-swap-rc "$RC" 0
+has lts-swap-removal "$(calls)" "pacman -Rdd --noconfirm nvidia-open-lts|pacman -S --noconfirm nvidia-open-dkms"
+chk_str lts-swap-modules "$(nvidia_module_present $LTS && nvidia_module_present $MS && echo yes)" yes
+lts "linux linux-lts mainstream nvidia-open nvidia-open-lts nvidia-utils"
+kernel $STOCK linux module
+NO_INSTALL=nvidia-open-dkms
+run_once
+chk_str both-noinstall-rc "$RC" 1
+chk_str both-noinstall-last-call "${CALLS[-1]}" "pacman -S --noconfirm nvidia-open nvidia-open-lts"
+chk_str both-noinstall-modules "$(nvidia_module_present $STOCK && nvidia_module_present $LTS && echo yes)" yes
+lts "linux-lts mainstream nvidia-open-lts nvidia-utils"
+DKMS_FAIL=" $LTS "
+run_once
+chk_str lts-rollback-rc "$RC" 1
+chk_str lts-rollback-last-call "${CALLS[-1]}" "pacman -S --noconfirm nvidia-open-lts"
+chk_str lts-rollback-installed "$(in_set nvidia-open "$INSTALLED" && echo yes || echo no)" no
+chk_str lts-rollback-module "$(nvidia_module_present $LTS && echo yes)" yes
 
 # dkms itself cannot be installed: nothing is removed.
 reset; INSTALLED=" linux linux-headers mainstream mainstream-headers nvidia-open nvidia-utils "
@@ -760,7 +789,7 @@ _gpu_lspci() { printf '%s\n' "$FIX_LSPCI"; }
 _gpu_sys_vendor() { :; }
 flush_failures() { FLUSHED+=("${GPU_FAILURES[@]}"); }
 gpu_apply_nvidia_autoconfig() { APPLIED+=(autoconfig); }
-declare -f _gpu_pacman _gpu_dkms _gpu_module_dirs _gpu_modinfo _gpu_module_file _gpu_kernel_headers_present \
+declare -f _gpu_pacman _gpu_dkms _gpu_module_dirs _gpu_modinfo _gpu_nvidia_module_pkgs _gpu_module_file _gpu_kernel_headers_present \
     _gpu_dkms_make_log _gpu_lspci_nn _gpu_lspci _gpu_sys_vendor flush_failures \
     gpu_apply_nvidia_autoconfig > "$TMP/fakes.sh"
 printf 'source %q\nsource %q\n' "$DIR/gpu-config.sh" "$TMP/fakes.sh" > "$UPD/sdata/lib/gpu-config.sh"

@@ -28,6 +28,13 @@ _gpu_pkgs_in_repo() {
     { LC_ALL=C pacman -Si -- "$@" 2>/dev/null || true; } | sed -n 's/^Name[[:space:]]*: //p'
 }
 _gpu_pkgs_installed() { pacman -Qq 2>/dev/null || true; }
+# Every installed package that carries an NVIDIA module, by its own name:
+# nvidia-open, nvidia-open-lts and the like.
+_gpu_nvidia_module_pkgs() {
+    { LC_ALL=C pacman -Qi 2>/dev/null || true; } | awk '
+        /^Name[ \t]*:/ { name = $3 }
+        /^Provides[ \t]*:/ { for (i = 3; i <= NF; i++) if ($i ~ /^NVIDIA-MODULE(=|$)/) print name }'
+}
 # Fills the associative array named $1 with the names read from stdin.
 _gpu_name_set() {
     local -n _set="$1"
@@ -322,20 +329,20 @@ _gpu_nvidia_ladder() {
             note_failure "nvidia: nvidia-open-dkms is not obtainable, so the prebuilt driver stays in place and kernel$note still has no module. Run gpu-drivers again once the computer is online."
             return 1
         fi
-        local had_prebuilt=false
-        if _gpu_pkg_installed nvidia-open; then
-            had_prebuilt=true
-            _gpu_pacman -Rdd --noconfirm nvidia-open \
+        local prebuilt=()
+        mapfile -t prebuilt < <(_gpu_nvidia_module_pkgs)
+        if (( ${#prebuilt[@]} > 0 )); then
+            _gpu_pacman -Rdd --noconfirm "${prebuilt[@]}" \
                 || echo "nvidia: could not remove the prebuilt driver before the swap."
         fi
         if ! _gpu_pacman -S --noconfirm nvidia-open-dkms; then
             echo "nvidia: nvidia-open-dkms install failed."
         fi
         if ! _gpu_pkg_installed nvidia-open-dkms; then
-            if [[ $had_prebuilt == true ]] && ! _gpu_pkg_installed nvidia-open; then
+            if (( ${#prebuilt[@]} > 0 )) && ! _gpu_pkg_installed "${prebuilt[0]}"; then
                 echo "nvidia: putting the prebuilt driver back."
-                _gpu_pacman -S --noconfirm nvidia-open \
-                    || note_failure "nvidia: no driver package is installed. Run: sudo pacman -S nvidia-open"
+                _gpu_pacman -S --noconfirm "${prebuilt[@]}" \
+                    || note_failure "nvidia: no driver package is installed. Run: sudo pacman -S ${prebuilt[*]}"
             fi
             note_failure "nvidia: nvidia-open-dkms could not be installed."
             return 1
@@ -380,8 +387,8 @@ _gpu_nvidia_ladder() {
             echo "nvidia: the DKMS build failed for kernel ${lost[*]}. Putting the prebuilt driver back."
             _gpu_pacman -Rdd --noconfirm nvidia-open-dkms \
                 || echo "nvidia: could not remove nvidia-open-dkms."
-            _gpu_pacman -S --noconfirm nvidia-open \
-                || echo "nvidia: nvidia-open install failed."
+            _gpu_pacman -S --noconfirm "${prebuilt[@]}" \
+                || echo "nvidia: ${prebuilt[*]} install failed."
             for rel in "${lost[@]}"; do
                 nvidia_module_present "$rel" || still+=("$rel")
             done
@@ -389,7 +396,7 @@ _gpu_nvidia_ladder() {
                 if [[ -n "$rel" && " ${had_module[*]} " != *" $rel "* ]]; then never+=("$rel"); fi
             done < <(_gpu_dkms_kernels_missing)
             if (( ${#still[@]} > 0 )); then
-                note_failure "nvidia: the DKMS build failed for kernel ${lost[*]} and the prebuilt driver could not be put back, so kernel ${still[*]} has no driver. Run: sudo pacman -Rdd nvidia-open-dkms; sudo pacman -S nvidia-open.$note"
+                note_failure "nvidia: the DKMS build failed for kernel ${lost[*]} and the prebuilt driver could not be put back, so kernel ${still[*]} has no driver. Run: sudo pacman -Rdd nvidia-open-dkms; sudo pacman -S ${prebuilt[*]}.$note"
             elif (( ${#never[@]} > 0 )); then
                 note_failure "nvidia: the DKMS build failed for kernel ${lost[*]}, so the prebuilt driver was put back. Kernel ${never[*]} still has no module.$note"
             else

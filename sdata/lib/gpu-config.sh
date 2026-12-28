@@ -45,6 +45,12 @@ _gpu_installed_nvidia_open_dkms() {
     command -v pacman >/dev/null 2>&1 || return 1
     _gpu_pkg_installed nvidia-open-dkms
 }
+# Whether some installed package carries an NVIDIA module, such as nvidia-open-lts
+# for linux-lts. They all provide this name, and pacman -Q answers for it.
+_gpu_nvidia_module_pkg_installed() {
+    command -v pacman >/dev/null 2>&1 || return 1
+    pacman -Qq -- NVIDIA-MODULE >/dev/null 2>&1
+}
 # Whether kernels are installed and none of them is Arch's linux. The prebuilt
 # nvidia-open depends on linux by name, so asking for it here installs that kernel.
 _gpu_no_stock_kernel() {
@@ -245,8 +251,16 @@ gpu_classify_nvidia_driver() {
             # an unattended request for the prebuilt name on a machine that has
             # the DKMS build. The same family, under the package that is here.
             # Without Arch's kernel, DKMS builds it for the kernels that are.
-            if _gpu_installed_nvidia_open_dkms || _gpu_no_stock_kernel; then
+            if _gpu_installed_nvidia_open_dkms; then
                 NVIDIA_REPO_PKGS[0]=nvidia-open-dkms
+            elif _gpu_no_stock_kernel; then
+                # It conflicts with every other module package, so one that is here stays, and
+                # gpu_nvidia_ensure_modules sees to the kernels it has no module for.
+                if _gpu_nvidia_module_pkg_installed; then
+                    NVIDIA_REPO_PKGS=("${NVIDIA_REPO_PKGS[@]:1}")
+                else
+                    NVIDIA_REPO_PKGS[0]=nvidia-open-dkms
+                fi
             fi ;;
         maxwell)
             _gpu_frozen_family 580xx ;;

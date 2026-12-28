@@ -974,6 +974,7 @@ rm -rf "$KDIR"
 _gpu_installed_nvidia_branch() { printf '%s' "$FIX_INSTALLED_BRANCH"; }
 FIX_OPEN_DKMS=no
 _gpu_installed_nvidia_open_dkms() { [[ "$FIX_OPEN_DKMS" == yes ]]; }
+_gpu_nvidia_module_pkg_installed() { return 1; }
 classify() { NVIDIA_GEN="$1"; FIX_INSTALLED_BRANCH="$2"; CASES=$((CASES + 1)); gpu_classify_nvidia_driver; }
 
 # Fresh systems: nothing installed, the generation decides.
