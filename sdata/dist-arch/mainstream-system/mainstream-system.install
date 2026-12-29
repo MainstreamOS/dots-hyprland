@@ -222,6 +222,20 @@ _widen_snapshot_menu() {
     done
 }
 
+# NTFS drives added in Auto Mount before 1.0-68 open with ntfs3, or ntfs-3g before that.
+# Only a line exactly as Auto Mount writes it moves to mount.mainstream-ntfs.
+_move_auto_mount_ntfs() {
+    [ -f /etc/fstab ] && [ ! -L /etc/fstab ] || return 0
+    tmp=$(mktemp /etc/fstab.XXXXXX) || return 0
+    if sed -E 's#^(UUID=[0-9A-Fa-f]+ /mnt/[A-Za-z0-9._/-]+) ntfs3? (defaults,nofail,rw,(nosuid,nodev,)?uid=[0-9]+,gid=[0-9]+,umask=0022,x-gvfs-show(,x-gvfs-name=[^[:space:],]+)? 0 2)$#\1 mainstream-ntfs \2#' \
+            /etc/fstab >"$tmp" && ! cmp -s "$tmp" /etc/fstab \
+        && chown --reference=/etc/fstab "$tmp" && chmod --reference=/etc/fstab "$tmp" \
+        && sync "$tmp" && mv -f "$tmp" /etc/fstab; then
+        return 0
+    fi
+    rm -f "$tmp"
+}
+
 # On an install, or an upgrade from before release $2.
 _before() {  # $1 = the version upgraded from, or nothing on an install
     [ -z "$1" ] || [ "$(vercmp "$1" "$2")" -lt 0 ]
@@ -240,11 +254,15 @@ _migrate() {  # $1 = the version upgraded from, or nothing on an install
     ln -sf /usr/bin/limine-restore-auto /usr/local/bin/limine-restore-auto
     rm -f /usr/local/bin/hyprbars-status-notify /usr/local/bin/scrolloverview-status-notify
     _fix_plugin_configs
-    # The file manager tries ntfs-3g first for NTFS drives. Once, by the release
-    # that brings it, and never over a file of the owner's, so removing it sticks.
-    if _before "$1" 1.0-46; then
-        [ -e /etc/udisks2/mount_options.conf ] || [ -L /etc/udisks2/mount_options.conf ] \
-            || install -Dm644 /usr/share/mainstream/udisks2-mount-options.conf /etc/udisks2/mount_options.conf
+    # Which driver the file manager opens NTFS drives with. Only the file 1.0-46 brought, told
+    # by its checksum, is replaced: the owner's own stays, and removing it sticks.
+    if { _before "$1" 1.0-46 && [ ! -e /etc/udisks2/mount_options.conf ] && [ ! -L /etc/udisks2/mount_options.conf ]; } \
+        || sha256sum /etc/udisks2/mount_options.conf 2>/dev/null \
+            | grep -q '^1132cc4d333212df0404f9fa79d9d7989b259ec79b2f012fe34d1199cd362e87 '; then
+        install -Dm644 /usr/share/mainstream/udisks2-mount-options.conf /etc/udisks2/mount_options.conf
+    fi
+    if _upgraded_from_before "$1" 1.0-68; then
+        _move_auto_mount_ntfs
     fi
     if _before "$1" 1.0-48; then
         _drop_legacy_limine_commands

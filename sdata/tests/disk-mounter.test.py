@@ -72,12 +72,14 @@ DRIVES = {
     '/opt/drives/raid1': {'TYPE': 'btrfs', 'UUID': 'pool'},
     '/opt/drives/raid2': {'TYPE': 'btrfs', 'UUID': 'pool'},
     '/opt/drives/locked': {'TYPE': 'crypto_LUKS', 'UUID': 'vault'},
+    '/opt/drives/windows': {'TYPE': 'ntfs', 'UUID': 'wwww', 'LABEL': 'Windows'},
 }
 AT = '/mnt/Linux_Drive'
 MOUNT_B = ['mount-block', B, 'ext4', 'bbbb', AT, 'Linux Drive', 'fstab']
 FORMAT = ['format-mount', '/opt/drives/blank', AT, 'Linux Drive', 'fstab']
 SMB = ['mount-smb', 'nas', 'My Files', AT, 'Files', 'sam', 'fstab']
 NFS = ['mount-nfs', 'nas', '/srv/files', AT, 'Files', 'fstab']
+NTFS = ['mount-block', '/opt/drives/windows', 'ntfs', 'wwww', AT, 'Windows', 'fstab']
 UNLOCK = ['unlock-mount', '/opt/drives/locked', AT, 'Linux Drive', 'fstab']
 
 
@@ -112,6 +114,8 @@ class DiskMounterTests(unittest.TestCase):
         'NFS, free': (NFS, '', [], True),
         'NFS, its own row': (NFS, row('nas:/srv/files/'), [], True),
         'NFS, another in fstab': (NFS, row('nas:/srv/Files'), [], False),
+        'NTFS': (NTFS, '', [], True),
+        'NTFS, no helper': (NTFS, '', [], True),
         'unlock, free': (UNLOCK, '', [], True),
         'unlock, its own row': (UNLOCK, row('UUID=inside'), [], True),
         'unlock, another in fstab': (UNLOCK, row('UUID=aaaa'), [], False),
@@ -125,6 +129,7 @@ class DiskMounterTests(unittest.TestCase):
         cls.base = Path(cls.tmp.name)
         script = (ROOT / 'sdata/polkit/disk-mounter').read_text()
         cls.script = cls.base / 'disk-mounter'
+        script = script.replace('/usr/bin/mount.mainstream-ntfs', '/opt/stand-ins/mount.mainstream-ntfs')
         # The drives here are plain files.
         qs_harness.executable(cls.script, re.sub(r'(\[\[ (?:! )?|&& )-b ', r'\1-f ', script))
         assert ' -b ' not in cls.script.read_text()
@@ -139,6 +144,8 @@ class DiskMounterTests(unittest.TestCase):
             (place / folder).mkdir(parents=True)
         for tool in TOOLS:
             qs_harness.executable(place / 'stand-ins' / tool, TOOL)
+        if 'no helper' not in name:
+            qs_harness.executable(place / 'stand-ins/mount.mainstream-ntfs', TOOL)
         for drive in DRIVES:
             (place / 'drives' / Path(drive).name).touch()
         opened = 'open already' in name
@@ -159,6 +166,13 @@ class DiskMounterTests(unittest.TestCase):
                              input='a secret\n', env=env, capture_output=True, text=True, timeout=60)
         return out, (place / 'etc/fstab').read_text().splitlines(), (place / 'state/calls').read_text().splitlines(), \
             (place / 'etc/disk-mounter-credentials').exists()
+
+    def test_ntfs_uses_the_helper(self):
+        for name, kind in {'NTFS': 'mainstream-ntfs', 'NTFS, no helper': 'ntfs3'}.items():
+            with self.subTest(name):
+                _, fstab, calls, _ = self.runs[name]
+                self.assertTrue(any(line.startswith(f'mount -t {kind} ') for line in calls), calls)
+                self.assertEqual(fstab[-1].split()[:3], ['UUID=wwww', AT, kind])
 
     def test_one_drive_per_folder(self):
         for name, (command, rows, mounts, goes) in self.CASES.items():

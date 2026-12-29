@@ -1,0 +1,43 @@
+#!/bin/bash
+# mount runs this for the type mainstream-ntfs: the kernel's ntfs driver, or ntfs-3g where
+# that driver is missing, refuses the drive or would wipe the mark Windows left on it.
+set -u
+export PATH=/usr/bin
+
+[[ $# -ge 2 ]] || { echo "usage: ${0##*/} <device> <folder> [-fnsv] [-o <options>]" >&2; exit 1; }
+device="$1" folder="$2"
+shift 2
+
+flags=() options=()
+while getopts ':fnsvo:t:N:' flag; do
+    case "$flag" in
+        f|n|s|v) flags+=("-$flag") ;;
+        o) options=(-o "$OPTARG") ;;
+        t|N) ;;
+        *) echo "${0##*/}: unknown option -$OPTARG" >&2; exit 1 ;;
+    esac
+done
+
+# Mainstream's kernels since 7.3.11-arch1-6 keep the mark that makes Windows check a drive.
+kernel_keeps_mark() {
+    local kernel
+    kernel="$(uname -r)"
+    [[ "$kernel" == *-mainstream* ]] && printf '%s\n' 7.3.11-arch1-6 "${kernel%%-mainstream*}" | sort -VC
+}
+
+# While a drive is open the mark on it is the driver's own, as on a remount.
+drive_is_open() {
+    findmnt -n -t ntfs -S "$device" >/dev/null
+}
+
+# Record 3 holds the mark; ntfsinfo -m would read the whole drive's free space map as well.
+drive_is_unmarked() {
+    ntfsinfo -f -i 3 "$device" 2>/dev/null | grep -q 'Volume Flags:.*(0x0000)'
+}
+
+# By the module's name: older kernels answer to the type ntfs with a read-only driver.
+if { [[ -d /sys/module/ntfs ]] || modprobe -q ntfs; } \
+        && { kernel_keeps_mark || drive_is_open || drive_is_unmarked; }; then
+    mount -i -t ntfs "${flags[@]}" "${options[@]}" "$device" "$folder" && exit 0
+fi
+exec mount.ntfs-3g "$device" "$folder" "${flags[@]}" "${options[@]}"

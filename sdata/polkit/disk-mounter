@@ -274,12 +274,14 @@ mount_block() {
             mount_opts="defaults,nofail,rw,nosuid,nodev,$gvfs_opts" ;;
     esac
 
-    # Mount NTFS with the in-kernel ntfs3 driver: blkid reports "ntfs",
-    # which mount would hand to the FUSE helper (or, without it, the
-    # legacy read-only ntfs module). Everything else mounts as reported.
+    # blkid reports "ntfs", which mount would hand to ntfs-3g. mainstream-system's
+    # helper gives it to the kernel's ntfs driver instead, which unlike ntfs3 also
+    # opens a drive Windows left marked dirty. Everything else mounts as reported.
     local mount_fstype="$fstype"
     case "$fstype" in
-        ntfs|ntfs-3g) mount_fstype="ntfs3" ;;
+        ntfs|ntfs-3g)
+            mount_fstype="ntfs3"
+            if [[ -x /usr/bin/mount.mainstream-ntfs ]]; then mount_fstype="mainstream-ntfs"; fi ;;
     esac
 
     mkdir -p "$mountpoint"
