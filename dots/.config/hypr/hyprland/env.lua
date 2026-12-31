@@ -71,7 +71,9 @@ if drmDriverPresent("vmwgfx") and not vmwgfxCloseLoaded() then
 end
 
 -- Themes
-hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+-- Leave QT_QPA_PLATFORM unset: Qt 6 automatically picks wayland (falling back
+-- to xcb) when WAYLAND_DISPLAY is set, whereas older bundled Qt 5 apps such as
+-- SteamVR (vrmonitor) do not parse a "wayland;xcb" list and abort on launch.
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 
 -- Virtual environment
